@@ -1,7 +1,10 @@
 import { createClient } from "npm:@supabase/supabase-js@2.49.8"
-import { AuthAttemptRecorder, clientMetadata } from "../_shared/auth-attempt.ts"
+import { AuthAttemptRecorder, clientMetadata, type AuthPlatform } from "../_shared/auth-attempt.ts"
 import { decodeUtf8, fetchWithJar, isLectioLoginHtml, SessionExpiredError } from "../_shared/lectio-http.ts"
 import { parseLectioProfile, type ParsedLectioProfile } from "../_shared/profile.ts"
+
+// LEGACY — cookie handoff for outdated iOS/Android builds.
+// New clients use `lectio-auth` (QR only). Keep deployed until soak, then delete.
 
 const corsHeaders: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
@@ -49,6 +52,7 @@ Deno.serve(async (req: Request) => {
   let scheduleOk = false
   let studentCardStatus: number | null = null
   let profile: ParsedLectioProfile | null = null
+  let platform: AuthPlatform = "unknown"
 
   const finish = async (outcome: "success" | "degraded" | "failed", status: number, stage?: string) => {
     await recorder?.finish({
@@ -80,11 +84,13 @@ Deno.serve(async (req: Request) => {
     const sessionId = String(body.sessionId ?? "")
     const gymId = String(body.gymId ?? "")
     schoolId = gymId || null
+    const metadata = clientMetadata(req, body, "unknown")
+    platform = metadata.platform
     recorder = new AuthAttemptRecorder(
       admin,
       requestId,
       "token-for-auth",
-      clientMetadata(req, body, "unknown"),
+      metadata,
       NUMERIC_RE.test(gymId) ? Number(gymId) : null,
     )
     await recorder.start()
@@ -178,7 +184,7 @@ Deno.serve(async (req: Request) => {
     }
 
     try {
-      await upsertStudent(admin, studentId, gymId, authUserId, profile, pictureBlob)
+      await upsertStudent(admin, studentId, gymId, authUserId, profile, pictureBlob, platform)
     } catch (error) {
       console.error("Student upsert failed", { requestId, error })
       return await fail("Failed to save student profile", 500, "upsert-student")
@@ -218,6 +224,7 @@ async function upsertStudent(
   authUserId: string,
   profile: ParsedLectioProfile,
   pictureBlob: { buffer: ArrayBuffer; contentType: string } | null,
+  platform: AuthPlatform,
 ): Promise<void> {
   let storedPath: string | null = null
   let pictureHash: string | null = null
@@ -248,17 +255,21 @@ async function upsertStudent(
 
   const { data: existing, error: existingError } = await admin
     .from("students")
-    .select("app_installed_at")
+    .select("app_installed_at, android_installed_at, iphone_installed_at")
     .eq("id", studentId)
     .maybeSingle()
   if (existingError) throw existingError
 
+  const now = new Date().toISOString()
   const record: Record<string, unknown> = {
     id: studentId,
     school_id: Number(schoolId),
     supabase_id: authUserId,
   }
-  if (!existing?.app_installed_at) record.app_installed_at = new Date().toISOString()
+  // Keep app_installed_at as the union stamp for existing clients/promotion.
+  if (!existing?.app_installed_at) record.app_installed_at = now
+  if (platform === "android" && !existing?.android_installed_at) record.android_installed_at = now
+  if (platform === "ios" && !existing?.iphone_installed_at) record.iphone_installed_at = now
   if (profile.firstName) record.lectio_first_name = profile.firstName
   if (profile.lastName) record.lectio_last_name = profile.lastName
   if (profile.birthdate) record.birthdate = profile.birthdate
