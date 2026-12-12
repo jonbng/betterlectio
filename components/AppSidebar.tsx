@@ -267,7 +267,15 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
   useEffect(() => {
     const onHydrated = () => setSettingsTick((n) => n + 1);
     window.addEventListener('betterlectio:settings-hydrated', onHydrated);
-    return () => window.removeEventListener('betterlectio:settings-hydrated', onHydrated);
+    // Instant navigation swaps pages without a reload; re-read the URL so
+    // the active item follows.
+    window.addEventListener('betterlectio:navigated', onHydrated);
+    window.addEventListener('popstate', onHydrated);
+    return () => {
+      window.removeEventListener('betterlectio:settings-hydrated', onHydrated);
+      window.removeEventListener('betterlectio:navigated', onHydrated);
+      window.removeEventListener('popstate', onHydrated);
+    };
   }, []);
 
   // Get settings early — must be before any useState that references it

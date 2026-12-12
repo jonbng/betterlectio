@@ -5824,3 +5824,67 @@ html {
     color: oklch(0.93 0.003 90) !important;
   }
 }
+
+/* ========================================
+   Instant navigation (beta) — platform plumbing for lib/instant-nav
+   ======================================== */
+@layer components {
+  /* While a stale snapshot is shown, hide the freshly injected page until
+     its injector has its real data (the controller removes this class). */
+  #il-lectio-content.bl-instant-snapshot-active > :not(#bl-instant-snapshot) {
+    display: none !important;
+  }
+
+  #bl-instant-snapshot {
+    position: relative;
+    cursor: progress;
+    pointer-events: none;
+  }
+
+  .bl-instant-stale-pill {
+    position: sticky;
+    top: 0.75rem;
+    z-index: 5;
+    margin: 0.75rem 0.75rem -2.25rem auto;
+    width: max-content;
+    padding: 0.25rem 0.625rem;
+    border-radius: 9999px;
+    border: 1px solid var(--border);
+    background: color-mix(in oklch, var(--background) 85%, transparent);
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    line-height: 1rem;
+    box-shadow: 0 1px 2px oklch(0 0 0 / 0.06);
+    animation: bl-instant-pulse 1.4s ease-in-out infinite;
+  }
+
+  #bl-instant-progress {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 10000;
+    height: 2px;
+    width: 100%;
+    background: var(--primary);
+    transform-origin: left;
+    animation: bl-instant-progress 8s cubic-bezier(0.1, 0.7, 0.2, 1) forwards;
+    pointer-events: none;
+  }
+
+  @keyframes bl-instant-progress {
+    from { transform: scaleX(0.05); }
+    to { transform: scaleX(0.92); }
+  }
+
+  @keyframes bl-instant-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.55; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .bl-instant-stale-pill,
+    #bl-instant-progress {
+      animation: none;
+    }
+  }
+}

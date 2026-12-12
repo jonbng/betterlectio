@@ -1377,6 +1377,13 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
                 onChange={(v) => handleSettingChange('behavior', 'messagesAutoRedirect', v)}
               />
               <FeatureToggle
+                id="behavior-instant-navigation"
+                label={t('settings.advanced.instantNavLabel')}
+                description={t('settings.advanced.instantNavDescription')}
+                enabled={settings.behavior?.instantNavigation ?? false}
+                onChange={(v) => handleSettingChange('behavior', 'instantNavigation', v)}
+              />
+              <FeatureToggle
                 id="behavior-lastschool"
                 label={t('settings.advanced.lastSchoolLabel')}
                 description={t('settings.advanced.lastSchoolDescription')}

@@ -28,7 +28,7 @@ import {
   parseComposeFromDOM,
 } from "@/lib/beskeder-thread-parser";
 import { FravaerPage } from "@/components/FravaerPage";
-import { fetchCombinedFravaerData } from "@/lib/fravaer-parse";
+import { fetchCombinedFravaerData, resetFravaerFormCache } from "@/lib/fravaer-parse";
 import { KaraktererPage, parseKaraktererFromDOM } from "@/components/KaraktererPage";
 import { ModulregnskaberPage } from "@/components/ModulregnskaberPage";
 import { LokalerPage } from "@/components/LokalerPage";
@@ -45,7 +45,9 @@ import { ForsideSchedulePanel, fetchScheduleWeek } from "@/components/ForsideSch
 import { Toaster } from "@/components/ui/sonner";
 import { maybeShowNotificationPrompt, reportLectioPage, startNotificationDriver } from "@/lib/notifications/tab-driver";
 import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar";
-import { initPreloading } from "@/lib/preload";
+import { initPreloading, isSafePrefetchUrl } from "@/lib/preload";
+import { installInstantNavigation, purgeInstantNavData, type InstantNavMetric } from "@/lib/instant-nav/controller";
+import { classifyInstantUrl, type InstantTargetPage } from "@/lib/instant-nav/routes";
 import {
   updateProfileCache,
   updateLoginState,
@@ -651,6 +653,17 @@ function armRevealFailsafe() {
 }
 
 /**
+ * Background shell features that generate their own Lectio traffic
+ * (notifications, calendar sync) can be stopped by an exact remote rule.
+ * Unlike page keys, the `*` wildcard does not cover them: they are not
+ * redesigned pages.
+ */
+function isRemoteFeatureOff(key: string): boolean {
+  const override = getRemoteOverride(key);
+  return override.mode === 'native' && override.matchedKey !== ALL_PAGES_KEY;
+}
+
+/**
  * Run a non-critical enhancement step; report and continue on failure.
  * `remoteKeys` lets the remote kill switch disable it (the step name is
  * always a key too, e.g. "initPreloading").
@@ -681,6 +694,12 @@ const PAGE_BODY_CLASSES = ['il-findskema', 'il-forside', 'bl-beskeder-compose-ac
  * so the native Lectio page underneath becomes visible again.
  */
 function restoreNativePage(addedNodes: Element[]) {
+  // After an instant-navigation swap the native DOM is inert (Lectio's page
+  // scripts never ran for it), so "show native Lectio" means a real reload.
+  if (document.documentElement.dataset.blInstantSwapped === '1') {
+    window.location.reload();
+    return;
+  }
   for (const el of addedNodes) {
     try { render(null, el); } catch { /* ignore */ }
     el.remove();
@@ -697,21 +716,30 @@ function restoreNativePage(addedNodes: Element[]) {
   }
 }
 
-/** Restore callbacks for pages injected on this page load (remote live-apply). */
+/**
+ * Restore callbacks for pages injected on the current page view (remote
+ * live-apply). An instant-navigation swap starts a new page view: it clears
+ * both collections and bumps `injectGeneration` (see teardownPageGlobals).
+ */
 const injectedPages = new Map<string, () => void>();
 const nativePages = new Set<string>();
+let injectGeneration = 0;
 
 /**
  * Show native Lectio for `page`: tear down whatever was injected, show the
- * pill and send one `page_fallback` event.
+ * pill and send one `page_fallback` event. After an instant-navigation swap
+ * the native DOM is inert, so the restore becomes a real reload — the same
+ * health-check/fallback path then runs as a full page load.
  */
 function fallBackToNative(page: string, source: FallbackSource, reason: string, message?: string | null) {
   if (nativePages.has(page)) return;
   nativePages.add(page);
-  injectedPages.get(page)?.();
+  const restore = injectedPages.get(page);
   injectedPages.delete(page);
   showNativeFallbackPill(message);
   reportPageFallback(page, source, reason);
+  if (restore) restore();
+  else if (document.documentElement.dataset.blInstantSwapped === '1') restoreNativePage([]);
 }
 
 /**
@@ -720,7 +748,8 @@ function fallBackToNative(page: string, source: FallbackSource, reason: string, 
  * - The injector throws `PageHealthError` (parsed data failed its contract)
  *   or any other error, sync or async → restore the native page.
  */
-function safeInject(page: string, fn: () => unknown) {
+function safeInject(page: string, fn: () => unknown): Promise<unknown> | void {
+  const generation = injectGeneration;
   const override = getRemoteOverride(page);
   if (override.mode === 'native') {
     console.info(`[BetterLectio] ${page} set to native remotely (${override.matchedKey})`);
@@ -739,6 +768,12 @@ function safeInject(page: string, fn: () => unknown) {
   injectedPages.set(page, restore);
 
   const fail = (err: unknown) => {
+    // Instant navigation already swapped this page away: its restore
+    // callback is gone and a fallback would hit the wrong page.
+    if (generation !== injectGeneration) {
+      if (!isPageHealthError(err)) reportFailsafe(`inject:${page}`, err, { page_component: page });
+      return;
+    }
     if (isPageHealthError(err)) {
       console.warn(`[BetterLectio] ${page} parser health check failed (${err.reason}), showing native page`);
       fallBackToNative(page, 'contract', err.reason);
@@ -752,7 +787,7 @@ function safeInject(page: string, fn: () => unknown) {
   try {
     const result = fn();
     if (result && typeof (result as Promise<unknown>).catch === 'function') {
-      (result as Promise<unknown>).catch(fail);
+      return (result as Promise<unknown>).catch(fail);
     }
   } catch (err) {
     fail(err);
@@ -846,6 +881,8 @@ function initLayoutUnsafe() {
     window.location.pathname,
   );
   if (isLoginAspx) {
+    // Never keep rendered student data (instant-nav snapshots) past a logout.
+    purgeInstantNavData();
     const hasReturnUrl = new URLSearchParams(window.location.search).has('ReturnUrl');
     if (hasReturnUrl) {
       // Auth redirect in progress, keeping state
@@ -932,7 +969,8 @@ function initLayoutUnsafe() {
   // Lectio change notifications (in-tab only, no extension permissions). Every
   // authenticated page load re-arms the poller's session-freshness gate; the
   // poller itself does nothing unless the user turned the feature on.
-  if (currentProfile?.schoolId && currentProfile.studentId) {
+  // Remote kill switch: an exact `notifications` rule stops the poller.
+  if (currentProfile?.schoolId && currentProfile.studentId && !isRemoteFeatureOff("notifications")) {
     try {
       reportLectioPage({
         schoolId: String(currentProfile.schoolId),
@@ -1032,7 +1070,11 @@ function initLayoutUnsafe() {
       'success',
       performance.now(),
       phDistinctId,
-      pageProps,
+      {
+        ...pageProps,
+        navigation_mode: 'full',
+        instant_nav_enabled: currentSettings.behavior.instantNavigation ?? false,
+      },
     );
     void consumeLifecycleEvents().then((events) => {
       for (const lifecycleEvent of events) {
@@ -1374,10 +1416,13 @@ function layoutAfterRender(
       // Kalender-abonnement: no-op unless enabled; when enabled, refreshes
       // the current + next 3 schedule weeks in Supabase at most every 3h.
       // (`schoolId` is re-declared later in this block, so derive it here.)
-      maybeSyncCalendarFeed(
-        window.location.pathname.match(/\/lectio\/(\d+)\//)?.[1],
-        getLoggedInUserId(),
-      );
+      // Remote kill switch: an exact `calendarFeed` rule stops the sync.
+      if (!isRemoteFeatureOff("calendarFeed")) {
+        maybeSyncCalendarFeed(
+          window.location.pathname.match(/\/lectio\/(\d+)\//)?.[1],
+          getLoggedInUserId(),
+        );
+      }
       void hydrateSchoolThemesFromSupabase().then((activeChanged) => {
         if (activeChanged) applyThemeForSchool(schoolId ?? null);
       }).catch(() => {});
@@ -1438,6 +1483,8 @@ function layoutAfterRender(
         window.addEventListener(
           "betterlectio:opgaveDeadlinesToggled",
           () => {
+            // Instant navigation may have swapped the schedule away since.
+            if (!/skemany\.aspx|\/skema\/skema1dag\.aspx/i.test(window.location.pathname)) return;
             injectDeadlineBricks();
             refreshDeadlines();
           },
@@ -1457,7 +1504,25 @@ function layoutAfterRender(
       // Initialize preloading for faster navigation
       const schoolId = window.location.pathname.match(/\/lectio\/(\d+)\//)?.[1];
       if (schoolId) {
-        safeStep("initPreloading", () => initPreloading(schoolId));
+        const instantNavEnabled =
+          (settings.behavior.instantNavigation ?? false) &&
+          (settings.interface?.navigationLayout ?? 'sidebar') === 'sidebar' &&
+          !isRemoteNative("installInstantNavigation");
+        const instantStudentId = getCachedProfile()?.studentId ?? null;
+        safeStep("initPreloading", () => initPreloading(schoolId, {
+          // Instant navigation prefetches its own targets; remote-native
+          // pages are never targets, so they keep the normal hover prefetch.
+          skipHover: instantNavEnabled && instantStudentId
+            ? (href) => {
+                const route = classifyInstantUrl(href, {
+                  origin: window.location.origin,
+                  schoolId,
+                  ownStudentId: instantStudentId,
+                });
+                return Boolean(route?.target && isInstantTargetAllowed(route.page as InstantTargetPage));
+              }
+            : undefined,
+        }));
 
         // Inject FindSkema page
         if (window.location.pathname.toLowerCase().includes("findskema.aspx")) {
@@ -1605,9 +1670,135 @@ function layoutAfterRender(
       // Inject dark mode into CKEditor iframes (activity/elevfeedback pages)
       safeStep("initCKEditorDarkMode", () => initCKEditorDarkMode());
 
+      if (schoolId) {
+        safeStep("installInstantNavigation", () => maybeInstallInstantNavigation(settings, schoolId));
+      }
+
       console.log("[BetterLectio] Dashboard layout injected");
     }
   }
+}
+
+// ── Instant navigation (beta) ───────────────────────────────────────────
+// Behind `behavior.instantNavigation` (default off). See
+// lib/instant-nav/controller.ts for the swap model and its fallbacks.
+
+/** Clear module-level state of the page being swapped away. */
+function teardownPageGlobals() {
+  // New page view: forget the previous page's injected/native state so remote
+  // live-apply and health fallbacks only ever act on the page now shown.
+  injectGeneration++;
+  injectedPages.clear();
+  nativePages.clear();
+  if (timeIndicatorIntervalId !== null) {
+    window.clearInterval(timeIndicatorIntervalId);
+    timeIndicatorIntervalId = null;
+  }
+  timeCalibration = null;
+  masonryResizeObserver?.disconnect();
+  masonryResizeObserver = null;
+  if (masonryRelayoutHandler) {
+    window.removeEventListener('betterlectio:relayoutMasonry', masonryRelayoutHandler);
+    masonryRelayoutHandler = null;
+  }
+  // Brick tooltip cards live on <body> (schedule/forside); hide any open one.
+  // Source-only pages are never swapped back in without a reload.
+  for (const id of ['bl-brick-tooltip', 'bl-brick-tooltip-bridge']) {
+    const el = document.getElementById(id);
+    if (el) el.style.display = 'none';
+  }
+}
+
+/**
+ * A page the remote kill switch forces native (its own key or `*`) must
+ * never be an instant-navigation target: it gets a real navigation so the
+ * native Lectio page loads with its scripts.
+ */
+function isInstantTargetAllowed(page: InstantTargetPage): boolean {
+  return !isRemoteNative(page);
+}
+
+function runInstantInjector(page: InstantTargetPage, schoolId: string): unknown {
+  switch (page) {
+    case 'lektier':
+      return safeInject('lektier', () => injectLektierPage(schoolId));
+    case 'karakterer':
+      return safeInject('karakterer', () => injectKaraktererPage(schoolId));
+    case 'opgaver':
+      return safeInject('opgaver', () => injectOpgaverPage(schoolId));
+    case 'fravaer':
+      resetFravaerFormCache();
+      return safeInject('fravaer', () => injectFravaerPage(schoolId));
+  }
+}
+
+function reportInstantNavigation(metric: InstantNavMetric, schoolId: string) {
+  const studentId = getCachedProfile()?.studentId;
+  if (!studentId) return;
+  const pathname = window.location.pathname;
+  captureLoadCompleted(
+    // One sample per page and paint mode (cold vs stale-while-revalidate).
+    `instant_nav:${metric.page}:${metric.snapshotHit ? 'swr' : 'cold'}`,
+    metric.outcome === 'success' ? 'success' : 'failure',
+    metric.durationMs,
+    getDistinctId(studentId),
+    {
+      school_id: schoolId,
+      page: getPageSlug(pathname),
+      navigation_mode: 'instant',
+      history_mode: metric.mode,
+      fallback_reason: metric.reason,
+      first_paint_ms: Math.round(metric.firstPaintMs),
+      settled_ms: metric.settledMs !== undefined ? Math.round(metric.settledMs) : undefined,
+      snapshot_hit: metric.snapshotHit,
+      prefetch_hit: metric.prefetchHit,
+      extension_version: safeGetManifest()?.version,
+      // $current_url/$pathname come from posthog.ts auto properties, which
+      // are pathname-only (no query string, no elevid).
+    },
+  );
+}
+
+function maybeInstallInstantNavigation(
+  settings: ReturnType<typeof getSettings>,
+  schoolId: string,
+) {
+  if (!(settings.behavior.instantNavigation ?? false)) return;
+  // The horizontal navbar renders a per-page snapshot of Lectio's native
+  // navigation rows; it is not swap-aware yet, so keep full reloads there.
+  if ((settings.interface?.navigationLayout ?? 'sidebar') !== 'sidebar') return;
+  if (!isViewingOwnPage()) return;
+  const studentId = getCachedProfile()?.studentId;
+  if (!studentId) return;
+  installInstantNavigation({
+    schoolId,
+    studentId,
+    inject: runInstantInjector,
+    unmount: (el) => render(null, el),
+    teardownGlobals: teardownPageGlobals,
+    afterSwap: (wrapper) => {
+      scanDOMForHolds(wrapper);
+      replaceHoldCodesInDOM(wrapper, false);
+      pushUrlToHistory();
+      recordAuthenticatedActivity({
+        schoolId,
+        studentId,
+        path: window.location.pathname,
+        timestamp: Date.now(),
+      });
+      void loadTeacherNames(schoolId).then((cache) => {
+        if (cache && wrapper.isConnected) replaceTeacherInitialsInDOM(cache, wrapper);
+      }).catch(() => {});
+    },
+    updateTitle: (fetchedTitle) => {
+      if (fetchedTitle) document.title = fetchedTitle;
+      updatePageTitle();
+    },
+    onMetric: (metric) => reportInstantNavigation(metric, schoolId),
+    isSafePrefetchUrl: (href) => isSafePrefetchUrl(href, window.location.origin),
+    isTargetAllowed: isInstantTargetAllowed,
+    updatingLabel: tLocale('instantNav.updating'),
+  });
 }
 
 function removeActivityTitleTooltip() {

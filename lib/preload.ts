@@ -96,7 +96,7 @@ function addSkemaSpeculationRule(skemaUrl: string): void {
  * Setup hover-based prefetching for links
  * Only fetches when user shows clear intent (200ms hover)
  */
-export function setupHoverPrefetching(): void {
+export function setupHoverPrefetching(skip?: (href: string) => boolean): void {
   let hoverTimeout: ReturnType<typeof setTimeout> | null = null;
 
   const handleMouseEnter = (e: Event) => {
@@ -108,6 +108,8 @@ export function setupHoverPrefetching(): void {
     // Only prefetch allowlisted, read-only same-origin Lectio pages.
     // Never logout.aspx or anything else with side effects.
     if (!href || !isSafePrefetchUrl(href, window.location.origin)) return;
+    // Instant navigation prefetches these itself (serialized, session-aware).
+    if (skip?.(href)) return;
 
     // Skip if already on this page or already prefetched
     if (href === window.location.href) return;
@@ -143,7 +145,7 @@ export function setupHoverPrefetching(): void {
 /**
  * Initialize preloading - conservative approach
  */
-export function initPreloading(schoolId: string): void {
+export function initPreloading(schoolId: string, options: { skipHover?: (href: string) => boolean } = {}): void {
   const baseUrl = `/lectio/${schoolId}`;
   const skemaUrl = `${baseUrl}/skemany.aspx`;
 
@@ -167,7 +169,7 @@ export function initPreloading(schoolId: string): void {
   }
 
   // Hover-based prefetching for everything else
-  setupHoverPrefetching();
+  setupHoverPrefetching(options.skipHover);
 
   console.log('[BetterLectio] Preloading initialized');
 }
