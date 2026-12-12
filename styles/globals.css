@@ -5993,4 +5993,12 @@ html {
     min-width: 0;
   }
 
+  /* ── Forside: leftover native blocks ── */
+  body.il-forside #il-original-content .ls-std-island-layout-ltr {
+    background: transparent !important;
+  }
+
+  body.il-forside #il-original-content .ls-std-rowblock:has(#s_m_Content_Content_MobileShortcutDesktopBtn) {
+    display: none !important;
+  }
 }

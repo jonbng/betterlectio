@@ -3196,11 +3196,24 @@ function applyMasonryLayout() {
     if (cards.length === 0) return;
 
     const layoutMasonry = () => {
-      // Use the scroll container width minus padding (1.5rem * 2 = 48px)
-      const scrollContainer = document.getElementById("il-lectio-content");
-      const containerWidth = scrollContainer
-        ? scrollContainer.clientWidth - 48
-        : container.clientWidth;
+      // Only cards that are still shown: the redesign hides the islands it
+      // re-renders, and counting them (0 px + gap each) used to leave an empty
+      // ~60 px block behind, visible as a grey band in dark mode.
+      const visibleCards = cards.filter(
+        (card) => card.style.display !== "none" && getComputedStyle(card).display !== "none",
+      );
+      if (visibleCards.length === 0) {
+        container.style.setProperty("height", "0px", "important");
+        container.style.setProperty("width", "100%", "important");
+        container.style.marginTop = "0";
+        return;
+      }
+      container.style.marginTop = "1rem";
+
+      // Lay out within the column the container actually lives in (the
+      // forside main column), not the whole scroll container — that made the
+      // block overflow underneath the schedule panel.
+      const containerWidth = container.parentElement?.clientWidth || container.clientWidth;
       const gap = 16; // 1rem
       const minCardWidth = 280; // Minimum card width before reducing columns
 
@@ -3228,17 +3241,17 @@ function applyMasonryLayout() {
       const cardHeights: number[] = [];
 
       // First pass: apply size styles and measure once to avoid layout thrash.
-      cards.forEach((card) => {
+      visibleCards.forEach((card) => {
         card.style.position = "absolute";
         card.style.width = `${cardWidth}px`;
         card.style.left = "0px";
         card.style.top = "0px";
       });
-      cards.forEach((card) => {
+      visibleCards.forEach((card) => {
         cardHeights.push(card.offsetHeight);
       });
 
-      cards.forEach((card, idx) => {
+      visibleCards.forEach((card, idx) => {
         // Find the shortest column
         const shortestColumn = columnHeights.indexOf(
           Math.min(...columnHeights),
@@ -3263,7 +3276,6 @@ function applyMasonryLayout() {
 
     // Make container relative for absolute positioning
     container.style.position = "relative";
-    container.style.marginTop = "1rem";
 
     // Initial layout after a frame to ensure styles are applied
     requestAnimationFrame(() => {
