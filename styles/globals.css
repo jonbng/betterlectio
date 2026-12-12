@@ -5887,4 +5887,71 @@ html {
       animation: none;
     }
   }
+
+  /* ========================================
+     Native page density (studieplan, modulregnskab, aktivitetforside2)
+     ========================================
+     Lectio sizes its native DOM for a 12px root (html { font-size: 75% }),
+     but #il-root sets 16px and the native content inherits it, so these
+     un-rebuilt pages rendered a third too large: the studieplan year table
+     wrapped nearly one letter per line and headings shouted. Scoped per page
+     so the tuned redesigned pages are untouched. */
+  html:is(.il-studieplan-page, .il-modulregnskab-native-page, .il-aktivitet-native-page) #il-original-content {
+    font-size: 13px;
+    line-height: 1.4;
+  }
+
+  html:is(.il-studieplan-page, .il-modulregnskab-native-page, .il-aktivitet-native-page) #il-original-content :is(h1, .ls-paper-section-heading) {
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.3;
+    letter-spacing: -0.01em;
+  }
+
+  html:is(.il-studieplan-page, .il-modulregnskab-native-page, .il-aktivitet-native-page) #il-original-content h2 {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  html:is(.il-studieplan-page, .il-modulregnskab-native-page, .il-aktivitet-native-page) #il-original-content :is(h3, h4, h5, h6) {
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+
+  /* Studieplan year table: compact cells, words wrap whole (no per-letter
+     hyphenation), phase/exercise boxes get a sane minimum width. */
+  html.il-studieplan-page #il-original-content .yeartable,
+  html.il-studieplan-page #il-original-content .yeartable :is(td, th, a, span, div) {
+    font-size: 12px;
+    line-height: 1.25;
+  }
+
+  html.il-studieplan-page #il-original-content .yeartable :is(td, th, a, span, div) {
+    hyphens: manual;
+    -webkit-hyphens: manual;
+    word-break: normal;
+    overflow-wrap: break-word;
+  }
+
+  html.il-studieplan-page #il-original-content .yeartable thead th,
+  html.il-studieplan-page #il-original-content .yeartable tfoot :is(th, td) {
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  /* Modulregnskab: compact table, readable notes in both themes. */
+  html.il-modulregnskab-native-page #il-original-content table :is(td, th) {
+    font-size: 13px;
+    padding: 0.3rem 0.5rem;
+  }
+
+  html.il-modulregnskab-native-page #il-original-content .ls-card-filled .infoText,
+  html.il-modulregnskab-native-page #il-original-content .ls-card-filled .infoText li {
+    font-size: 12.5px;
+    color: var(--muted-foreground) !important;
+  }
+
 }

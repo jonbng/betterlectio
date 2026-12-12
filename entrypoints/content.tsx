@@ -1616,6 +1616,19 @@ function layoutAfterRender(
           document.documentElement.classList.add("il-studieplan-page");
         }
 
+        // Native pages we don't rebuild: scope classes for the density/contrast
+        // fixes in globals.css (Lectio sizes them for a 12px root while
+        // #il-root inherits 16px into the native DOM).
+        {
+          const nativePath = window.location.pathname.toLowerCase();
+          if (nativePath.includes("/subnav/modulregnskab.aspx")) {
+            document.documentElement.classList.add("il-modulregnskab-native-page");
+          }
+          if (nativePath.includes("/aktivitet/aktivitetforside2.aspx")) {
+            document.documentElement.classList.add("il-aktivitet-native-page");
+          }
+        }
+
         // Inject "viewing schedule" header when looking at someone else's schedule
         if (!isViewingOwnPage()) {
           safeInject("viewing-header", () => injectViewingScheduleHeader(schoolId));
