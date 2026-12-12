@@ -47,6 +47,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ScheduleCountdown } from './ScheduleCountdown';
+import { NotificationCenter } from './NotificationCenter';
 import { SupabaseAuthDot } from './SupabaseAuthDot';
 import { useTranslation } from '@/lib/i18n';
 import { getCachedProfile, clearLoginState, getViewedEntityId } from '@/lib/profile-cache';
@@ -504,6 +505,7 @@ export function HorizontalNavbar({ snapshot }: HorizontalNavbarProps) {
                 <Search className="size-[1.05rem]" />
               </QuickActionButton>
             )}
+            <NotificationCenter side="bottom" align="end" triggerClassName={QUICK_ACTION_CLASS} iconClassName="size-[1.05rem]" />
             <QuickActionButton className="max-[1179px]:hidden" label={t('sidebar.settingsTitle')} onClick={openSettings}>
               <Settings className="size-[1.05rem]" />
             </QuickActionButton>

@@ -73,6 +73,7 @@ import { toast } from 'sonner';
 import { useQuery } from '@/lib/supabase/hooks';
 import { getPreferredStudentDisplayName, getPreferredStudentPictureUrl, type Student } from '@/lib/supabase/student-lookup';
 import { ScheduleCountdown } from './ScheduleCountdown';
+import { NotificationCenter } from './NotificationCenter';
 import { SupabaseAuthDot } from './SupabaseAuthDot';
 import { keyEventRoot } from '@/lib/key-events';
 
@@ -588,6 +589,11 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
           >
             <User className="size-[1.1rem]" />
           </a>
+          <NotificationCenter
+            side="top"
+            align="start"
+            triggerClassName="flex items-center justify-center size-9 cursor-pointer rounded-lg border-0 bg-transparent text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/80 transition-[color,background-color] duration-150"
+          />
           <button
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent('betterlectio:openSettings'))}

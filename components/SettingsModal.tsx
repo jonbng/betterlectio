@@ -25,6 +25,7 @@ import {
 import { FeatureToggle } from "@/components/settings/FeatureToggle";
 import { SettingsSection } from "@/components/settings/SettingsSection";
 import { HoldMappingEditor } from "@/components/settings/HoldMappingEditor";
+import { NotificationSettings } from "@/components/settings/NotificationSettings";
 import {
   getSettings,
   saveSettings,
@@ -87,6 +88,7 @@ import {
   Sparkles,
   Loader2,
   UserPlus,
+  Bell,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DesignPlayground } from "@/components/DesignPlayground";
@@ -233,6 +235,7 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
     { id: "appearance", name: t('settings.nav.appearance'), icon: Palette },
     { id: "sidebar", name: t('settings.nav.sidebar'), icon: PanelLeft },
     { id: "subjects", name: t('settings.nav.subjects'), icon: GraduationCap },
+    { id: "notifications", name: t('settings.nav.notifications'), icon: Bell },
     { id: "invite", name: "Inviter", icon: UserPlus },
     { id: "sessions", name: t('settings.nav.sessions'), icon: Shield },
     { id: "advanced", name: t('settings.nav.advanced'), icon: Wrench },
@@ -1152,6 +1155,9 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
             onHiddenSubjectKeysChange={(keys) => handleSettingChange('assignments', 'hiddenSubjectKeys', keys)}
           />
         );
+
+      case "notifications":
+        return <NotificationSettings />;
 
       case "invite":
         return (
