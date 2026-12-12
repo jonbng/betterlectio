@@ -14,6 +14,7 @@ import type {
   LessonItem,
   ListSection,
   MessageItem,
+  NotifyCategory,
   ScheduleSection,
 } from './types';
 
@@ -32,11 +33,25 @@ export interface MessageChange {
   message: MessageItem;
 }
 
+export type AssignmentChangeKind =
+  | 'new'
+  | 'deadline'
+  /** A handed-in assignment got a real grade. */
+  | 'graded'
+  /** The teacher's note to the student ("Elevnote") appeared. */
+  | 'returned'
+  /** A handed-in assignment stopped waiting on the teacher (Afventer: Lærer → …). */
+  | 'processed'
+  /** 24 h / 2 h before the deadline of work not handed in yet. */
+  | 'reminder';
+
 export interface AssignmentChange {
   type: 'assignments';
-  kind: 'new' | 'deadline' | 'graded';
+  kind: AssignmentChangeKind;
   assignment: AssignmentItem;
   before?: AssignmentItem;
+  /** For reminders: which reminder (24 or 2 hours before). */
+  hoursBefore?: 24 | 2;
 }
 
 export interface GradeChange {
@@ -191,6 +206,8 @@ export function isMeaningfulGrade(value: string): boolean {
   return grade.length > 0 && !/^(?:-{1,2}|[–—])$/.test(grade);
 }
 
+const awaitsTeacher = (value: string | undefined) => !!value && /l[æa]rer/i.test(value);
+
 export function diffAssignments(
   prev: ListSection<AssignmentItem> | undefined,
   next: ListSection<AssignmentItem>,
@@ -208,10 +225,35 @@ export function diffAssignments(
     }
     if (!isMeaningfulGrade(old.grade) && isMeaningfulGrade(assignment.grade)) {
       changes.push({ type: 'assignments', kind: 'graded', assignment, before: old });
+    } else if (old.hasTeacherNote === false && assignment.hasTeacherNote === true) {
+      // `=== false`: v1 snapshots lack the field, which must never look like news.
+      changes.push({ type: 'assignments', kind: 'returned', assignment, before: old });
+    } else if (old.status === 'afleveret' && awaitsTeacher(old.awaiting)
+      && assignment.awaiting !== undefined && !awaitsTeacher(assignment.awaiting)) {
+      changes.push({ type: 'assignments', kind: 'processed', assignment, before: old });
     } else if (old.deadlineText && assignment.deadlineText && old.deadlineText !== assignment.deadlineText
       && assignment.status !== 'afleveret') {
       changes.push({ type: 'assignments', kind: 'deadline', assignment, before: old });
     }
+  }
+  return changes;
+}
+
+export const HOUR_MS = 60 * 60 * 1000;
+
+/**
+ * Reminders for work not handed in yet: one 24 h before the deadline and one
+ * 2 h before. Callers de-duplicate through `changeSignature`, which includes
+ * the deadline text, so each fires once and a moved deadline reminds again.
+ * First seen inside the last 2 h → only the 2 h reminder.
+ */
+export function deadlineReminders(items: readonly AssignmentItem[], now: number): AssignmentChange[] {
+  const changes: AssignmentChange[] = [];
+  for (const assignment of items) {
+    if (assignment.status === 'afleveret' || assignment.deadlineAt === undefined) continue;
+    const remaining = assignment.deadlineAt - now;
+    if (remaining <= 0 || remaining > 24 * HOUR_MS) continue;
+    changes.push({ type: 'assignments', kind: 'reminder', assignment, hoursBefore: remaining <= 2 * HOUR_MS ? 2 : 24 });
   }
   return changes;
 }
@@ -244,9 +286,30 @@ export function changeSignature(change: Change): string {
     }
     case 'messages':
       return `m:${change.message.id}:${change.message.dateText}`;
-    case 'assignments':
-      return `a:${change.kind}:${change.assignment.id}:${change.assignment.deadlineText}:${change.assignment.grade}`;
+    case 'assignments': {
+      const a = change.assignment;
+      if (change.kind === 'reminder') return `r:${change.hoursBefore}:${a.id}:${a.deadlineText}`;
+      if (change.kind === 'returned') return `a:returned:${a.id}`;
+      if (change.kind === 'processed') return `a:processed:${a.id}:${a.awaiting ?? ''}`;
+      return `a:${change.kind}:${a.id}:${a.deadlineText}:${a.grade}`;
+    }
     case 'grades':
       return `g:${change.grade.key}:${change.grade.grade}`;
+  }
+}
+
+/** The user-facing category a change belongs to (what the toggles control). */
+export function changeCategory(change: Change): NotifyCategory {
+  switch (change.type) {
+    case 'schedule':
+      return change.kind === 'cancelled' ? 'cancelled' : change.kind === 'room' ? 'room' : 'changed';
+    case 'messages':
+      return 'messages';
+    case 'assignments':
+      if (change.kind === 'reminder') return 'deadlines';
+      if (change.kind === 'graded' || change.kind === 'returned' || change.kind === 'processed') return 'answered';
+      return 'assignments';
+    case 'grades':
+      return 'grades';
   }
 }

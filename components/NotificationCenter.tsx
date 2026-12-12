@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { Bell, BookOpen, Calendar, ClipboardList, GraduationCap, MessageSquare, Settings } from 'lucide-react';
+import { AlarmClock, Bell, BookOpen, Calendar, CalendarX, Check, ClipboardList, DoorOpen, GraduationCap, MessageSquare, MessageSquareReply, Settings } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -8,7 +8,7 @@ import {
 import { useTranslation } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { markFeedRead, onNotifyStorageChange, readUiState, type NotifyUiState } from '@/lib/notifications/storage';
-import type { FeedEntry, NotifyType } from '@/lib/notifications/types';
+import type { FeedEntry, NotifyCategory, NotifyType } from '@/lib/notifications/types';
 
 /** Live notification state from extension storage, shared across tabs. */
 export function useNotifyUiState(): NotifyUiState | null {
@@ -35,6 +35,17 @@ const TYPE_ICONS: Record<NotifyType, typeof Calendar> = {
   grades: GraduationCap,
 };
 
+const CATEGORY_ICONS: Record<NotifyCategory, typeof Calendar> = {
+  cancelled: CalendarX,
+  changed: Calendar,
+  room: DoorOpen,
+  messages: MessageSquare,
+  assignments: ClipboardList,
+  deadlines: AlarmClock,
+  answered: MessageSquareReply,
+  grades: GraduationCap,
+};
+
 function useRelativeTime() {
   const { t } = useTranslation();
   return (at: number) => {
@@ -48,28 +59,59 @@ function useRelativeTime() {
 }
 
 function FeedRow({ entry, relative }: { entry: FeedEntry; relative: (at: number) => string }) {
-  const Icon = TYPE_ICONS[entry.type] ?? BookOpen;
+  const { t } = useTranslation();
+  const Icon = (entry.category && CATEGORY_ICONS[entry.category]) || TYPE_ICONS[entry.type] || BookOpen;
+  const rows = entry.rows ?? [];
   return (
-    <a
-      href={entry.url}
-      onClick={() => void markFeedRead([entry.id]).catch(() => {})}
-      className={cn(
-        'flex gap-3 rounded-md px-2.5 py-2 no-underline transition-colors hover:bg-accent focus-visible:bg-accent focus-visible:outline-none',
-        !entry.read && 'bg-primary/5',
-      )}
-    >
-      <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
-        <Icon className="size-3.5" />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="flex items-baseline gap-2">
-          <span className="truncate text-sm font-medium text-foreground">{entry.title}</span>
-          {!entry.read && <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />}
+    <div className="group relative">
+      <a
+        href={entry.url}
+        onClick={() => void markFeedRead([entry.id]).catch(() => {})}
+        className={cn(
+          'flex gap-3 rounded-md px-2.5 py-2 no-underline transition-colors hover:bg-accent focus-visible:bg-accent focus-visible:outline-none',
+          !entry.read && 'bg-primary/5 pr-9',
+        )}
+      >
+        <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+          <Icon className="size-3.5" />
         </span>
-        <span className="block whitespace-pre-line text-sm text-muted-foreground line-clamp-3">{entry.message}</span>
-        <span className="block text-xs text-muted-foreground">{relative(entry.at)}</span>
-      </span>
-    </a>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-baseline gap-2">
+            <span className="truncate text-sm font-medium text-foreground">{entry.title}</span>
+            {!entry.read && <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />}
+          </span>
+          {rows.length > 0 ? (
+            <span className="mt-0.5 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-sm">
+              {rows.map((row) => (
+                <span key={row.label} className="contents">
+                  <span className="text-muted-foreground">{row.label}</span>
+                  <span className="min-w-0 truncate tabular-nums text-foreground">
+                    <span className="text-muted-foreground line-through decoration-muted-foreground/50">{row.before}</span>
+                    <span className="px-1 text-muted-foreground" aria-hidden="true">→</span>
+                    <span className="sr-only"> → </span>
+                    <span className="font-medium">{row.after}</span>
+                  </span>
+                </span>
+              ))}
+            </span>
+          ) : (
+            <span className="block whitespace-pre-line text-sm text-muted-foreground line-clamp-3">{entry.message}</span>
+          )}
+          <span className="block text-xs text-muted-foreground">{relative(entry.at)}</span>
+        </span>
+      </a>
+      {!entry.read && (
+        <button
+          type="button"
+          onClick={() => void markFeedRead([entry.id]).catch(() => {})}
+          className="absolute top-2 right-2 flex size-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground opacity-0 transition-opacity hover:bg-background hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+          aria-label={t('notifications.markRead')}
+          title={t('notifications.markRead')}
+        >
+          <Check className="size-3.5" />
+        </button>
+      )}
+    </div>
   );
 }
 

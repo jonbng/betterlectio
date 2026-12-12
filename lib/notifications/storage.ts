@@ -8,8 +8,10 @@ import { loadState } from './engine';
 import {
   STORAGE_KEYS,
   type FeedEntry,
+  type NotifyCategory,
   type NotifySettings,
   type NotifyType,
+  type QuietHours,
   type PollState,
   type PromptState,
 } from './types';
@@ -43,12 +45,20 @@ export async function readUiState(): Promise<NotifyUiState> {
   };
 }
 
-export async function updateSettings(patch: Partial<Omit<NotifySettings, 'types'>> & { types?: Partial<Record<NotifyType, boolean>> }): Promise<NotifySettings> {
+export type NotifySettingsPatch = Partial<Omit<NotifySettings, 'types' | 'categories' | 'quietHours'>> & {
+  types?: Partial<Record<NotifyType, boolean>>;
+  categories?: Partial<Record<NotifyCategory, boolean>>;
+  quietHours?: Partial<QuietHours>;
+};
+
+export async function updateSettings(patch: NotifySettingsPatch): Promise<NotifySettings> {
   const { settings } = await loadState(extensionKV);
   const next: NotifySettings = {
     ...settings,
     ...patch,
     types: { ...settings.types, ...patch.types },
+    categories: { ...settings.categories, ...patch.categories },
+    quietHours: { ...settings.quietHours, ...patch.quietHours },
   };
   await extensionKV.set({ [STORAGE_KEYS.settings]: next });
   return next;

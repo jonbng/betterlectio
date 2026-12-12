@@ -10,14 +10,39 @@ import {
   showDesktopNotification,
   webNotificationPermission,
 } from '@/lib/notifications/tab-driver';
-import { NOTIFY_TYPES, type NotifyType } from '@/lib/notifications/types';
+import { NOTIFY_CATEGORIES, type NotifyCategory } from '@/lib/notifications/types';
+import { schoolYearLabel } from '@/lib/school-year';
 
-const TYPE_KEYS = {
-  schedule: ['settings.notifications.scheduleLabel', 'settings.notifications.scheduleDescription'],
+const CATEGORY_KEYS = {
+  cancelled: ['settings.notifications.cancelledLabel', 'settings.notifications.cancelledDescription'],
+  changed: ['settings.notifications.changedLabel', 'settings.notifications.changedDescription'],
+  room: ['settings.notifications.roomLabel', 'settings.notifications.roomDescription'],
   messages: ['settings.notifications.messagesLabel', 'settings.notifications.messagesDescription'],
   assignments: ['settings.notifications.assignmentsLabel', 'settings.notifications.assignmentsDescription'],
+  deadlines: ['settings.notifications.deadlinesLabel', 'settings.notifications.deadlinesDescription'],
+  answered: ['settings.notifications.answeredLabel', 'settings.notifications.answeredDescription'],
   grades: ['settings.notifications.gradesLabel', 'settings.notifications.gradesDescription'],
-} as const satisfies Record<NotifyType, readonly [string, string]>;
+} as const satisfies Record<NotifyCategory, readonly [string, string]>;
+
+const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
+
+function HourSelect({ id, label, value, onChange }: { id: string; label: string; value: number; onChange: (hour: number) => void }) {
+  return (
+    <label htmlFor={id} className="flex items-center gap-2 text-sm text-muted-foreground">
+      {label}
+      <select
+        id={id}
+        value={value}
+        onChange={(event) => onChange(Number((event.target as HTMLSelectElement).value))}
+        className="h-8 rounded-md border border-input bg-background px-2 text-sm text-foreground tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {HOURS.map((hour) => (
+          <option key={hour} value={hour}>{`${String(hour).padStart(2, '0')}:00`}</option>
+        ))}
+      </select>
+    </label>
+  );
+}
 
 export function NotificationSettings() {
   const { t } = useTranslation();
@@ -37,6 +62,11 @@ export function NotificationSettings() {
         return t('settings.notifications.statusWaiting');
       case 'error':
         return t('settings.notifications.statusError', { error: state.lastError ?? '?' });
+      case 'paused-school-year':
+        return t('settings.notifications.statusSchoolYear', {
+          year: state.schoolYearPause ? schoolYearLabel(state.schoolYearPause.selected) : '?',
+          current: state.schoolYearPause ? schoolYearLabel(state.schoolYearPause.current) : '?',
+        });
       default:
         return t('settings.notifications.statusIdle');
     }
@@ -78,16 +108,42 @@ export function NotificationSettings() {
       {settings.enabled && (
         <>
           <SettingsSection title={t('settings.notifications.typesTitle')}>
-            {NOTIFY_TYPES.map((type) => (
+            {NOTIFY_CATEGORIES.map((category) => (
               <FeatureToggle
-                key={type}
-                id={`bl-notify-type-${type}`}
-                label={t(TYPE_KEYS[type][0])}
-                description={t(TYPE_KEYS[type][1])}
-                enabled={settings.types[type]}
-                onChange={(enabled) => void updateSettings({ types: { [type]: enabled } })}
+                key={category}
+                id={`bl-notify-category-${category}`}
+                label={t(CATEGORY_KEYS[category][0])}
+                description={t(CATEGORY_KEYS[category][1])}
+                enabled={settings.categories[category]}
+                onChange={(enabled) => void updateSettings({ categories: { [category]: enabled } })}
               />
             ))}
+          </SettingsSection>
+
+          <SettingsSection title={t('settings.notifications.quietTitle')}>
+            <FeatureToggle
+              id="bl-notify-quiet"
+              label={t('settings.notifications.quietLabel')}
+              description={t('settings.notifications.quietDescription')}
+              enabled={settings.quietHours.enabled}
+              onChange={(enabled) => void updateSettings({ quietHours: { enabled } })}
+            />
+            {settings.quietHours.enabled && (
+              <div className="flex flex-wrap items-center gap-4 px-4 pb-3">
+                <HourSelect
+                  id="bl-notify-quiet-start"
+                  label={t('settings.notifications.quietFrom')}
+                  value={settings.quietHours.start}
+                  onChange={(start) => void updateSettings({ quietHours: { start } })}
+                />
+                <HourSelect
+                  id="bl-notify-quiet-end"
+                  label={t('settings.notifications.quietTo')}
+                  value={settings.quietHours.end}
+                  onChange={(end) => void updateSettings({ quietHours: { end } })}
+                />
+              </div>
+            )}
           </SettingsSection>
 
           <SettingsSection title={t('settings.notifications.desktopTitle')}>

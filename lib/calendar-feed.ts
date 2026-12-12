@@ -10,12 +10,18 @@
  *   the existing `sync_student_week` RPC, and uploads the subject display-name
  *   map + cached assignment deadlines the server cannot derive itself.
  *   GET requests only; no Lectio writes, no new permissions.
+ * - School-year guard: Lectio keeps the selected school year in the server
+ *   session. All weeks are fetched before anything is written; if any page
+ *   shows a non-current year the sync is skipped entirely (nothing is
+ *   written, the feed keeps its last good data) and retried later. A week
+ *   page for a different week than requested is skipped, never written as
+ *   an empty week.
  */
 import { browser } from 'wxt/browser';
 import { getCachedOpgaver } from '@/lib/opgaver-deadlines-cache';
 import { getHoldDisplayName, hasHoldMapping } from '@/lib/hold-mapping';
 import { formatLectioWeekParam, getIsoWeekKey } from '@/lib/iso-week';
-import { parseScheduleWeek, type SyncLesson } from '@/lib/schedule-week-parse';
+import { parseFetchedWeek, type SyncLesson, type WeekFetchResult } from '@/lib/schedule-week-parse';
 import { sendRpc } from '@/lib/supabase/client';
 import { lectioFetch } from '@/lib/lectio-fetch';
 
@@ -27,6 +33,8 @@ const STATUS_RECHECK_MS = 24 * 60 * 60 * 1000;
 const UNAVAILABLE_BACKOFF_MS = 7 * 24 * 60 * 60 * 1000;
 const START_DELAY_MS = 15_000;
 const BETWEEN_WEEKS_MS = 1_500;
+/** Retry delay while another school year is selected in Lectio. */
+const SCHOOL_YEAR_RETRY_MS = 30 * 60 * 1000;
 
 export interface CalendarFeedStatus {
   enabled: boolean;
@@ -170,16 +178,16 @@ function dateInWeek(offsetWeeks: number, now = new Date()): Date {
   return date;
 }
 
-async function fetchWeek(schoolId: string, studentId: string, date: Date): Promise<SyncLesson[] | null> {
+async function fetchWeek(schoolId: string, studentId: string, date: Date): Promise<WeekFetchResult> {
   const url = new URL(`/lectio/${schoolId}/SkemaNy.aspx`, window.location.origin);
   url.searchParams.set('type', 'elev');
   url.searchParams.set('elevid', studentId);
   url.searchParams.set('week', formatLectioWeekParam(date));
   const response = await lectioFetch(url.href, { credentials: 'include', lane: 'background' });
-  if (!response.ok || /login\.aspx/i.test(response.url)) return null;
+  if (!response.ok || /login\.aspx/i.test(response.url)) return { kind: 'logged-out' };
   const html = await response.text();
   const doc = new DOMParser().parseFromString(html, 'text/html');
-  return parseScheduleWeek(doc, studentId);
+  return parseFetchedWeek(doc, studentId, date);
 }
 
 function buildSubjectNames(titles: Iterable<string>): Record<string, string> {
@@ -257,17 +265,31 @@ async function runSync(schoolId: string, studentId: string): Promise<void> {
   await writeState(schoolId, studentId, { lastSyncAt: now });
   if (!(await ensureSession(schoolId, studentId))) return;
 
-  const titles = new Set<string>();
+  // Fetch every week first: the school-year guard must be able to veto the
+  // whole sync before a single week is written.
+  const weeks: { date: Date; lessons: SyncLesson[] }[] = [];
   for (let offset = 0; offset <= WEEKS_AHEAD; offset++) {
     const date = dateInWeek(offset);
-    let lessons: SyncLesson[] | null;
+    let result: WeekFetchResult;
     try {
-      lessons = await fetchWeek(schoolId, studentId, date);
+      result = await fetchWeek(schoolId, studentId, date);
     } catch {
       // Parse/identity guard tripped or network error: never send a partial week.
       return;
     }
-    if (!lessons) return; // logged out of Lectio
+    if (result.kind === 'logged-out') return;
+    if (result.kind === 'other-year') {
+      // Paused while another school year is selected; retry sooner than the
+      // normal interval so the feed resumes soon after the student switches back.
+      await writeState(schoolId, studentId, { lastSyncAt: now - SYNC_INTERVAL_MS + SCHOOL_YEAR_RETRY_MS });
+      return;
+    }
+    if (result.kind === 'ok') weeks.push({ date, lessons: result.lessons });
+    if (offset < WEEKS_AHEAD) await sleep(BETWEEN_WEEKS_MS);
+  }
+
+  const titles = new Set<string>();
+  for (const { date, lessons } of weeks) {
     const resp = await sendRpc('sync_student_week', {
       p_student_id: studentId,
       p_week_key: getIsoWeekKey(date),
@@ -275,7 +297,6 @@ async function runSync(schoolId: string, studentId: string): Promise<void> {
     });
     if (!resp.ok) return;
     for (const lesson of lessons) titles.add(lesson.title);
-    if (offset < WEEKS_AHEAD) await sleep(BETWEEN_WEEKS_MS);
   }
 
   const assignments = buildAssignments(schoolId);

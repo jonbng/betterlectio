@@ -19,15 +19,24 @@ interface FakeLesson {
   cancelled?: boolean;
 }
 interface FakeMessage { id: string; subject: string; sender: string; date: string; unread: boolean }
-interface FakeAssignment { id: string; title: string; hold: string; deadline: string; status: string; grade?: string }
+interface FakeAssignment { id: string; title: string; hold: string; deadline: string; status: string; grade?: string; awaiting?: string; note?: string }
 interface FakeGrade { hold: string; fag: string; grade: string }
 
 const ORIGIN = 'https://www.lectio.dk';
 const SCHOOL = '94';
 const ELEV = '111';
 
+/** Lectio's header school-year menu (structure only; selected year from the world). */
+function yearMenu(): string {
+  const selected = world?.schoolYear;
+  if (selected === undefined) return '';
+  return `<select name="s$m$ChooseTerm$term" id="s_m_ChooseTerm_term" class="yearselect">${[2026, 2025]
+    .map((y) => `<option${y === selected ? ' selected="selected"' : ''} value="${y}">${y}/${(y + 1) % 100}</option>`)
+    .join('')}</select>`;
+}
+
 const head = (elevId: string) =>
-  `<html><head><meta name="msapplication-starturl" content="/lectio/${SCHOOL}/forside.aspx?elevid=${elevId}"></head><body>`;
+  `<html><head><meta name="msapplication-starturl" content="/lectio/${SCHOOL}/forside.aspx?elevid=${elevId}"></head><body>${yearMenu()}`;
 
 function dmy(iso: string): string {
   const [y, m, d] = iso.split('-').map(Number);
@@ -82,7 +91,7 @@ function opgaverHtml(elevId: string, items: FakeAssignment[]): string {
   const header = `<tr>${OPGAVE_HEADERS.map((h) => `<th class="OnlyDesktop">${h}</th>`).join('')}</tr>`;
   const rows = items.map((a) => {
     const cells = ['51', a.hold, `<a href="/lectio/${SCHOOL}/ElevAflevering.aspx?elevid=${elevId}&exerciseid=${a.id}">${a.title}</a>`,
-      a.deadline, '2,00', a.status, '', '', '', a.grade ?? '', ''];
+      a.deadline, '2,00', a.status, '', a.awaiting ?? '', '', a.grade ?? '', a.note ?? ''];
     return `<tr>${cells.map((c) => `<td class="OnlyDesktop">${c}</td>`).join('')}</tr>`;
   }).join('');
   return `${head(elevId)}<input id="s_m_Content_Content_CurrentExerciseFilterCB" type="checkbox" checked>
@@ -122,6 +131,8 @@ interface World {
   messages: FakeMessage[];
   assignments: FakeAssignment[];
   grades: FakeGrade[];
+  /** Selected school year in the (fake) Lectio session; undefined = no menu. */
+  schoolYear?: number;
   override?: (url: string) => FetchOutcome | undefined;
 }
 
@@ -203,6 +214,7 @@ beforeEach(async () => {
     messages: [{ id: '900', subject: 'Gammel', sender: 'Lærer A', date: 'fr 14:00', unread: false }],
     assignments: [{ id: '50', title: 'Essay', hold: '1x DA', deadline: '18/12-2026 23:59', status: 'Venter' }],
     grades: [{ hold: '1x MA', fag: 'Matematik A', grade: '7' }],
+    schoolYear: 2026,
   };
 });
 
@@ -268,7 +280,7 @@ describe('runCycle', () => {
       'schedule:cancelled', 'schedule:room', 'messages:new',
     ]);
     expect(result.notifications.map((n) => n.title)).toEqual([
-      'Aflyst: 1x MA', 'Nyt lokale: 1x EN', 'Ny besked fra Lærer B',
+      'Aflyst: 1x MA · mandag 14/12', 'Nyt lokale: 1x EN · tirsdag 22/12', 'Ny besked fra Lærer B',
     ]);
     // Assignments (55 min) and grades (175 min) were not due again after 12 min.
     expect(requested.some((u) => u.includes('OpgaverElev'))).toBe(false);
@@ -409,7 +421,7 @@ describe('runCycle', () => {
     expect(state.status).toBe('error');
     expect(state.nextRunAt).toBe(clock + TIMING.retryMs);
     // The schedule part still succeeded before the failing request.
-    expect(failed.notifications.map((n) => n.title)).toEqual(['Aflyst: 1x MA']);
+    expect(failed.notifications.map((n) => n.title)).toEqual(['Aflyst: 1x MA · mandag 14/12']);
   });
 
   test('a broken page structure never wipes the baseline', async () => {
@@ -469,6 +481,163 @@ describe('runCycle', () => {
     const result = await runCycle(deps());
     expect(result.notifications.map((n) => [n.title, n.message])).toEqual([
       ['Ny karakter', 'Du har fået en karakter i Dansk A (1. standpunkt)'],
+    ]);
+  });
+
+  test('another school year selected → cycle discarded, paused, resumes when switched back', async () => {
+    await enable();
+    await visitLectio();
+    clock += 2 * MIN;
+    await runCycle(deps()); // baseline in 2026/27
+    const snapshotBefore = structuredClone(kv.data[STORAGE_KEYS.snapshot]);
+
+    // Student picks 2025/26: every page now shows last year's (different) data.
+    world.schoolYear = 2025;
+    const saved = world.lessons;
+    world.lessons = [{ id: '777', date: '2026-12-15', hold: '1x GAMMEL' }];
+    await advanceToNextRun();
+    requested = [];
+    const paused = await runCycle(deps());
+    expect(paused.schoolYearPaused).toBe(true);
+    expect(paused.notifications).toEqual([]);
+    expect(paused.changes).toEqual([]);
+    expect(requested).toHaveLength(1); // stops at the first page that shows the other year
+    const state = kv.data[STORAGE_KEYS.state] as PollState;
+    expect(state.status).toBe('paused-school-year');
+    expect(state.schoolYearPause).toMatchObject({ selected: 2025, current: 2026 });
+    expect(kv.data[STORAGE_KEYS.snapshot]).toEqual(snapshotBefore);
+    expect(kv.data[STORAGE_KEYS.feed]).toBeUndefined();
+
+    // Still paused on the next cycle.
+    await advanceToNextRun();
+    expect((await runCycle(deps())).schoolYearPaused).toBe(true);
+
+    // Back to the current year with the original lessons: nothing bogus to announce.
+    world.schoolYear = 2026;
+    world.lessons = saved;
+    await advanceToNextRun();
+    const resumed = await runCycle(deps());
+    expect(resumed.schoolYearPaused).toBeUndefined();
+    expect(resumed.notifications).toEqual([]);
+    const after = kv.data[STORAGE_KEYS.state] as PollState;
+    expect(after.status).toBe('ok');
+    expect(after.schoolYearPause).toBeUndefined();
+
+    // ...and real changes notify again.
+    world.lessons[0].cancelled = true;
+    await advanceToNextRun();
+    expect((await runCycle(deps())).notifications.map((n) => n.title)).toEqual(['Aflyst: 1x MA · mandag 14/12']);
+  });
+
+  test('a paused cycle via OpgaverElev (schedule off) also discards message diffs', async () => {
+    await enable({ types: { schedule: false, messages: true, assignments: true, grades: false } });
+    await visitLectio();
+    clock += 2 * MIN;
+    await runCycle(deps());
+    world.schoolYear = 2025;
+    world.messages.unshift({ id: '901', subject: 'Ny', sender: 'Lærer B', date: '09:05', unread: true });
+    clock += TIMING.sourceIntervalMs.assignments;
+    await visitLectio();
+    clock += 2 * MIN;
+    const result = await runCycle(deps());
+    expect(result.schoolYearPaused).toBe(true);
+    expect(result.notifications).toEqual([]);
+  });
+
+  test('a SkemaNy answer for another week than requested is rejected, baseline kept', async () => {
+    await enable({ types: { schedule: true, messages: false, assignments: false, grades: false } });
+    await visitLectio();
+    clock += 2 * MIN;
+    await runCycle(deps());
+    const before = structuredClone(kv.data[STORAGE_KEYS.snapshot]);
+    // Lectio returns an empty week 31 for weeks outside the selected year.
+    world.override = (url) => url.includes('SkemaNy')
+      ? { kind: 'ok', html: scheduleHtml(world.elevId, '2026-07-27', []) }
+      : undefined;
+    await advanceToNextRun();
+    const result = await runCycle(deps());
+    expect(result.notifications).toEqual([]);
+    expect((kv.data[STORAGE_KEYS.state] as PollState).lastError).toBe('schedule_week_mismatch');
+    expect(kv.data[STORAGE_KEYS.snapshot]).toEqual(before);
+  });
+
+  test('fine categories: room changes still notify with cancellations switched off', async () => {
+    await enable({ categories: { cancelled: false } } as Partial<NotifySettings>);
+    await visitLectio();
+    clock += 2 * MIN;
+    await runCycle(deps());
+    world.lessons[0].cancelled = true;
+    world.lessons[1].room = '204';
+    await advanceToNextRun();
+    const result = await runCycle(deps());
+    expect(result.notifications.map((n) => [n.title, n.category])).toEqual([['Nyt lokale: 1x DA · tirsdag 15/12', 'room']]);
+    const feed = kv.data[STORAGE_KEYS.feed] as FeedEntry[];
+    expect(feed[0].rows).toEqual([{ label: 'Lokale', before: '21', after: '204' }]);
+    expect(feed[0].category).toBe('room');
+  });
+
+  test('v1 settings with a source switched off keep all of its categories off (and unfetched)', async () => {
+    await kv.set({ [STORAGE_KEYS.settings]: { enabled: true, desktop: false, types: { schedule: false, messages: true, assignments: false, grades: false } } });
+    await visitLectio();
+    clock += 2 * MIN;
+    await runCycle(deps());
+    expect(requested).toEqual([`${ORIGIN}/lectio/94/beskeder2.aspx?mappeid=-70`]);
+  });
+
+  test('deadline reminders: 24 h and 2 h, each once; refetches the list before reminding', async () => {
+    world.assignments = [{ id: '50', title: 'Essay', hold: '1x DA', deadline: '15/12-2026 12:00', status: 'Venter' }];
+    clock = new Date(2026, 11, 14, 11, 28).getTime(); // 24.5 h before
+    await enable();
+    await visitLectio();
+    clock += 2 * MIN;
+    expect((await runCycle(deps())).notifications).toEqual([]);
+
+    // 40 min later (list not due by its 55 min interval) a reminder is pending:
+    // the list is refetched first anyway.
+    clock = new Date(2026, 11, 14, 12, 10).getTime();
+    await visitLectio();
+    requested = [];
+    const day = await runCycle(deps(), { force: true });
+    expect(requested.some((u) => u.includes('OpgaverElev'))).toBe(true);
+    expect(day.notifications.map((n) => [n.title, n.category])).toEqual([['Frist om 24 timer', 'deadlines']]);
+
+    // Next cycle: no repeat.
+    await advanceToNextRun();
+    expect((await runCycle(deps())).notifications).toEqual([]);
+
+    // 1.5 h before: the 2 h reminder.
+    clock = new Date(2026, 11, 15, 10, 30).getTime();
+    await visitLectio();
+    const two = await runCycle(deps(), { force: true });
+    expect(two.notifications.map((n) => [n.title, n.priority])).toEqual([['Frist om 2 timer', 2]]);
+  });
+
+  test('handed in since the last fetch → no reminder', async () => {
+    world.assignments = [{ id: '50', title: 'Essay', hold: '1x DA', deadline: '15/12-2026 12:00', status: 'Venter' }];
+    clock = new Date(2026, 11, 14, 11, 28).getTime();
+    await enable();
+    await visitLectio();
+    clock += 2 * MIN;
+    await runCycle(deps());
+    world.assignments[0].status = 'Afleveret';
+    clock = new Date(2026, 11, 14, 12, 10).getTime();
+    await visitLectio();
+    expect((await runCycle(deps(), { force: true })).notifications).toEqual([]);
+  });
+
+  test('hand-in answered: Elevnote appears → "Svar fra læreren"', async () => {
+    world.assignments = [{ id: '60', title: 'Rapport', hold: '1x FY', deadline: '01/12-2026 12:00', status: 'Afleveret', awaiting: 'Lærer' }];
+    await enable();
+    await visitLectio();
+    clock += 2 * MIN;
+    await runCycle(deps());
+    world.assignments[0].note = 'Fin rapport, se kommentarer';
+    clock += TIMING.sourceIntervalMs.assignments;
+    await visitLectio();
+    clock += 2 * MIN;
+    const result = await runCycle(deps());
+    expect(result.notifications.map((n) => [n.title, n.message, n.category])).toEqual([
+      ['Svar fra læreren', '1x FY · Rapport', 'answered'],
     ]);
   });
 });

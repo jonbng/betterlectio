@@ -12,7 +12,7 @@ import { t } from '@/lib/i18n';
 import { defaultEngineDeps, recordLectioPage, runCycle } from './engine';
 import type { NotificationSpec } from './format';
 import { extensionKV, onNotifyStorageChange, readUiState, setPromptState, updateSettings, markFeedRead } from './storage';
-import { STORAGE_KEYS, type FeedEntry, type NotifyLocale } from './types';
+import { isQuietTime, STORAGE_KEYS, type FeedEntry, type NotifyLocale } from './types';
 
 const CHECK_EVERY_MS = 60_000;
 /** Let the page's own bootstrap requests finish before our first cycle. */
@@ -79,7 +79,9 @@ async function tick(): Promise<void> {
     const result = await runCycle(defaultEngineDeps(extensionKV, 'tab'));
     // Toasts are shown by whichever tab is visible (see watchFeed); the tab
     // that ran the cycle adds OS notifications when nobody is looking.
-    if (result.notifications.length && settings.desktop && document.visibilityState !== 'visible') {
+    // Quiet hours: nothing pops up; the entries still land in the bell.
+    if (result.notifications.length && settings.desktop && document.visibilityState !== 'visible'
+      && !isQuietTime(settings.quietHours, new Date())) {
       result.notifications.forEach(showDesktopNotification);
     }
   };
@@ -101,17 +103,19 @@ function watchFeed(): void {
   const shown = new Set<string>();
   onNotifyStorageChange(async (keys) => {
     if (!keys.includes(STORAGE_KEYS.feed) || document.visibilityState !== 'visible') return;
-    const { feed } = await readUiState();
+    const { feed, settings } = await readUiState();
     const fresh = feed.filter((entry) => !entry.read && entry.at >= pageLoadedAt && !shown.has(entry.id));
     fresh.forEach((entry) => shown.add(entry.id));
+    if (isQuietTime(settings.quietHours, new Date())) return;
     for (const entry of fresh.slice(0, MAX_TOASTS)) showFeedToast(entry);
   });
 }
 
 function showFeedToast(entry: FeedEntry): void {
   const label = t('notifications.open');
+  const rows = entry.rows?.map((row) => `${row.label}: ${row.before} → ${row.after}`).join('\n');
   toast(entry.title, {
-    description: entry.message,
+    description: rows || entry.message,
     duration: 12_000,
     action: {
       label,
