@@ -17,6 +17,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { OpgaveDetailSheet } from '@/components/OpgaveDetailSheet';
+import { PinCountdownButton, canPinAssignment, useAssignmentPins } from '@/components/PinCountdownButton';
 import { isMeaningfulAssignmentGrade } from '@/lib/opgave-detail';
 import { getSettings, updateSetting } from '@/lib/settings-storage';
 import { getHoldHue, getHoldDisplayName, getSubjectIdentityKey } from '@/lib/hold-mapping';
@@ -383,6 +384,7 @@ type StatusFilter = 'venter' | 'mangler' | 'afleveret' | 'svar';
 
 export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: OpgaverPageProps) {
   const { t } = useTranslation();
+  const { isPinned, togglePin } = useAssignmentPins(schoolId);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSubjectKey, setSelectedSubjectKey] = useState<string | null>(null);
   const [selectedSchoolYear, setSelectedSchoolYear] = useState<number | null>(() => getSchoolYear(new Date()));
@@ -1064,6 +1066,8 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
                             onToggleIgnore={toggleIgnoreMissing}
                             onClick={openDetail}
                             index={i}
+                            pinned={isPinned(entry)}
+                            onTogglePin={togglePin}
                           />
                         )}
                       />
@@ -1082,6 +1086,8 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
                             onToggleIgnore={toggleIgnoreMissing}
                             onClick={openDetail}
                             index={i}
+                            pinned={isPinned(entry)}
+                            onTogglePin={togglePin}
                           />
                         )}
                       />
@@ -1108,6 +1114,8 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
                             onToggleIgnore={toggleIgnoreMissing}
                             onClick={openDetail}
                             index={i}
+                            pinned={isPinned(entry)}
+                            onTogglePin={togglePin}
                           />
                         ))}
                       </div>
@@ -1282,12 +1290,16 @@ function AssignmentRow({
   onToggleIgnore,
   onClick,
   index,
+  pinned,
+  onTogglePin,
 }: {
   entry: OpgaveEntry;
   ignoredIds: Set<string>;
   onToggleIgnore: (entry: OpgaveEntry) => void;
   onClick: (e: MouseEvent, entry: OpgaveEntry) => void;
   index: number;
+  pinned: boolean;
+  onTogglePin: (entry: OpgaveEntry) => void;
 }) {
   const exerciseId = getExerciseIdFromUrl(entry.url);
   const isIgnored = exerciseId ? ignoredIds.has(exerciseId) : false;
@@ -1443,6 +1455,16 @@ function AssignmentRow({
               <><EyeOff size={14} /> <IgnoreShowLabel show={false} /></>
             )}
           </button>
+        )}
+
+        {/* Pin a forside countdown (hover-visible, stays visible once pinned) */}
+        {canPinAssignment(entry) && (
+          <PinCountdownButton
+            variant="row"
+            className="mt-1"
+            pinned={pinned}
+            onToggle={() => onTogglePin(entry)}
+          />
         )}
       </div>
     </a>
