@@ -20,9 +20,41 @@ import {
   isSessionExpiredAuthError,
 } from '@/lib/supabase-error-noise';
 import { waitForRealtimeChannelReady } from '@/lib/supabase/realtime-channel-ready';
+import {
+  REMOTE_CONFIG_STORAGE_KEY,
+  applyFetchResult,
+  fetchRemoteConfig,
+  isCacheFresh,
+  parseCache,
+  type RemoteConfigCache,
+} from '@/lib/remote-config';
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string;
 const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string;
+
+
+// ── Remote kill switch config ───────────────────────────────────────
+// Data-only page/feature modes (see lib/remote-config.ts). One anonymous GET
+// per REMOTE_CONFIG_TTL_MS for all tabs; never needs a Supabase session and
+// never reports errors (a missing RPC simply means "everything enabled").
+
+let remoteConfigInFlight: Promise<RemoteConfigCache> | null = null;
+
+async function getRemoteConfigCache(): Promise<RemoteConfigCache> {
+  const stored = await browser.storage.local.get(REMOTE_CONFIG_STORAGE_KEY).catch(() => ({}));
+  const previous = parseCache((stored as Record<string, unknown>)[REMOTE_CONFIG_STORAGE_KEY]);
+  if (isCacheFresh(previous, Date.now())) return previous!;
+
+  remoteConfigInFlight ??= (async () => {
+    const result = await fetchRemoteConfig(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+    const next = applyFetchResult(previous, result, Date.now());
+    await browser.storage.local.set({ [REMOTE_CONFIG_STORAGE_KEY]: next }).catch(() => {});
+    return next;
+  })().finally(() => {
+    remoteConfigInFlight = null;
+  });
+  return remoteConfigInFlight;
+}
 
 // ── Supabase client (background-only) ───────────────────────────────
 
@@ -1252,6 +1284,15 @@ export default defineBackground(() => {
         status: 'error',
         error: error instanceof Error ? error.message : 'Update check failed',
       }));
+    return true;
+  });
+
+  // Remote kill switch config for content scripts (stale-while-revalidate).
+  browser.runtime.onMessage.addListener((message: any, _sender: any, sendResponse: (response?: any) => void) => {
+    if (message?.type !== 'bl-remote-config:get') return false;
+    getRemoteConfigCache()
+      .then(sendResponse)
+      .catch(() => sendResponse(null));
     return true;
   });
 
