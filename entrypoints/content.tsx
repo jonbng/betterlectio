@@ -66,7 +66,9 @@ import { parseLectioNavigation, type LectioNavigationSnapshot } from "@/lib/lect
 import { getLocale } from "@/lib/i18n";
 import { applyThemeForSchool, getThemePreferenceForSchool } from "@/lib/theme-storage";
 import { loadTeacherNames, replaceTeacherInitialsInDOM, shortenTeacherDisplayName } from "@/lib/teacher-cache";
-import { scanDOMForHolds, replaceHoldCodesInDOM, getHoldHue, getHoldDisplayName, getFullHoldDisplayName, hasHoldMapping } from "@/lib/hold-mapping";
+import { scanDOMForHolds, replaceHoldCodesInDOM, getHoldHue, getHoldDisplayName, getFullHoldDisplayName } from "@/lib/hold-mapping";
+import { parseBrickParts, renderEnhancedBrick } from "@/lib/schedule-brick";
+import { applyDayNotesMode, enhanceDayNotes, isDayNotesMode, type DayNotesMode } from "@/lib/schedule-day-notes";
 import { hydrateHoldMappingsFromSupabase, seedKnownHoldMappingsToSupabase } from "@/lib/hold-mapping-sync";
 import {
   hydrateSettingsFromSupabase,
@@ -82,7 +84,7 @@ import {
 } from "@/components/ExtensionHealth";
 import { ScheduleToolbar, parseScheduleToolbar } from "@/components/ScheduleToolbar";
 import { getSchoolYearFromClassName } from "@/lib/class-name";
-import { capture, captureException, captureFeatureUsedOncePerSession, captureLoadCompleted, captureOncePerSession, captureOncePerSessionByKey, captureOncePerSessionWindow, identifyIfNeeded, getDistinctId, getPageSlug, syncOptOutToExtensionStorage } from "@/lib/posthog";
+import { capture, captureAnonymousEvent, captureException, captureFeatureUsedOncePerSession, captureLoadCompleted, captureOncePerSession, captureOncePerSessionByKey, captureOncePerSessionWindow, identifyIfNeeded, getDistinctId, getPageSlug, syncOptOutToExtensionStorage, isAnalyticsDisabled } from "@/lib/posthog";
 import { consumeLifecycleEvents } from "@/lib/posthog-lifecycle";
 import { installLectioErrorDetector } from "@/lib/lectio-error-popup";
 import { describeLectioHttpError, isReportableLectioHttpStatus } from "@/lib/lectio-http-error";
@@ -90,6 +92,7 @@ import { pushUrlToHistory, getRecentUrls } from "@/lib/url-history";
 import { isExtensionContextInvalidatedError, isNonActionableSupabaseError } from "@/lib/supabase-error-noise";
 import { safeGetManifest, safeRuntimeUrl } from "@/lib/safe-runtime";
 import { isBypassActive, disableBypass, getBypassRemainingMs } from "@/lib/bypass-redesigns";
+import { mountBypassSurvey, takePendingSurvey } from "@/lib/bypass-survey";
 import { ALL_PAGES_KEY, LAYOUT_KEY, getRemoteOverride, isRemoteNative, refreshRemoteConfigMirror } from "@/lib/remote-config";
 import { checkBeskeder, checkBeskederThread, checkDokumenter, checkForside, checkFravaer, checkKarakterer, checkLektier, checkMembers, checkOpgaver, checkProfil, isPageHealthError } from "@/lib/page-health";
 import { reportPageFallback, showNativeFallbackPill, type FallbackSource } from "@/lib/native-fallback";
@@ -583,6 +586,54 @@ function injectBypassReenableButton(): void {
   mount();
 }
 
+/**
+ * One-tap "Hvorfor skiftede du til Lectio?" after a schedule bypass. Shown on
+ * the native page that follows the bypass reload; see lib/bypass-survey.ts.
+ */
+function maybeShowBypassSurvey(): void {
+  try {
+    if (isAnalyticsDisabled()) return;
+    const page = takePendingSurvey();
+    if (!page) return;
+    const show = () => {
+      mountBypassSurvey(
+        document,
+        {
+          title: tLocale("sidebar.bypassSurvey.title"),
+          subtitle: tLocale("sidebar.bypassSurvey.subtitle"),
+          options: {
+            missing_info: tLocale("sidebar.bypassSurvey.missingInfo"),
+            hard_to_read: tLocale("sidebar.bypassSurvey.hardToRead"),
+            broken: tLocale("sidebar.bypassSurvey.broken"),
+            habit: tLocale("sidebar.bypassSurvey.habit"),
+            other: tLocale("sidebar.bypassSurvey.other"),
+          },
+          otherPlaceholder: tLocale("sidebar.bypassSurvey.otherPlaceholder"),
+          send: tLocale("sidebar.bypassSurvey.send"),
+          close: tLocale("sidebar.bypassSurvey.close"),
+          thanks: tLocale("sidebar.bypassSurvey.thanks"),
+        },
+        (answer) => {
+          captureAnonymousEvent("schedule_bypass_reason", {
+            page,
+            reason: answer.reason,
+            ...(answer.freeText ? { free_text: answer.freeText } : {}),
+          });
+        },
+      );
+    };
+    // Let the native page settle first so the prompt is not the first thing.
+    const delayed = () => window.setTimeout(show, 1200);
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", delayed, { once: true });
+    } else {
+      delayed();
+    }
+  } catch {
+    // Never let the prompt affect the native page
+  }
+}
+
 // ── Blank-page failsafe ──────────────────────────────────────────────────
 // hide-flash keeps <html> invisible until `il-ready`. If anything in the
 // layout pipeline throws (or never finishes), the student would see a blank
@@ -876,6 +927,7 @@ function initLayoutUnsafe() {
   if (isBypassActive()) {
     document.documentElement.classList.add("il-ready");
     injectBypassReenableButton();
+    maybeShowBypassSurvey();
     return;
   }
 
@@ -1711,6 +1763,8 @@ function layoutAfterRender(
           safeStep("injectScheduleToolbar", () => injectScheduleToolbar(), ["schedule"]);
         }
       }
+      // Dagsbemærkninger: full / compact / hidden (Settings → Skema)
+      safeStep("enhanceDayNotes", () => injectDayNotes(), ["schedule"]);
       safeStep("setupWeekendCollapse", () => setupWeekendCollapse(), ["schedule"]);
       if (settings.schedule.todayHighlight ?? true) {
         safeStep("highlightTodayInSchedule", () => highlightTodayInSchedule(), ["schedule"]);
@@ -2188,6 +2242,29 @@ function injectDeadlineBricks() {
   });
 }
 
+let dayNotesModeListenerBound = false;
+
+function currentDayNotesMode(): DayNotesMode {
+  const mode = getSettings().schedule?.dayNotes;
+  return isDayNotesMode(mode) ? mode : "full";
+}
+
+function injectDayNotes() {
+  const table = document.querySelector<HTMLElement>("#il-original-content table.s2skema");
+  if (!table) return;
+  enhanceDayNotes(table, currentDayNotesMode(), {
+    count: (n) => (n === 1 ? tLocale("scheduleDayNotes.countOne") : tLocale("scheduleDayNotes.countMany", { count: n })),
+    badgeTitle: (n) => tLocale("scheduleDayNotes.badgeTitle", { count: n }),
+  });
+  if (!dayNotesModeListenerBound) {
+    dayNotesModeListenerBound = true;
+    window.addEventListener("betterlectio:dayNotesModeChanged", () => {
+      const live = document.querySelector<HTMLElement>("#il-original-content table.s2skema");
+      if (live) applyDayNotesMode(live, currentDayNotesMode());
+    });
+  }
+}
+
 function injectScheduleColgroup() {
   const tables = document.querySelectorAll(".s2skema");
   tables.forEach((table) => {
@@ -2324,9 +2401,12 @@ function setupWeekendCollapse() {
   // Default: collapsed, unless the weekend actually has activities (Lectio
   // 24.092 can render 7-day weeks, e.g. weekend exams) and the user has never
   // chosen explicitly.
+  // All-day activities and day notes in the info row count too.
   const weekendHasBricks = Array.from(tables).some((table) =>
-    Array.from(table.querySelectorAll<HTMLTableCellElement>("td[data-date]")).some(
-      (td) => weekendIndices.includes(td.cellIndex) && !!td.querySelector(".s2skemabrik.s2bgbox"),
+    Array.from(table.querySelectorAll<HTMLTableCellElement>("td[data-date], td.s2infoHeader")).some(
+      (td) =>
+        weekendIndices.includes(td.cellIndex) &&
+        !!td.querySelector(td.hasAttribute("data-date") ? ".s2skemabrik.s2bgbox" : "a.s2skemabrik"),
     ),
   );
   let isCollapsed = stored !== null ? stored !== "false" : !weekendHasBricks;
@@ -2651,52 +2731,16 @@ function enhanceScheduleBricks() {
       }
     }
 
-    // Extract components from the original DOM
-    const holdSpan = content.querySelector<HTMLElement>(
-      'span[data-lectiocontextcard^="HE"]',
-    );
-    const teacherSpans = content.querySelectorAll<HTMLElement>(
-      'span[data-lectiocontextcard^="T"]',
-    );
-    // Schedule page uses word-wrap, forside uses white-space:nowrap for topic
-    const topicSpan =
-      content.querySelector<HTMLElement>('span[style*="word-wrap"]') ||
-      content.querySelector<HTMLElement>('span[style*="white-space"]');
     const timeline = innerContainer.querySelector<HTMLElement>(".s2timeline");
     const icons = innerContainer.querySelector<HTMLElement>(
       ".s2skemabrikIcons",
     );
+    const parts = parseBrickParts(content, brick.getAttribute("data-tooltip") ?? "");
 
-    // Get hold code for coloring (title attr has original code)
+    // Colour follows the first hold (title attr keeps the original code).
+    const firstHold = parts.holdEls[0];
     const holdCode =
-      holdSpan?.getAttribute("title") || holdSpan?.textContent?.trim() || "";
-    const holdDisplayName = holdCode ? (!isViewingOwnPage() ? getFullHoldDisplayName(holdCode) : getHoldDisplayName(holdCode)) : "";
-    const hasMappedHoldTitle = holdCode ? hasHoldMapping(holdCode) : false;
-    const topicText = topicSpan?.textContent?.trim() || "";
-
-    // Extract room from content text.
-    // Schedule: "\nHistorie • MR • 25\nMiddelalderen"
-    // Forside:  "1. modul - 1x HI • MR • 25 - Industrialiseringen"
-    const contentText = content.textContent || "";
-    const contentLines = contentText
-      .split("\n")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const firstLine = contentLines[0] || "";
-    const dotParts = firstLine
-      .split("•")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    let room = "";
-    if (dotParts.length >= 3) {
-      let lastPart = dotParts[dotParts.length - 1];
-      // On forside, topic text is appended after room with " - " separator
-      // e.g. "25 - Industrialiseringen" — strip the topic suffix
-      if (topicText && lastPart.endsWith(topicText)) {
-        lastPart = lastPart.slice(0, -topicText.length).replace(/\s*-\s*$/, "");
-      }
-      room = lastPart;
-    }
+      firstHold?.getAttribute("title") || firstHold?.textContent?.trim() || "";
 
     // Apply hold color as CSS custom property
     let hue: number;
@@ -2717,118 +2761,15 @@ function enhanceScheduleBricks() {
     }
     brick.style.setProperty("--brick-hue", String(hue));
 
-    // Mark as enhanced and clear old content
-    innerContainer.classList.add("il-enhanced");
-    innerContainer.textContent = "";
-
-    // ── Header: subject + room ──
-    const header = document.createElement("div");
-    header.className = "il-brick-header";
-
-    let topicUsedAsSubject = false;
-    if (hasMappedHoldTitle) {
-      if (holdSpan) {
-        holdSpan.textContent = holdDisplayName || holdCode;
-        holdSpan.classList.add("il-brick-subject");
-        header.appendChild(holdSpan);
-      } else if (holdDisplayName) {
-        const subjectLabel = document.createElement("span");
-        subjectLabel.className = "il-brick-subject";
-        subjectLabel.textContent = holdDisplayName;
-        header.appendChild(subjectLabel);
-      }
-    } else if (topicText) {
-      const subjectLabel = document.createElement("span");
-      subjectLabel.className = "il-brick-subject";
-      subjectLabel.textContent = topicText;
-      header.appendChild(subjectLabel);
-      topicUsedAsSubject = true;
-    } else if (holdSpan) {
-      holdSpan.classList.add("il-brick-subject");
-      header.appendChild(holdSpan);
-    } else if (holdCode) {
-      const subjectLabel = document.createElement("span");
-      subjectLabel.className = "il-brick-subject";
-      subjectLabel.textContent = holdCode;
-      header.appendChild(subjectLabel);
-    }
-
-    if (room) {
-      const roomBadge = document.createElement("span");
-      roomBadge.className = "il-brick-room";
-      roomBadge.textContent = room;
-      header.appendChild(roomBadge);
-    }
-
-    // Add "Aflyst" badge for cancelled bricks
-    if (brick.classList.contains("s2cancelled")) {
-      const cancelledBadge = document.createElement("span");
-      cancelledBadge.className = "il-brick-cancelled-badge";
-      cancelledBadge.textContent = "Aflyst";
-      header.appendChild(cancelledBadge);
-    }
-
-    // Add "Ændret" badge for changed/moved bricks
-    if (
-      brick.classList.contains("s2changed") &&
-      !brick.classList.contains("s2cancelled")
-    ) {
-      const changedBadge = document.createElement("span");
-      changedBadge.className = "il-brick-changed-badge";
-      changedBadge.textContent = "Ændret";
-      header.appendChild(changedBadge);
-    }
-
-    innerContainer.appendChild(header);
-
-    // ── "Replaces" note (for merged cancelled+replacement pairs) ──
+    // Lectio's own title ("Prøve", "Ekskursion", "Omlagt…") leads when it
+    // exists; holds, teachers and status follow. See lib/schedule-brick.ts.
     const replacesCode = brick.dataset.replacesCode;
-    if (replacesCode) {
-      const replacesName = brick.dataset.replacesName || replacesCode;
-      const replacesDiv = document.createElement("div");
-      replacesDiv.className = "il-brick-replaces";
-      replacesDiv.textContent = `Erstatter ${replacesName}`;
-      innerContainer.appendChild(replacesDiv);
-    }
-
-    // ── Meta: teacher, time ──
-    if (teacherSpans.length > 0 || timeline) {
-      const meta = document.createElement("div");
-      meta.className = "il-brick-meta";
-
-      teacherSpans.forEach((span, idx) => {
-        if (idx > 0) {
-          meta.appendChild(document.createTextNode(", "));
-        }
-        meta.appendChild(span);
-      });
-
-      if (timeline) {
-        if (teacherSpans.length > 0) {
-          meta.appendChild(document.createTextNode(" \u00B7 "));
-        }
-        timeline.style.display = "inline";
-        meta.appendChild(timeline);
-      }
-
-      innerContainer.appendChild(meta);
-    }
-
-    // ── Topic ──
-    if (topicSpan && !topicUsedAsSubject) {
-      if (topicText) {
-        const topicDiv = document.createElement("div");
-        topicDiv.className = "il-brick-topic";
-        topicDiv.textContent = topicText;
-        innerContainer.appendChild(topicDiv);
-      }
-    }
-
-    // ── Icons (homework, notes) ──
-    if (icons && icons.children.length > 0) {
-      icons.className = "il-brick-icons";
-      innerContainer.appendChild(icons);
-    }
+    renderEnhancedBrick(brick, innerContainer, parts, {
+      holdName: (code) => (!isViewingOwnPage() ? getFullHoldDisplayName(code) : getHoldDisplayName(code)),
+      timeline,
+      icons,
+      replacesName: replacesCode ? brick.dataset.replacesName || replacesCode : undefined,
+    });
   });
 }
 
@@ -3080,29 +3021,10 @@ function enhanceForsideSchedule(schoolId: string) {
           brick.classList.add('il-narrow');
         }
 
-        const holdSpan = content.querySelector<HTMLElement>('span[data-lectiocontextcard^="HE"]');
-        const teacherSpan = content.querySelector<HTMLElement>('span[data-lectiocontextcard^="T"]');
-        const topicSpan = content.querySelector<HTMLElement>('span[style*="word-wrap"]') ||
-          content.querySelector<HTMLElement>('span[style*="white-space"]');
         const icons = innerContainer.querySelector<HTMLElement>('.s2skemabrikIcons');
-
-        const holdCode = holdSpan?.getAttribute('title') || holdSpan?.textContent?.trim() || '';
-        const holdDisplayName = holdCode ? getHoldDisplayName(holdCode) : '';
-        const hasMappedHoldTitle = holdCode ? hasHoldMapping(holdCode) : false;
-        const topicText = topicSpan?.textContent?.trim() || '';
-
-        // Extract room
-        const contentText = content.textContent || '';
-        const firstLine = contentText.split('\n').map(s => s.trim()).filter(Boolean)[0] || '';
-        const dotParts = firstLine.split('•').map(s => s.trim()).filter(Boolean);
-        let room = '';
-        if (dotParts.length >= 3) {
-          let lastPart = dotParts[dotParts.length - 1];
-          if (topicText && lastPart.endsWith(topicText)) {
-            lastPart = lastPart.slice(0, -topicText.length).replace(/\s*-\s*$/, '');
-          }
-          room = lastPart;
-        }
+        const parts = parseBrickParts(content, brick.getAttribute('data-tooltip') ?? '');
+        const firstHold = parts.holdEls[0];
+        const holdCode = firstHold?.getAttribute('title') || firstHold?.textContent?.trim() || '';
 
         // Apply hold color (exam bricks always render yellow)
         const hue = brick.classList.contains('s2bgboxeksamen')
@@ -3112,86 +3034,10 @@ function enhanceForsideSchedule(schoolId: string) {
             : 265;
         brick.style.setProperty('--brick-hue', String(hue));
 
-        // Mark enhanced and rebuild content
-        innerContainer.classList.add('il-enhanced');
-        innerContainer.textContent = '';
-
-        // Header: subject + room
-        const header = document.createElement('div');
-        header.className = 'il-brick-header';
-
-        let topicUsedAsSubject = false;
-        if (hasMappedHoldTitle) {
-          if (holdSpan) {
-            holdSpan.textContent = holdDisplayName || holdCode;
-            holdSpan.classList.add('il-brick-subject');
-            header.appendChild(holdSpan);
-          } else if (holdDisplayName) {
-            const subjectLabel = document.createElement('span');
-            subjectLabel.className = 'il-brick-subject';
-            subjectLabel.textContent = holdDisplayName;
-            header.appendChild(subjectLabel);
-          }
-        } else if (topicText) {
-          const subjectLabel = document.createElement('span');
-          subjectLabel.className = 'il-brick-subject';
-          subjectLabel.textContent = topicText;
-          header.appendChild(subjectLabel);
-          topicUsedAsSubject = true;
-        } else if (holdSpan) {
-          holdSpan.classList.add('il-brick-subject');
-          header.appendChild(holdSpan);
-        } else if (holdCode) {
-          const subjectLabel = document.createElement('span');
-          subjectLabel.className = 'il-brick-subject';
-          subjectLabel.textContent = holdCode;
-          header.appendChild(subjectLabel);
-        }
-
-        if (room) {
-          const roomBadge = document.createElement('span');
-          roomBadge.className = 'il-brick-room';
-          roomBadge.textContent = room;
-          header.appendChild(roomBadge);
-        }
-
-        if (brick.classList.contains('s2cancelled')) {
-          const badge = document.createElement('span');
-          badge.className = 'il-brick-cancelled-badge';
-          badge.textContent = 'Aflyst';
-          header.appendChild(badge);
-        }
-
-        if (brick.classList.contains('s2changed') && !brick.classList.contains('s2cancelled')) {
-          const badge = document.createElement('span');
-          badge.className = 'il-brick-changed-badge';
-          badge.textContent = 'Ændret';
-          header.appendChild(badge);
-        }
-
-        innerContainer.appendChild(header);
-
-        // Meta: teacher
-        if (teacherSpan) {
-          const meta = document.createElement('div');
-          meta.className = 'il-brick-meta';
-          meta.appendChild(teacherSpan);
-          innerContainer.appendChild(meta);
-        }
-
-        // Topic
-        if (topicSpan && !topicUsedAsSubject && topicText) {
-          const topicDiv = document.createElement('div');
-          topicDiv.className = 'il-brick-topic';
-          topicDiv.textContent = topicText;
-          innerContainer.appendChild(topicDiv);
-        }
-
-        // Icons
-        if (icons && icons.children.length > 0) {
-          icons.className = 'il-brick-icons';
-          innerContainer.appendChild(icons);
-        }
+        renderEnhancedBrick(brick, innerContainer, parts, {
+          holdName: getHoldDisplayName,
+          icons,
+        });
       });
 
       // Intercept brick clicks for activity modal / privat aftale dialog

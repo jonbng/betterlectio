@@ -6024,6 +6024,285 @@ html {
     min-width: 0;
   }
 
+  /* ── Titled bricks (lib/schedule-brick.ts): Lectio's own title leads ──
+     The title gets every line the brick has room for (--il-title-lines is
+     computed from Lectio's inline height); holds, teachers, time and the
+     Ændret/Aflyst/Valgfri status sit in a fainter row at the bottom. */
+  #il-original-content .s2skemabrik.il-titled .il-brick-title,
+  #il-forside-schedule-panel .s2skemabrik.il-titled .il-brick-title {
+    white-space: normal;
+    overflow-wrap: break-word;
+    hyphens: auto;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: var(--il-title-lines, 2);
+    overflow: hidden;
+    flex: 1 1 6rem;
+    min-width: 0;
+    font-size: 1rem;
+    line-height: 1.25;
+  }
+
+  /* Narrow untitled bricks: the subject owns the first row and room/status
+     badges wrap below it, instead of crushing "Biologi" into "B i…". */
+  #il-original-content .s2skemabrik.il-narrow .il-brick-header > .il-brick-subject {
+    flex-basis: 100%;
+  }
+
+  #il-original-content .s2skemabrik.il-titled.il-narrow .il-brick-title {
+    font-size: 0.875rem;
+    flex-basis: 100%;
+  }
+
+  #il-original-content .il-brick-holds-row,
+  #il-forside-schedule-panel .il-brick-holds-row {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-width: 0;
+    margin-top: auto;
+    flex-shrink: 0;
+  }
+
+  #il-original-content .il-brick-holds,
+  #il-forside-schedule-panel .il-brick-holds {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 0.875rem;
+    line-height: 1.35;
+    color: var(--muted-foreground);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  #il-original-content .il-brick-holds-names,
+  #il-forside-schedule-panel .il-brick-holds-names {
+    font-weight: 600;
+    color: oklch(0.4 0.1 var(--brick-hue, 265));
+  }
+
+  #il-original-content .il-brick-holds-row .il-brick-icons,
+  #il-forside-schedule-panel .il-brick-holds-row .il-brick-icons {
+    margin: 0 0 0 auto;
+    align-self: center;
+    flex-shrink: 0;
+  }
+
+  #il-original-content .il-brick-holds-row .il-brick-changed-badge,
+  #il-original-content .il-brick-holds-row .il-brick-cancelled-badge,
+  #il-original-content .il-brick-holds-row .il-brick-optional-badge {
+    font-size: 0.75rem;
+    padding: 0.03125rem 0.25rem;
+  }
+
+  #il-original-content .s2skemabrik.il-narrow .il-brick-holds {
+    font-size: 0.75rem;
+  }
+
+  /* Short titled bricks (15–20 min events) only have room for the title. */
+  #il-original-content .s2skemabrik.il-short .s2skemabrikInnerContainer.il-enhanced {
+    padding-top: 0.25rem;
+    padding-bottom: 0.25rem;
+  }
+
+  #il-original-content .s2skemabrik.il-short .il-brick-holds-row {
+    display: none;
+  }
+
+  /* Optional activities ("s2optional", e.g. drop-in guidance) */
+  #il-original-content .il-brick-optional-badge,
+  #il-forside-schedule-panel .il-brick-optional-badge {
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.5;
+    padding: 0.03125rem 0.3125rem;
+    border-radius: 0.28125rem;
+    border: 1px dashed oklch(0.55 0.1 var(--brick-hue, 265));
+    color: oklch(0.42 0.1 var(--brick-hue, 265));
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  #il-original-content .s2skemabrik.s2bgbox.s2optional:has(.il-enhanced) {
+    border-left-style: dashed;
+  }
+
+  .dark #il-original-content .il-brick-holds-names,
+  .dark #il-forside-schedule-panel .il-brick-holds-names {
+    color: oklch(0.8 0.07 var(--brick-hue, 265));
+  }
+
+  .dark #il-original-content .il-brick-optional-badge,
+  .dark #il-forside-schedule-panel .il-brick-optional-badge {
+    color: oklch(0.8 0.07 var(--brick-hue, 265));
+    border-color: oklch(0.6 0.08 var(--brick-hue, 265));
+  }
+
+  /* Days Lectio marks as off (weekend columns in a 7-day week) */
+  #il-original-content .s2skema .s2module-bg.s2time-off {
+    opacity: 0.45;
+  }
+
+  /* ── Day notes (dagsbemærkninger, lib/schedule-day-notes.ts) ──
+     Modes on the table: full (every note, full text), compact (one chip per
+     day that expands) and hidden (a badge in the day header reveals them). */
+  #il-original-content .s2infoHeader .il-day-notes {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1875rem;
+    width: 100%;
+    min-width: 0;
+  }
+
+  #il-original-content .s2infoHeader .il-day-notes-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1875rem;
+    min-width: 0;
+  }
+
+  #il-original-content .s2infoHeader a.s2skemabrik.il-day-note {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.125rem;
+    width: 100% !important;
+    max-width: 100%;
+    padding: 0.3125rem 0.5rem;
+    border-radius: 0.375rem;
+    border-left: 3px solid oklch(0.7 0.13 75);
+    background: oklch(0.96 0.035 85);
+    color: oklch(0.3 0.05 75);
+    font-size: 0.8125rem;
+    line-height: 1.35;
+    cursor: default;
+    white-space: normal;
+  }
+
+  #il-original-content .s2infoHeader a.s2skemabrik.il-day-note:hover {
+    background: oklch(0.94 0.045 85);
+  }
+
+  #il-original-content .il-day-note-text {
+    font-weight: 600;
+    overflow-wrap: break-word;
+  }
+
+  #il-original-content .il-day-note-time {
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.8;
+    margin-right: 0.25rem;
+  }
+
+  #il-original-content .il-day-note-details {
+    font-size: 0.75rem;
+    white-space: pre-line;
+    opacity: 0.85;
+    overflow-wrap: break-word;
+  }
+
+  #il-original-content button.il-day-notes-chip {
+    all: unset;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 0.3125rem;
+    max-width: 100%;
+    padding: 0.1875rem 0.5rem;
+    border-radius: 999px;
+    background: oklch(0.95 0.04 85);
+    color: oklch(0.32 0.06 75);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.4;
+    cursor: pointer;
+  }
+
+  #il-original-content button.il-day-notes-chip:hover {
+    background: oklch(0.92 0.055 85);
+  }
+
+  #il-original-content button.il-day-notes-chip:focus-visible,
+  #il-original-content button.il-day-notes-badge:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
+  }
+
+  #il-original-content .il-day-notes-chip-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  #il-original-content .il-day-notes-chip-icon {
+    flex-shrink: 0;
+    transition: transform 0.15s ease;
+  }
+
+  #il-original-content .il-day-notes-open button.il-day-notes-chip .il-day-notes-chip-icon {
+    transform: rotate(180deg);
+  }
+
+  #il-original-content button.il-day-notes-badge {
+    all: unset;
+    box-sizing: border-box;
+    display: none;
+    align-items: center;
+    gap: 0.1875rem;
+    margin-left: 0.375rem;
+    padding: 0 0.375rem;
+    border-radius: 999px;
+    background: oklch(0.94 0.045 85);
+    color: oklch(0.35 0.07 75);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1.5;
+    vertical-align: middle;
+    cursor: pointer;
+  }
+
+  /* full: list always, no chip */
+  #il-original-content .s2skema.il-daynotes-full .il-day-notes-chip {
+    display: none;
+  }
+
+  /* compact: chip; list only when opened */
+  #il-original-content .s2skema.il-daynotes-compact .il-day-notes:not(.il-day-notes-open) .il-day-notes-list {
+    display: none;
+  }
+
+  /* hidden: nothing in the info row unless revealed from the header badge */
+  #il-original-content .s2skema.il-daynotes-hidden .il-day-notes-chip {
+    display: none;
+  }
+
+  #il-original-content .s2skema.il-daynotes-hidden .il-day-notes:not(.il-day-notes-open) {
+    display: none;
+  }
+
+  #il-original-content .s2skema.il-daynotes-hidden button.il-day-notes-badge {
+    display: inline-flex;
+  }
+
+  .dark #il-original-content .s2infoHeader a.s2skemabrik.il-day-note {
+    background: oklch(0.28 0.035 80) !important;
+    color: oklch(0.9 0.04 85) !important;
+    border-left-color: oklch(0.65 0.12 75);
+  }
+
+  .dark #il-original-content button.il-day-notes-chip,
+  .dark #il-original-content button.il-day-notes-badge {
+    background: oklch(0.3 0.04 80);
+    color: oklch(0.88 0.05 85);
+  }
+
+  .dark #il-original-content button.il-day-notes-chip:hover {
+    background: oklch(0.34 0.05 80);
+  }
+
   /* ── Forside: leftover native blocks ── */
   body.il-forside #il-original-content .ls-std-island-layout-ltr {
     background: transparent !important;

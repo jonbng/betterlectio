@@ -116,7 +116,9 @@ function renderTooltip(data: TooltipData, hue: number): string {
     parts.push(`<div class="text-[0.9375rem] font-semibold leading-snug text-foreground break-words">${esc(data.title)}</div>`);
   }
 
-  if (data.changed) {
+  if (data.cancelled) {
+    parts.push('<span class="inline-flex items-center w-fit text-[0.6875rem] font-semibold uppercase tracking-[0.025em] px-1.5 py-0.5 rounded bg-destructive text-white leading-[1.4]">Aflyst</span>');
+  } else if (data.changed) {
     parts.push('<span class="inline-flex items-center w-fit text-[0.6875rem] font-semibold uppercase tracking-[0.025em] px-1.5 py-0.5 rounded bg-accent text-accent-foreground leading-[1.4]">Ændret</span>');
   }
 
@@ -230,7 +232,7 @@ function renderTooltip(data: TooltipData, hue: number): string {
   if (data.note) {
     parts.push('<div class="px-3 py-[0.4375rem] border-t border-border/60" data-tt-section="note">');
     parts.push(`<div class="flex items-center gap-1 text-[0.6875rem] font-semibold uppercase tracking-[0.04em] text-muted-foreground mb-1">${ICON_NOTE}Note</div>`);
-    parts.push(`<div class="text-[0.75rem] italic text-muted-foreground leading-[1.45] line-clamp-4">${esc(data.note)}</div>`);
+    parts.push(`<div class="text-[0.75rem] italic text-muted-foreground leading-[1.45] line-clamp-6 whitespace-pre-line">${esc(data.note)}</div>`);
     parts.push("</div>");
   }
 

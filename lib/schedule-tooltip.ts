@@ -6,6 +6,8 @@
 
 export interface TooltipData {
   changed: boolean;
+  /** "Aflyst!" prefix (Lectio's cancelled marker). */
+  cancelled: boolean;
   title: string;
   date: string;
   time: string; // e.g. "08:10 til 09:50" or "Hele dagen"
@@ -29,6 +31,7 @@ export function parseTooltip(raw: string): TooltipData {
   const lines = raw.split(/\r?\n/);
   const data: TooltipData = {
     changed: false,
+    cancelled: false,
     title: "",
     date: "",
     time: "",
@@ -43,9 +46,12 @@ export function parseTooltip(raw: string): TooltipData {
 
   let i = 0;
 
-  // Check for "Ændret!" prefix
-  if (lines[i]?.trim() === "Ændret!") {
-    data.changed = true;
+  // "Ændret!" / "Aflyst!" status prefix
+  while (i < lines.length) {
+    const status = lines[i]?.trim();
+    if (status === "Ændret!") data.changed = true;
+    else if (status === "Aflyst!") data.cancelled = true;
+    else break;
     i++;
   }
 
@@ -76,112 +82,97 @@ export function parseTooltip(raw: string): TooltipData {
     i++;
   }
 
-  // Meta lines: Hold, Lærer, Lokale, Elever
-  while (i < lines.length) {
-    const line = lines[i].trim();
-    if (!line) {
-      i++;
+  // After the date line Lectio emits meta lines (Hold/Lærer/Lokale/Elever)
+  // and then sections in any order: "Lektier:", "Øvrigt indhold:" and
+  // "Note:" (the note usually comes *last*, after homework, and may span
+  // several paragraphs). Section headers switch the state; a section runs
+  // until the next header.
+  type Section = "meta" | "homework" | "other" | "note";
+  let section: Section = "meta";
+  let currentItem: HomeworkItem | null = null;
+  const noteLines: string[] = [];
+  const flushItem = () => {
+    if (!currentItem) return;
+    if (section === "homework") data.homework.push(currentItem);
+    else if (section === "other") data.otherContent.push(currentItem);
+    currentItem = null;
+  };
+
+  for (; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+
+    if (/^Lektier:\s*$/.test(trimmed)) {
+      flushItem();
+      section = "homework";
+      continue;
+    }
+    if (/^Øvrigt indhold:\s*$/.test(trimmed)) {
+      flushItem();
+      section = "other";
+      continue;
+    }
+    if (/^Note:/.test(trimmed)) {
+      flushItem();
+      section = "note";
+      const rest = trimmed.slice("Note:".length).trim();
+      if (rest) noteLines.push(rest);
       continue;
     }
 
-    if (line.startsWith("Hold: ")) {
-      data.hold = line
-        .slice(6)
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-      i++;
-    } else if (line.startsWith("Lærere: ") || line.startsWith("Lærer: ")) {
-      const prefix = line.startsWith("Lærere: ") ? "Lærere: " : "Lærer: ";
-      data.teachers = line
-        .slice(prefix.length)
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-      i++;
-    } else if (line.startsWith("Lokale: ")) {
-      data.room = line.slice(8);
-      i++;
-    } else if (line.startsWith("Elever: ")) {
-      data.students = line.slice(8);
-      i++;
-    } else if (line.startsWith("Lektier:") || line === "Lektier:") {
-      i++;
-      break;
-    } else if (line.startsWith("Note:") || line === "Note:") {
-      i++;
-      // Collect note lines until blank line or EOF
-      const noteParts: string[] = [];
-      while (i < lines.length && lines[i].trim()) {
-        noteParts.push(lines[i].trim());
-        i++;
+    if (section === "note") {
+      noteLines.push(trimmed);
+      continue;
+    }
+
+    if (section === "meta") {
+      if (!trimmed) continue;
+      if (trimmed.startsWith("Hold:")) {
+        data.hold = trimmed
+          .slice("Hold:".length)
+          .split(",")
+          .map((v) => v.trim())
+          .filter(Boolean);
+      } else if (trimmed.startsWith("Lærere:") || trimmed.startsWith("Lærer:")) {
+        const prefix = trimmed.startsWith("Lærere:") ? "Lærere:" : "Lærer:";
+        data.teachers = trimmed
+          .slice(prefix.length)
+          .split(",")
+          .map((v) => v.trim())
+          .filter(Boolean);
+      } else if (trimmed.startsWith("Lokaler:")) {
+        data.room = trimmed.slice("Lokaler:".length).trim();
+      } else if (trimmed.startsWith("Lokale:")) {
+        data.room = trimmed.slice("Lokale:".length).trim();
+      } else if (trimmed.startsWith("Elever:")) {
+        data.students = trimmed.slice("Elever:".length).trim();
       }
-      data.note = noteParts.join(" ");
-    } else {
-      // Unknown line — could be part of a multi-line hold or students
-      i++;
-    }
-  }
-
-  // Homework items — lines starting with "- " and indented descriptions
-  // Stop when hitting "Øvrigt indhold:" so those items don't bleed into homework
-  let currentItem: HomeworkItem | null = null;
-  while (i < lines.length) {
-    const line = lines[i];
-    const trimmed = line.trim();
-
-    if (trimmed.startsWith("Øvrigt indhold:") || trimmed === "Øvrigt indhold:") {
-      if (currentItem) data.homework.push(currentItem);
-      currentItem = null;
-      i++;
-      break;
+      continue;
     }
 
+    // Homework / Øvrigt indhold items: "- label" plus an optional
+    // indented "(description)" that may wrap over several lines.
+    if (!trimmed) continue;
     if (trimmed.startsWith("- ")) {
-      if (currentItem) data.homework.push(currentItem);
-      currentItem = { label: trimmed.slice(2), description: "" };
-    } else if (currentItem && trimmed.startsWith("(") && trimmed.endsWith(")")) {
-      // Parenthesized description block
-      currentItem.description = trimmed.slice(1, -1);
-    } else if (currentItem && (line.startsWith("    ") || line.startsWith("\t"))) {
-      // Indented continuation of description
-      const descLine = trimmed;
-      if (descLine.startsWith("(")) {
-        currentItem.description += (currentItem.description ? " " : "") + descLine.slice(1);
-      } else if (descLine.endsWith(")")) {
-        currentItem.description += (currentItem.description ? " " : "") + descLine.slice(0, -1);
-      } else {
-        currentItem.description += (currentItem.description ? " " : "") + descLine;
-      }
-    }
-    i++;
-  }
-  if (currentItem) data.homework.push(currentItem);
-
-  // Øvrigt indhold items — same format as homework
-  currentItem = null;
-  while (i < lines.length) {
-    const line = lines[i];
-    const trimmed = line.trim();
-
-    if (trimmed.startsWith("- ")) {
-      if (currentItem) data.otherContent.push(currentItem);
+      flushItem();
       currentItem = { label: trimmed.slice(2), description: "" };
     } else if (currentItem && trimmed.startsWith("(") && trimmed.endsWith(")")) {
       currentItem.description = trimmed.slice(1, -1);
     } else if (currentItem && (line.startsWith("    ") || line.startsWith("\t"))) {
-      const descLine = trimmed;
-      if (descLine.startsWith("(")) {
-        currentItem.description += (currentItem.description ? " " : "") + descLine.slice(1);
-      } else if (descLine.endsWith(")")) {
-        currentItem.description += (currentItem.description ? " " : "") + descLine.slice(0, -1);
-      } else {
-        currentItem.description += (currentItem.description ? " " : "") + descLine;
-      }
+      let descLine = trimmed;
+      if (descLine.startsWith("(")) descLine = descLine.slice(1);
+      else if (descLine.endsWith(")")) descLine = descLine.slice(0, -1);
+      currentItem.description += (currentItem.description ? " " : "") + descLine;
     }
-    i++;
   }
-  if (currentItem) data.otherContent.push(currentItem);
+  flushItem();
+
+  // Keep paragraph breaks (single blank line) but drop leading/trailing and
+  // repeated blank lines.
+  data.note = noteLines
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 
   return data;
 }

@@ -7,6 +7,8 @@
 // if the redesign is broken on one page it's likely broken everywhere, and a
 // per-tab flag forced users to re-arm in every tab.
 
+import { noteBypassForSurvey } from './bypass-survey';
+
 const BYPASS_KEY = 'bl-bypass-redesigns';
 
 export const BYPASS_DURATION_MS = 60 * 60 * 1000;
@@ -69,6 +71,12 @@ export function isBypassActive(): boolean {
  */
 export function armBypass(): void {
   writeState({ activatedAt: Date.now() });
+  // Schedule bypasses get a one-tap "why?" prompt on the native page.
+  try {
+    noteBypassForSurvey(window.location.pathname);
+  } catch {
+    // Non-critical
+  }
 }
 
 /** Clear the bypass immediately. Caller should reload to re-render the page. */
