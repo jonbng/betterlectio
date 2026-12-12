@@ -1,4 +1,5 @@
-import { postFormViaHiddenIframe } from './iframe-post';
+import { postFormViaHiddenIframe, isSessionExpired } from './iframe-post';
+import { commentLanded, handInLanded, isWriteOutcomeUnknown, type WriteOutcome } from './write-verify';
 import { isLectioBackgroundPaused, lectioFetch, type LectioLane } from '@/lib/lectio-fetch';
 import { captureException } from './posthog';
 import { uploadDocumentToLectio } from './lectio-file-upload';
@@ -476,11 +477,54 @@ export async function fetchOpgaveDetail(url: string, lane: LectioLane = 'user'):
 
 // ── Submission ─────────────────────────────────────────────────────────
 
+/**
+ * POST an assignment write and determine its real outcome. A timed-out or
+ * unreadable answer is never treated as failure (the entry may have landed):
+ * the assignment is re-read and checked with `landed`.
+ */
+async function postAndVerifyEntry(
+  detail: OpgaveDetail,
+  fields: Record<string, string>,
+  landed: (before: OpgaveDetail['entries'], after: OpgaveDetail['entries']) => boolean,
+  onStatus?: (status: SubmissionStatus) => void,
+): Promise<WriteOutcome> {
+  const verifyByRereading = async (): Promise<WriteOutcome> => {
+    onStatus?.('verifying');
+    try {
+      const fresh = await fetchOpgaveDetail(detail.sourceUrl);
+      return landed(detail.entries, fresh.entries) ? 'landed' : 'not_landed';
+    } catch {
+      return 'unknown';
+    }
+  };
+
+  let doc: Document;
+  try {
+    doc = await postFormViaHiddenIframe(detail.formTokens.action, fields);
+  } catch (err) {
+    if (isWriteOutcomeUnknown(err)) return verifyByRereading();
+    throw err;
+  }
+
+  // Lectio's own validation alert: the entry was rejected.
+  throwLectioSubmissionError(doc);
+  // A login page means the session expired before the postback ran.
+  if (isSessionExpired(doc)) return 'not_landed';
+  // Some other page: can't read the result from it, so re-read the assignment.
+  if (!doc.querySelector('#m_Content_NameLbl')) return verifyByRereading();
+
+  onStatus?.('verifying');
+  const parsed = parseOpgaveDetail(doc, detail.sourceUrl);
+  if (landed(detail.entries, parsed.entries)) return 'landed';
+  // The response doesn't show the new entry; Lectio may still have stored it.
+  return verifyByRereading();
+}
+
 export async function submitComment(
   detail: OpgaveDetail,
   comment: string,
   onStatus?: (status: SubmissionStatus) => void,
-): Promise<boolean> {
+): Promise<WriteOutcome> {
   if (!detail.formTokens.action) {
     throw new Error('Missing form action');
   }
@@ -495,20 +539,13 @@ export async function submitComment(
   fields['m$Content$CommentsTB$tb'] = comment;
 
   onStatus?.('sending');
-  const doc = await postFormViaHiddenIframe(detail.formTokens.action, fields);
-
-  throwLectioSubmissionError(doc);
-
-  // Login page or invalid response means the submission did not complete.
-  if (!doc.querySelector('#m_Content_NameLbl')) return false;
-
-  onStatus?.('verifying');
-  const parsed = parseOpgaveDetail(doc, detail.sourceUrl);
-  const trimmedComment = comment.trim();
-
-  return (
-    parsed.entries.length > detail.entries.length
-    || parsed.entries.some(entry => entry.comment.trim() === trimmedComment)
+  // Only a NEW entry with this comment counts (an older identical comment is
+  // not proof).
+  return postAndVerifyEntry(
+    detail,
+    fields,
+    (before, after) => commentLanded(before, after, comment),
+    onStatus,
   );
 }
 
@@ -566,7 +603,7 @@ export async function uploadFileAndSubmit(
   comment: string,
   schoolId: string,
   onStatus?: (status: SubmissionStatus) => void,
-): Promise<boolean> {
+): Promise<WriteOutcome> {
   if (!detail.formTokens.action) {
     throw new Error('Missing form action');
   }
@@ -589,14 +626,7 @@ export async function uploadFileAndSubmit(
   fields['m$Content$choosedocument$selectedDocumentId'] = JSON.stringify({ serializedId });
 
   onStatus?.('sending');
-  const doc = await postFormViaHiddenIframe(detail.formTokens.action, fields);
-  throwLectioSubmissionError(doc);
-  if (!doc.querySelector('#m_Content_NameLbl')) return false;
-
-  onStatus?.('verifying');
-  const parsed = parseOpgaveDetail(doc, detail.sourceUrl);
-  return (
-    parsed.entries.length > detail.entries.length
-    || parsed.entries.some(entry => !!entry.documentName)
-  );
+  // Success requires a NEW own entry with a document — the documentName of
+  // any older entry is not proof that this upload landed.
+  return postAndVerifyEntry(detail, fields, handInLanded, onStatus);
 }

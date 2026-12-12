@@ -6,6 +6,7 @@
 
 import { captureException, getContentDistinctId } from './posthog';
 import { lectioExclusive, type LectioLane } from './lectio-fetch';
+import { WriteOutcomeUnknownError } from './write-verify';
 
 const DEFAULT_TIMEOUT_MS = 45_000;
 const DEBUG_IFRAME_POST = false;
@@ -58,7 +59,9 @@ function postViaIframe(action: string, fields: Record<string, string>, timeoutMs
 
     const timeout = window.setTimeout(() => {
       cleanup();
-      const err = new Error('Submission timeout');
+      // The POST may have landed even though no answer arrived in time: callers
+      // must verify (re-read the thread/assignment) instead of re-sending.
+      const err = new WriteOutcomeUnknownError('Submission timeout', 'timeout');
       captureException(err, getContentDistinctId(), {
         source: 'iframe-post',
         iframe_action: action,
@@ -117,7 +120,12 @@ function postViaIframe(action: string, fields: Record<string, string>, timeoutMs
           iframe_fields: Object.keys(fields).join(','),
           iframe_document_accessible: responseDocumentAccessible,
         });
-        reject(err);
+        // A cross-origin document is the browser's own error page (connection
+        // reset, offline mid-request): the form was submitted, so the write may
+        // or may not have reached Lectio.
+        reject(responseDocumentAccessible
+          ? err
+          : new WriteOutcomeUnknownError('No readable response to submission', 'network_error_page'));
       }
     });
 

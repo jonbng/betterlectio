@@ -254,14 +254,17 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
     setSubmitStatus(selectedFile ? 'uploading' : 'sending');
 
     try {
-      let success: boolean;
-      if (selectedFile) {
-        success = await uploadFileAndSubmit(detail, selectedFile, comment.trim(), schoolId, setSubmitStatus);
-      } else {
-        success = await submitComment(detail, comment.trim(), setSubmitStatus);
-      }
+      const outcome = selectedFile
+        ? await uploadFileAndSubmit(detail, selectedFile, comment.trim(), schoolId, setSubmitStatus)
+        : await submitComment(detail, comment.trim(), setSubmitStatus);
 
-      if (success) {
+      if (outcome === 'unknown') {
+        // The hand-in may have landed but Lectio could not be re-read: keep the
+        // form (so nothing is lost) but show the real state instead of a
+        // failure that invites a duplicate hand-in.
+        toast.warning(t('opgaveDetail.errors.maybeSent'));
+        loadDetail(entry.url);
+      } else if (outcome === 'landed') {
         toast.success(t('opgaveDetail.success.entrySent'));
         setComment('');
         setSelectedFile(null);
