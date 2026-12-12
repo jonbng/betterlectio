@@ -1,3 +1,4 @@
+import { lectioFetch } from '@/lib/lectio-fetch';
 /**
  * Room list + live occupancy (Android RoomParser / RoomScheduleRepository parity).
  * Sources: FindSkema.aspx?type=lokale + both current-room variants of SkemaAvanceret.aspx
@@ -291,7 +292,7 @@ export function mergeOccupancy(
 
 async function fetchHtml(path: string): Promise<string> {
   const url = new URL(path, window.location.origin).href;
-  const response = await fetch(url, { credentials: 'include' });
+  const response = await lectioFetch(url, { credentials: 'include', lane: 'page' });
   if (!response.ok) {
     throw new Error(`Kunne ikke hente lokaler (${response.status})`);
   }

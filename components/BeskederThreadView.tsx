@@ -53,6 +53,7 @@ import { cn } from '@/lib/utils';
 import { getDisplayNameFromLookupId, getPictureUrlFromLookupId, useSchoolStudents, type StudentsMap } from '@/lib/supabase/student-lookup';
 import { useTranslation } from '@/lib/i18n';
 import { keyEventRoot } from '@/lib/key-events';
+import { lectioFetch } from '@/lib/lectio-fetch';
 
 /** Extract short display name: "Jonathan Arthur Hojer Bangert(k) (1x 17)" → "Jonathan Bangert" */
 function shortName(fullName: string): string {
@@ -222,7 +223,7 @@ function PdfPreview({ url, title }: { url: string; title: string }) {
 
   useEffect(() => {
     let revoked = false;
-    fetch(url, { credentials: 'include' })
+    lectioFetch(url, { credentials: 'include', lane: 'user' })
       .then((r) => {
         if (!r.ok) throw new Error('Failed to fetch PDF');
         return r.blob();

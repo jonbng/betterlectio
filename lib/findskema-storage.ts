@@ -1,4 +1,5 @@
 import { getSettings } from './settings-storage';
+import { lectioFetch } from '@/lib/lectio-fetch';
 
 const STARRED_KEY = 'bl-starred-people';
 const LEGACY_STARRED_KEY = 'il-starred-people';
@@ -361,9 +362,9 @@ export async function fetchPictureUrl(id: string, schoolId: string): Promise<str
     }
 
     try {
-      const response = await fetch(
+      const response = await lectioFetch(
         `${window.location.origin}/lectio/${schoolId}/contextcard/contextcard.aspx?searchtype=id&lectiocontextcard=${id}`,
-        { credentials: 'include' },
+        { credentials: 'include', lane: 'page' },
       );
 
       if (!response.ok) {

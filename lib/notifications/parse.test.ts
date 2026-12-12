@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { fetchLectioPage } from './engine';
+import { resetLectioQueue } from '../lectio-fetch';
 import { isLoginHtml, pageElevId, parseHtml } from './parse';
 import { parseHTML } from 'linkedom';
 import { setHtmlParser } from './parse';
@@ -10,6 +11,7 @@ const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; });
 
 function mockFetch(make: () => Response) {
+  resetLectioQueue({ pageSettled: async () => {} }); // fresh queue: no pause/cache carried between cases
   const calls: RequestInit[] = [];
   globalThis.fetch = (async (_url: string, init: RequestInit) => { calls.push(init); return make(); }) as typeof fetch;
   return calls;
@@ -52,6 +54,7 @@ describe('fetchLectioPage', () => {
     expect(await fetchLectioPage('https://x/')).toMatchObject({ transient: true });
     mockFetch(() => new Response('', { status: 404 }));
     expect(await fetchLectioPage('https://x/')).toEqual({ kind: 'error', reason: 'http_404', transient: false });
+    resetLectioQueue({ pageSettled: async () => {} });
     globalThis.fetch = (async () => { throw new TypeError('Failed to fetch'); }) as unknown as typeof fetch;
     expect(await fetchLectioPage('https://x/')).toEqual({ kind: 'error', reason: 'network', transient: true });
   });

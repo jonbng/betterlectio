@@ -5,6 +5,7 @@
 // parse back into a Document for further processing.
 
 import { captureException, getContentDistinctId } from './posthog';
+import { lectioExclusive, type LectioLane } from './lectio-fetch';
 
 const DEFAULT_TIMEOUT_MS = 45_000;
 const DEBUG_IFRAME_POST = false;
@@ -19,7 +20,14 @@ export async function postFormViaHiddenIframe(
   action: string,
   fields: Record<string, string>,
   timeoutMs = DEFAULT_TIMEOUT_MS,
+  lane: LectioLane = 'user',
 ): Promise<Document> {
+  // The iframe navigation is a Lectio request like any other: it holds one
+  // slot of the serialized queue until the response document has loaded.
+  return lectioExclusive(() => postViaIframe(action, fields, timeoutMs), { lane });
+}
+
+function postViaIframe(action: string, fields: Record<string, string>, timeoutMs: number): Promise<Document> {
   return new Promise((resolve, reject) => {
     const iframeName = `il-iframe-post-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const iframe = document.createElement('iframe');

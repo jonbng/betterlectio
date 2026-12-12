@@ -1,4 +1,5 @@
 import { postFormViaHiddenIframe } from './iframe-post';
+import { isLectioBackgroundPaused, lectioFetch, type LectioLane } from '@/lib/lectio-fetch';
 import { captureException } from './posthog';
 import { uploadDocumentToLectio } from './lectio-file-upload';
 import { extractLectioError } from './lectio-error-popup';
@@ -436,14 +437,16 @@ export function parseOpgaveDetail(doc: Document, pageUrl: string): OpgaveDetail 
 
 const detailRequests = new Map<string, Promise<OpgaveDetail>>();
 
-export async function fetchOpgaveDetail(url: string): Promise<OpgaveDetail> {
+export async function fetchOpgaveDetail(url: string, lane: LectioLane = 'user'): Promise<OpgaveDetail> {
   const absoluteUrl = new URL(url, window.location.origin).href;
-  const existing = detailRequests.get(absoluteUrl);
+  const requestKey = `${lane}:${absoluteUrl}`;
+  const existing = detailRequests.get(requestKey);
   if (existing) return existing;
 
   const request = (async () => {
     try {
-      const response = await fetch(absoluteUrl, { credentials: 'include' });
+      const response = await lectioFetch(absoluteUrl, { credentials: 'include', lane });
+      if (response.type === 'opaqueredirect') throw new Error('SESSION_EXPIRED');
       if (!response.ok) {
         throw new Error(`Failed to fetch: ${response.status}`);
       }
@@ -459,14 +462,15 @@ export async function fetchOpgaveDetail(url: string): Promise<OpgaveDetail> {
       return parseOpgaveDetail(doc, absoluteUrl);
     } catch (err) {
       if (err instanceof Error && err.message === 'SESSION_EXPIRED') throw err;
+      if (isLectioBackgroundPaused(err)) throw err;
       captureException(err, undefined, { source: 'opgave-detail', url });
       throw err;
     } finally {
-      detailRequests.delete(absoluteUrl);
+      detailRequests.delete(requestKey);
     }
   })();
 
-  detailRequests.set(absoluteUrl, request);
+  detailRequests.set(requestKey, request);
   return request;
 }
 

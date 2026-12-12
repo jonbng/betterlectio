@@ -21,6 +21,7 @@ import type {
   ComposeRecipient,
   ComposeFormData,
 } from './beskeder-thread-parser';
+import { lectioFetch } from '@/lib/lectio-fetch';
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -671,7 +672,7 @@ export function refreshThreadViaIframe(
       inboxUrl.searchParams.set('mappeid', folderId);
 
       console.debug('[BetterLectio] refreshThread step 1: GET inbox', inboxUrl.href);
-      const inboxResp = await fetch(inboxUrl.href, { credentials: 'include', cache: 'no-store' });
+      const inboxResp = await lectioFetch(inboxUrl.href, { credentials: 'include', lane: 'user', cache: 'no-store' });
       if (!inboxResp.ok) {
         return { success: false, error: { kind: 'unknown', message: `inbox GET ${inboxResp.status}` } };
       }
@@ -808,7 +809,7 @@ export function beginStandaloneComposeViaIframe(
         `/lectio/${schoolId}/beskeder2.aspx?mappeid=-70`,
         window.location.origin,
       ).href;
-      const response = await fetch(inboxUrl, { credentials: 'include' });
+      const response = await lectioFetch(inboxUrl, { credentials: 'include', lane: 'user' });
       if (!response.ok) {
         return {
           success: false,

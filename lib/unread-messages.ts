@@ -1,3 +1,4 @@
+import { lectioFetch } from '@/lib/lectio-fetch';
 /**
  * Unread message count for sidebar badge.
  * Fetches forside.aspx and parses the "N ulæste" text from the Beskeder dashboard widget.
@@ -69,7 +70,7 @@ export async function fetchUnreadCount(schoolId: string): Promise<number> {
   inflight = (async () => {
     try {
       const url = new URL(`/lectio/${schoolId}/forside.aspx`, window.location.origin).href;
-      const response = await fetch(url, { credentials: 'include' });
+      const response = await lectioFetch(url, { credentials: 'include', lane: 'page' });
       if (!response.ok) return 0;
       const html = await response.text();
       const doc = new DOMParser().parseFromString(html, 'text/html');

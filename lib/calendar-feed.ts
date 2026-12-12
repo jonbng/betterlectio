@@ -17,6 +17,7 @@ import { getHoldDisplayName, hasHoldMapping } from '@/lib/hold-mapping';
 import { formatLectioWeekParam, getIsoWeekKey } from '@/lib/iso-week';
 import { parseScheduleWeek, type SyncLesson } from '@/lib/schedule-week-parse';
 import { sendRpc } from '@/lib/supabase/client';
+import { lectioFetch } from '@/lib/lectio-fetch';
 
 const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
 
@@ -174,7 +175,7 @@ async function fetchWeek(schoolId: string, studentId: string, date: Date): Promi
   url.searchParams.set('type', 'elev');
   url.searchParams.set('elevid', studentId);
   url.searchParams.set('week', formatLectioWeekParam(date));
-  const response = await fetch(url.href, { credentials: 'include' });
+  const response = await lectioFetch(url.href, { credentials: 'include', lane: 'background' });
   if (!response.ok || /login\.aspx/i.test(response.url)) return null;
   const html = await response.text();
   const doc = new DOMParser().parseFromString(html, 'text/html');

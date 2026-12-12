@@ -76,6 +76,7 @@ import { ScheduleCountdown } from './ScheduleCountdown';
 import { NotificationCenter } from './NotificationCenter';
 import { SupabaseAuthDot } from './SupabaseAuthDot';
 import { keyEventRoot } from '@/lib/key-events';
+import { lectioFetch } from '@/lib/lectio-fetch';
 
 function getSchoolIdFromUrl(): string {
   const match = window.location.pathname.match(/\/lectio\/(\d+)\//);
@@ -741,7 +742,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
                       await flushLogoutAnalytics();
                       resetPostHog();
                       const logoutUrl = new URL(`${baseUrl}/logout.aspx`, window.location.origin).href;
-                      fetch(logoutUrl, { credentials: 'include' })
+                      lectioFetch(logoutUrl, { credentials: 'include', lane: 'user' })
                         .catch(() => {
                           // Ignore fetch errors and still redirect to logged-out landing page.
                         })

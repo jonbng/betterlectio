@@ -79,6 +79,7 @@ import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { getRecentUrls } from '@/lib/url-history';
 import { keyEventRoot } from '@/lib/key-events';
+import { lectioFetch } from '@/lib/lectio-fetch';
 
 interface HorizontalNavbarProps {
   snapshot: LectioNavigationSnapshot;
@@ -401,7 +402,7 @@ export function HorizontalNavbar({ snapshot }: HorizontalNavbarProps) {
     clearLoginState();
     await flushLogoutAnalytics();
     resetPostHog();
-    fetch(`${baseUrl}/logout.aspx`, { credentials: 'include' })
+    lectioFetch(`${baseUrl}/logout.aspx`, { credentials: 'include', lane: 'user' })
       .catch(() => {})
       .finally(() => { window.location.href = 'https://www.lectio.dk'; });
   };

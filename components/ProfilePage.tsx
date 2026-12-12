@@ -30,6 +30,7 @@ import { getSettings } from '@/lib/settings-storage';
 import { formatInstagramHandle, getInstagramProfileUrl } from '@/lib/instagram';
 import { getStudentProfile, type PublicStudentProfile } from '@/lib/supabase/resources/student';
 import { keyEventRoot } from '@/lib/key-events';
+import { lectioFetch } from '@/lib/lectio-fetch';
 
 interface ProfilePageProps {
   name: string;
@@ -59,7 +60,7 @@ interface HoldGroupItem {
 /** Fetch the logged-in user's hold group items from their schedule page */
 async function fetchMyHoldGroupItems(schoolId: string): Promise<Map<string, HoldGroupItem>> {
   const url = new URL(`/lectio/${schoolId}/SkemaNy.aspx`, window.location.origin).href;
-  const res = await fetch(url, { credentials: 'include' });
+  const res = await lectioFetch(url, { credentials: 'include', lane: 'page' });
   if (!res.ok) return new Map();
   const html = await res.text();
   const doc = new DOMParser().parseFromString(html, 'text/html');

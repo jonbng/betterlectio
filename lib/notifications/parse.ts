@@ -28,12 +28,7 @@ export function parseHtml(html: string): Document {
  * Lectio's login / school-picker / UniLogin pages. Mirrors the server poller's
  * `isLectioLoginHtml` but without its broad `/unilogin/` text match.
  */
-export function isLoginHtml(html: string): boolean {
-  return /name="m\$Content\$username"/i.test(html)
-    || /id="m_Content_password"/i.test(html)
-    || /Loginv[æa]lger/i.test(html)
-    || /<form[^>]+action="[^"]*login(?:_list)?\.aspx/i.test(html);
-}
+export { isLoginHtml } from '@/lib/lectio-fetch';
 
 /** The logged-in student's elevid from `<meta name="msapplication-starturl">`. */
 export function pageElevId(doc: Document): string | null {

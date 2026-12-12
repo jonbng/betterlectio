@@ -1,6 +1,7 @@
 import { isSessionExpired, parseFormTokensFromDoc } from '@/lib/iframe-post';
 import { parseOpgaverFromDOM, type OpgaveEntry } from '@/components/OpgaverPage';
 import { teacherReturnFromListFields } from '@/lib/opgave-return';
+import { lectioFetch } from '@/lib/lectio-fetch';
 
 const CACHE_KEY = 'bl-opgaver-deadlines';
 const CACHE_TTL = 6 * 60 * 60 * 1000; // 6 hours
@@ -119,7 +120,7 @@ export function fetchAndCacheOpgaver(
   const req = (async (): Promise<OpgaveEntry[] | null> => {
     try {
       const pageUrl = `${window.location.origin}/lectio/${schoolId}/OpgaverElev.aspx`;
-      const resp = await fetch(pageUrl, { credentials: 'include' });
+      const resp = await lectioFetch(pageUrl, { credentials: 'include', lane: 'background' });
       if (!resp.ok) return null;
       if (resp.redirected && /login\.aspx/i.test(resp.url)) return null;
 
@@ -152,9 +153,9 @@ export function fetchAndCacheOpgaver(
           body.set('__EVENTTARGET', eventTarget);
           body.set('__EVENTARGUMENT', '');
 
-          const postResp = await fetch(pageUrl, {
+          const postResp = await lectioFetch(pageUrl, {
             method: 'POST',
-            credentials: 'include',
+            credentials: 'include', lane: 'background',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
             body: body.toString(),
           });

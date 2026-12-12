@@ -30,6 +30,7 @@ import { parseOpgaveRowsFromDOM, type OpgaveRow } from '@/lib/opgaver-parser';
 import { getIsoWeekKey } from '@/lib/iso-week';
 import { useTranslation, formatMonth, formatWeekday } from '@/lib/i18n';
 import { keyEventRoot } from '@/lib/key-events';
+import { lectioFetch } from '@/lib/lectio-fetch';
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -305,9 +306,9 @@ export async function fetchAllOpgaver(): Promise<OpgaveEntry[] | null> {
 
   try {
     const pageUrl = new URL(window.location.pathname + window.location.search, window.location.origin).href;
-    const response = await fetch(pageUrl, {
+    const response = await lectioFetch(pageUrl, {
       method: 'POST',
-      credentials: 'include',
+      credentials: 'include', lane: 'page',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: formData.toString(),
     });

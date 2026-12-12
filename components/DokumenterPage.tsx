@@ -62,6 +62,7 @@ import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { keyEventRoot } from '@/lib/key-events';
 import { submitPostBack } from '@/lib/aspnet-postback';
+import { lectioFetch } from '@/lib/lectio-fetch';
 
 // ── File icon mapping ───────────────────────────────────────────────────
 
@@ -601,7 +602,7 @@ function PdfPreview({ url, title }: { url: string; title: string }) {
 
   useEffect(() => {
     let revoked = false;
-    fetch(url, { credentials: 'include' })
+    lectioFetch(url, { credentials: 'include', lane: 'user' })
       .then((r) => {
         if (!r.ok) throw new Error('Failed to fetch PDF');
         return r.blob();

@@ -1,4 +1,5 @@
 import { captureException } from "./posthog";
+import { lectioFetch } from '@/lib/lectio-fetch';
 import type { ActivityTabLink } from "./activity-detail";
 
 export interface ActivityElevfeedbackRef {
@@ -286,7 +287,7 @@ function isAbortError(err: unknown): boolean {
 export async function fetchElevfeedback(url: string, signal?: AbortSignal): Promise<ElevfeedbackDetail> {
   try {
     const absolute = new URL(url, window.location.origin).href;
-    const response = await fetch(absolute, { credentials: "include", signal });
+    const response = await lectioFetch(absolute, { credentials: "include", lane: 'user', signal });
     if (!response.ok) {
       throw new Error(`Failed to fetch elevfeedback (${response.status})`);
     }

@@ -1,3 +1,4 @@
+import { lectioFetch } from '@/lib/lectio-fetch';
 export interface Member {
   id: string; // Full ID with prefix (e.g. "S72721771682")
   firstName: string;
@@ -181,7 +182,7 @@ export async function fetchMembersFromUrls(urls: string[]): Promise<Member[]> {
 
   const results = await Promise.allSettled(
     urls.map(async (href) => {
-      const response = await fetch(href, { credentials: 'include' });
+      const response = await lectioFetch(href, { credentials: 'include', lane: 'page' });
       if (!response.ok) {
         throw new Error(`Kunne ikke hente medlemmer (${response.status})`);
       }

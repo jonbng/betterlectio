@@ -33,7 +33,8 @@ interface Entry {
   prefetch: boolean;
 }
 
-export type FetchFn = (input: string, init: RequestInit) => Promise<Response>;
+/** `lane` is honoured by lib/lectio-fetch (navigation = user, prefetch = background). */
+export type FetchFn = (input: string, init: RequestInit & { lane?: 'user' | 'background' }) => Promise<Response>;
 
 /** Parse Lectio's `LastAuthenticatedPageLoad2` cookie (ms epoch). */
 export function lastAuthenticatedPageLoad(cookie: string): number | null {
@@ -73,7 +74,7 @@ export class PageFetcher {
     if (existing && this.now() - existing.startedAt <= PREFETCH_TTL_MS) {
       return { promise: existing.promise, reused: existing.prefetch };
     }
-    return { promise: this.enqueue(href), reused: false };
+    return { promise: this.enqueue(href, false), reused: false };
   }
 
   /** Warm the cache on hover/press intent. Returns true if a request started. */
@@ -81,7 +82,7 @@ export class PageFetcher {
     if (!this.canPrefetch()) return false;
     const existing = this.entries.get(key);
     if (existing && this.now() - existing.startedAt <= PREFETCH_TTL_MS) return false;
-    const promise = this.enqueue(href);
+    const promise = this.enqueue(href, true);
     const entry: Entry = { promise, startedAt: this.now(), prefetch: true };
     this.entries.set(key, entry);
     promise.catch(() => {
@@ -115,22 +116,25 @@ export class PageFetcher {
     this.entries.clear();
   }
 
-  private enqueue(href: string): Promise<FetchedPage> {
+  private enqueue(href: string, prefetch: boolean): Promise<FetchedPage> {
     this.pending++;
-    const run = this.queue.then(() => this.request(href));
+    const run = this.queue.then(() => this.request(href, prefetch));
     this.queue = run.catch(() => {}).finally(() => { this.pending--; });
     return run;
   }
 
-  private async request(href: string): Promise<FetchedPage> {
+  private async request(href: string, prefetch: boolean): Promise<FetchedPage> {
     let res: Response;
     try {
       res = await this.fetchFn(href, {
         method: 'GET',
         credentials: 'include',
         cache: 'no-store',
-        redirect: 'follow',
+        // A speculative request never follows a redirect (it would be a
+        // login bounce); a real navigation does, and is then validated.
+        redirect: prefetch ? 'manual' : 'follow',
         headers: { Accept: 'text/html' },
+        lane: prefetch ? 'background' : 'user',
       });
     } catch (err) {
       this.pausePrefetch();

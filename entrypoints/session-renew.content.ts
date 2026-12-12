@@ -1,3 +1,5 @@
+import { bridgedLectioGet } from '@/lib/lectio-fetch-bridge';
+
 // Suppresses Lectio's session timeout dialogs and proactively renews the session.
 // Lets SessionHelper run normally — only intercepts the DOM dialogs it creates.
 
@@ -50,26 +52,19 @@ async function renewSession(): Promise<boolean> {
   if (!schoolId) return false;
 
   renewInFlight = (async () => {
-    let timer: number | null = null;
     try {
       const pingUrl = new URL(`/lectio/${schoolId}/ping.aspx`, window.location.origin);
       pingUrl.searchParams.set('_ilts', String(Date.now()));
 
-      const ctrl = new AbortController();
-      timer = window.setTimeout(() => ctrl.abort(), 8_000);
-
-      const response = await fetch(pingUrl.href, {
-        credentials: 'include',
-        cache: 'no-store',
-        signal: ctrl.signal,
-      });
+      // Through the extension's serialized Lectio queue (isolated world), so
+      // the keepalive never races another extension request.
+      const response = await bridgedLectioGet(pingUrl.href, 8_000);
 
       // Treat redirects to login as renewal failure.
       return response.ok && !response.url.includes('/login.aspx');
     } catch {
       return false;
     } finally {
-      if (timer !== null) window.clearTimeout(timer);
       renewInFlight = null;
     }
   })();

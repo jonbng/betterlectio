@@ -1,4 +1,5 @@
 import type { DropdownItem } from './findskema-cache';
+import { lectioFetch } from '@/lib/lectio-fetch';
 
 /**
  * Lectio's message compose autocomplete is backed by four separate caches
@@ -45,7 +46,7 @@ async function fetchOne(url: string): Promise<DropdownItem[]> {
   if (existing) return existing;
 
   const request = (async () => {
-    const response = await fetch(absolute, { credentials: 'include' });
+    const response = await lectioFetch(absolute, { credentials: 'include', lane: 'user' });
     if (!response.ok) return [];
     const data = await response.json();
     const items = Array.isArray(data?.items) ? (data.items as DropdownItem[]) : [];

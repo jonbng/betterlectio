@@ -3,6 +3,7 @@ import { useTranslation, formatWeekday, formatWeekdayCapitalized } from '@/lib/i
 import { ChevronLeft, ChevronRight, Calendar, ArrowUpRight, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { toLocalISODate } from '@/lib/local-date';
+import { lectioFetch } from '@/lib/lectio-fetch';
 
 // ── Types ────────────────────────────────────────────────────────────
 
@@ -94,7 +95,7 @@ function parseDaysFromDoc(doc: Document): DayData[] {
 export async function fetchScheduleWeek(schoolId: string, weekParam?: string): Promise<WeekData | null> {
   const base = new URL(`/lectio/${schoolId}/SkemaNy.aspx`, window.location.origin);
   if (weekParam) base.searchParams.set('week', weekParam);
-  const response = await fetch(base.href, { credentials: 'include' });
+  const response = await lectioFetch(base.href, { credentials: 'include', lane: 'page' });
   if (!response.ok) return null;
 
   const html = await response.text();

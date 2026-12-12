@@ -6,6 +6,7 @@
 
 import { parseFormTokensFromDoc } from '@/lib/iframe-post';
 import { getExerciseIdFromUrl } from '@/lib/opgaver-ignored';
+import { lectioFetch } from '@/lib/lectio-fetch';
 
 export interface MissingOpgave {
   title: string;
@@ -123,7 +124,7 @@ export function fetchOpgaverScan(schoolId: string): Promise<OpgaverScan> {
   const request = (async (): Promise<OpgaverScan> => {
     try {
       const pageUrl = `${window.location.origin}/lectio/${schoolId}/OpgaverElev.aspx`;
-      const resp = await fetch(pageUrl, { credentials: 'include' });
+      const resp = await lectioFetch(pageUrl, { credentials: 'include', lane: 'page' });
       if (!resp.ok) return { missing: [], submittedIds: new Set() };
 
       const html = await resp.text();
@@ -157,9 +158,9 @@ export function fetchOpgaverScan(schoolId: string): Promise<OpgaverScan> {
         body.set('__EVENTTARGET', 's$m$Content$Content$CurrentExerciseFilterCB');
         body.set('__EVENTARGUMENT', '');
 
-        const postResp = await fetch(pageUrl, {
+        const postResp = await lectioFetch(pageUrl, {
           method: 'POST',
-          credentials: 'include',
+          credentials: 'include', lane: 'page',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
           body: body.toString(),
         });

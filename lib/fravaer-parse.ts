@@ -3,6 +3,7 @@
 // Supports fetch-and-parse for combining data from both pages.
 
 import { captureException } from './posthog';
+import { lectioFetch } from '@/lib/lectio-fetch';
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -553,7 +554,7 @@ async function fetchOtherPage(currentPath: string): Promise<Document | null> {
 
   try {
     const url = new URL(otherPath, window.location.origin).href;
-    const response = await fetch(url, { credentials: 'include' });
+    const response = await lectioFetch(url, { credentials: 'include', lane: 'page' });
     if (!response.ok) return null;
 
     const html = await response.text();
@@ -704,7 +705,7 @@ export async function submitPeriodChange(
     } else {
       // We're on fraværsårsager — need to GET oversigt to obtain its form fields
       try {
-        const resp = await fetch(oversigtUrl, { credentials: 'include' });
+        const resp = await lectioFetch(oversigtUrl, { credentials: 'include', lane: 'page' });
         if (resp.ok) {
           const html = await resp.text();
           const doc = new DOMParser().parseFromString(html, 'text/html');
@@ -741,9 +742,9 @@ export async function submitPeriodChange(
   formData['__EVENTARGUMENT'] = '';
 
   try {
-    const response = await fetch(oversigtUrl, {
+    const response = await lectioFetch(oversigtUrl, {
       method: 'POST',
-      credentials: 'include',
+      credentials: 'include', lane: 'page',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams(formData).toString(),
     });
@@ -766,7 +767,7 @@ export async function submitPeriodChange(
     let missingReasons: FravaerRecord[] = [];
 
     try {
-      const aarsagerResp = await fetch(aarsagerUrl, { credentials: 'include' });
+      const aarsagerResp = await lectioFetch(aarsagerUrl, { credentials: 'include', lane: 'page' });
       if (aarsagerResp.ok) {
         const aarsagerHtml = await aarsagerResp.text();
         const aarsagerDoc = parser.parseFromString(aarsagerHtml, 'text/html');
@@ -815,7 +816,7 @@ export interface FravaerEditFormData {
 export async function fetchEditFormData(editUrl: string): Promise<FravaerEditFormData | null> {
   try {
     const resolvedEditUrl = new URL(editUrl, window.location.origin).href;
-    const response = await fetch(resolvedEditUrl, { credentials: 'include' });
+    const response = await lectioFetch(resolvedEditUrl, { credentials: 'include', lane: 'user' });
     if (!response.ok) return null;
 
     const html = await response.text();
@@ -908,9 +909,9 @@ export async function submitEditReason(
     fields['__EVENTTARGET'] = formData.saveTarget;
     fields['__EVENTARGUMENT'] = '';
 
-    const response = await fetch(formData.submitUrl, {
+    const response = await lectioFetch(formData.submitUrl, {
       method: 'POST',
-      credentials: 'include',
+      credentials: 'include', lane: 'user',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams(fields).toString(),
     });

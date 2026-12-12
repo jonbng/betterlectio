@@ -12,6 +12,7 @@
 
 import { uploadFileToLectio } from './beskeder-submit';
 import { postFormViaHiddenIframe, parseFormTokensFromDoc } from './iframe-post';
+import { lectioExclusive } from './lectio-fetch';
 
 // ── Helpers ─────────────────────────────────────────────────────────────
 
@@ -20,6 +21,11 @@ import { postFormViaHiddenIframe, parseFormTokensFromDoc } from './iframe-post';
  * Returns the iframe's contentDocument for reading/manipulating.
  */
 function loadInIframe(url: string, timeoutMs = 30_000): Promise<{ doc: Document; iframe: HTMLIFrameElement }> {
+  // One slot of the serialized Lectio queue per iframe navigation.
+  return lectioExclusive(() => loadInIframeNow(url, timeoutMs));
+}
+
+function loadInIframeNow(url: string, timeoutMs: number): Promise<{ doc: Document; iframe: HTMLIFrameElement }> {
   return new Promise((resolve, reject) => {
     const iframe = document.createElement('iframe');
     iframe.style.display = 'none';
@@ -58,6 +64,14 @@ function submitIframeForm(
   iframe: HTMLIFrameElement,
   fieldOverrides: Record<string, string>,
   timeoutMs = 30_000,
+): Promise<Document> {
+  return lectioExclusive(() => submitIframeFormNow(iframe, fieldOverrides, timeoutMs));
+}
+
+function submitIframeFormNow(
+  iframe: HTMLIFrameElement,
+  fieldOverrides: Record<string, string>,
+  timeoutMs: number,
 ): Promise<Document> {
   return new Promise((resolve, reject) => {
     const doc = iframe.contentDocument;

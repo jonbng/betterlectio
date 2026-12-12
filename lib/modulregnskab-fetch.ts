@@ -1,3 +1,4 @@
+import { lectioFetch } from '@/lib/lectio-fetch';
 export interface ModulregnskabRow {
   kind: 'hold' | 'uden-kreditering' | 'teacher' | 'unknown';
   label: string;
@@ -123,7 +124,7 @@ export function parseModulregnskab(
 
 export async function fetchHoldListFromStudieplan(schoolId: string): Promise<HoldListing[]> {
   const url = new URL(`/lectio/${schoolId}/studieplan.aspx`, window.location.origin).href;
-  const response = await fetch(url, { credentials: 'include' });
+  const response = await lectioFetch(url, { credentials: 'include', lane: 'page' });
   if (!response.ok) throw new Error(`Kunne ikke hente studieplan (${response.status})`);
   const html = await response.text();
   const doc = new DOMParser().parseFromString(html, 'text/html');
@@ -157,7 +158,7 @@ export async function fetchModulregnskab(
     `/lectio/${schoolId}/subnav/modulregnskab.aspx?holdelementid=${holdelementId}`,
     window.location.origin,
   ).href;
-  const response = await fetch(url, { credentials: 'include' });
+  const response = await lectioFetch(url, { credentials: 'include', lane: 'page' });
   if (!response.ok) throw new Error(`Kunne ikke hente modulregnskab (${response.status})`);
   const html = await response.text();
   const parsed = parseModulregnskab(html, holdelementId);

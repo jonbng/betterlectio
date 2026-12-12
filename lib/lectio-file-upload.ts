@@ -1,3 +1,4 @@
+import { lectioFetch } from '@/lib/lectio-fetch';
 const UNSAFE_FILENAME_CHARS = /[\u0000-\u001f\u007f<>:"/\\|?*]/g;
 const MAX_UPLOAD_FILENAME_LENGTH = 180;
 
@@ -107,9 +108,9 @@ export async function uploadDocumentToLectio(
   const formData = new FormData();
   formData.append('file', uploadFile);
 
-  const response = await fetch(uploadUrl, {
+  const response = await lectioFetch(uploadUrl, {
     method: 'POST',
-    credentials: 'include',
+    credentials: 'include', lane: 'user',
     body: formData,
   });
   const fileTelemetry = {

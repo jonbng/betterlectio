@@ -1,4 +1,5 @@
 import { getHoldDisplayName, hasHoldMapping } from '@/lib/hold-mapping';
+import { lectioFetch } from '@/lib/lectio-fetch';
 
 const CACHE_KEY = 'bl-schedule-today';
 const LEGACY_CACHE_KEY = 'il-schedule-today';
@@ -138,7 +139,7 @@ function extractTitleFromTooltip(tooltip: string): string | null {
 /** Fetch today's schedule from the network, parse, and cache */
 export async function fetchTodaySchedule(schoolId: string): Promise<ScheduleBlock[]> {
   const url = new URL(`/lectio/${schoolId}/SkemaNy.aspx`, window.location.origin).href;
-  const response = await fetch(url, { credentials: 'include' });
+  const response = await lectioFetch(url, { credentials: 'include', lane: 'page' });
   if (!response.ok) throw new Error(`Schedule fetch failed: ${response.status}`);
 
   const html = await response.text();

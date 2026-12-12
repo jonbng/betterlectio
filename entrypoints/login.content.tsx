@@ -1,4 +1,5 @@
 import { render } from "@/lib/i18n/render";
+import { lectioFetch } from '@/lib/lectio-fetch';
 import { LoginPage, type School } from "@/components/LoginPage";
 import {
   getCachedLoginState,
@@ -92,10 +93,11 @@ async function checkAndRedirectIfLoggedIn(): Promise<boolean> {
       const pingUrl = new URL(`/lectio/${schoolId}/ping.aspx`, window.location.origin).href;
 
       try {
-        const response = await fetch(pingUrl, {
+        const response = await lectioFetch(pingUrl, {
           method: 'HEAD',
           credentials: 'include',
-          redirect: 'manual'
+          redirect: 'manual',
+          lane: 'user',
         });
 
         // redirect: 'manual' returns status 0 for opaque redirects, or 302 for redirects
@@ -154,7 +156,7 @@ async function initLoginPage() {
   } else {
     // Main page - fetch the school list
     try {
-      const response = await fetch(new URL("/lectio/login_list.aspx?forcemobile=1", window.location.origin).href);
+      const response = await lectioFetch(new URL("/lectio/login_list.aspx?forcemobile=1", window.location.origin).href, { lane: 'page' });
       const html = await response.text();
       const parser = new DOMParser();
       const doc = parser.parseFromString(html, "text/html");

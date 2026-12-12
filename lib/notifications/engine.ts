@@ -23,6 +23,7 @@
 //     run one at a time.
 
 import { formatLectioWeekParam } from '@/lib/iso-week';
+import { isLectioBackgroundPaused, lectioFetch } from '@/lib/lectio-fetch';
 import {
   addDaysISO,
   changeSignature,
@@ -105,12 +106,15 @@ export async function fetchLectioPage(url: string, timeoutMs = TIMING.fetchTimeo
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(url, {
+    // Serialized background lane: shares SkemaNy week fetches with the
+    // calendar sync through the queue's short-TTL cache.
+    const response = await lectioFetch(url, {
       method: 'GET',
       credentials: 'include',
       redirect: 'manual',
       cache: 'no-store',
       signal: controller.signal,
+      lane: 'background',
     });
     if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
       return { kind: 'logged-out' };
@@ -123,6 +127,11 @@ export async function fetchLectioPage(url: string, timeoutMs = TIMING.fetchTimeo
     if (isLoginHtml(html)) return { kind: 'logged-out' };
     return { kind: 'ok', html };
   } catch (error) {
+    if (isLectioBackgroundPaused(error)) {
+      return error.reason === 'stale-session'
+        ? { kind: 'error', reason: 'stale_session', transient: true }
+        : { kind: 'logged-out' };
+    }
     const aborted = error instanceof Error && error.name === 'AbortError';
     return { kind: 'error', reason: aborted ? 'timeout' : 'network', transient: true };
   } finally {

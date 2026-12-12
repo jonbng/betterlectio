@@ -1,4 +1,5 @@
 import { sendProfilePictureSubmission, sendRpc } from '../client';
+import { lectioFetch } from '@/lib/lectio-fetch';
 
 export type ProfilePictureSubmissionStatus = 'uploading' | 'pending' | 'approved' | 'rejected';
 
@@ -74,7 +75,7 @@ export async function submitProfilePicture(
   }
   let lectioFile: File;
   try {
-    const lectioResponse = await fetch(lectioUrl, { credentials: 'include' });
+    const lectioResponse = await lectioFetch(lectioUrl, { credentials: 'include', lane: 'user' });
     if (!lectioResponse.ok) throw new Error('Lectio image request failed');
     const lectioBlob = await lectioResponse.blob();
     const lectioType = lectioBlob.type.split(';')[0];

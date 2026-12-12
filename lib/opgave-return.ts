@@ -1,3 +1,4 @@
+import { isLectioBackgroundPaused } from './lectio-fetch';
 import { fetchOpgaveDetail, isMeaningfulAssignmentGrade, type OpgaveDetail } from './opgave-detail';
 
 export type TeacherReturnState = 'unknown' | 'none' | 'returned';
@@ -154,12 +155,12 @@ export async function enrichTeacherReturns(
     while (!stopped && cursor < pending.length) {
       const url = pending[cursor++];
       try {
-        const detail = await fetchOpgaveDetail(url);
+        const detail = await fetchOpgaveDetail(url, 'background');
         const summary = summarizeTeacherReturn(detail);
         cacheTeacherReturn(url, schoolId, summary);
         onResult(url, summary);
       } catch (error) {
-        if (error instanceof Error && error.message === 'SESSION_EXPIRED') stopped = true;
+        if ((error instanceof Error && error.message === 'SESSION_EXPIRED') || isLectioBackgroundPaused(error)) stopped = true;
         // Keep this assignment unknown. Detail view still exposes its own retry.
       }
     }

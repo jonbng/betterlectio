@@ -5,6 +5,7 @@
 import type { SupabaseMessage, SupabaseResponse } from './messages';
 import { fetchQrUrl, LectioLoggedOutError } from '@/lib/profil-parser';
 import { AUTH_NEEDS_QR_ERROR } from './backend-health';
+import { isLectioBackgroundPaused } from '@/lib/lectio-fetch';
 
 type AuthSource =
   | 'bootstrap'
@@ -48,7 +49,8 @@ async function mintQrData(schoolId: string): Promise<{ qrId: string; userId: str
   try {
     qrUrl = await fetchQrUrl(schoolId);
   } catch (err) {
-    if (err instanceof LectioLoggedOutError) {
+    const pausedByLogin = isLectioBackgroundPaused(err) && err.reason !== 'stale-session';
+    if (err instanceof LectioLoggedOutError || pausedByLogin) {
       await send({ type: 'bl-sb:auth:lectio-logged-out' }).catch(() => undefined);
     }
     return null;

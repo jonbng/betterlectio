@@ -46,6 +46,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { maybeShowNotificationPrompt, reportLectioPage, startNotificationDriver } from "@/lib/notifications/tab-driver";
 import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar";
 import { initPreloading, isSafePrefetchUrl } from "@/lib/preload";
+import { getLectioQueue, installLectioFetchBridge } from "@/lib/lectio-fetch";
 import { installInstantNavigation, purgeInstantNavData, type InstantNavMetric } from "@/lib/instant-nav/controller";
 import { classifyInstantUrl, type InstantTargetPage } from "@/lib/instant-nav/routes";
 import {
@@ -112,6 +113,10 @@ const EXAM_BRICK_HUE = 95;
 export default defineContentScript({
   matches: ["*://*.lectio.dk/*"],
   async main() {
+    // MAIN-world scripts (session-renew) reach the serialized Lectio request
+    // queue through this bridge.
+    installLectioFetchBridge();
+
     // Capture website-login intent ASAP — Lectio redirects often strip ?bl_login=.
     // Await so early bounces below cannot race past persistPending.
     try {
@@ -881,6 +886,8 @@ function initLayoutUnsafe() {
     window.location.pathname,
   );
   if (isLoginAspx) {
+    // Logged out: no background Lectio requests from this document.
+    getLectioQueue().pauseBackground('login');
     // Never keep rendered student data (instant-nav snapshots) past a logout.
     purgeInstantNavData();
     const hasReturnUrl = new URLSearchParams(window.location.search).has('ReturnUrl');

@@ -27,6 +27,7 @@ import {
   type InstantTargetPage,
   type RouteContext,
 } from './routes';
+import { lectioFetch } from '@/lib/lectio-fetch';
 import {
   assessFetchedPage,
   clearPageClasses,
@@ -138,9 +139,9 @@ export class InstantNavigation {
       schoolId: deps.schoolId,
       ownStudentId: deps.studentId,
     };
-    const nativeFetch = window.fetch.bind(window);
+    // Every request goes through the shared serialized Lectio queue.
     this.fetcher = new PageFetcher(
-      (input, init) => nativeFetch(input, init),
+      (input, init) => lectioFetch(input, { ...init, cacheTtlMs: 0 }),
       Date.now,
       () => document.cookie,
     );

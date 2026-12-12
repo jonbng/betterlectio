@@ -1,5 +1,6 @@
 import jsQR from 'jsqr';
 import { isSessionExpired } from '@/lib/iframe-post';
+import { lectioFetch } from '@/lib/lectio-fetch';
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -139,7 +140,7 @@ export function parseStudiekortFromDoc(doc: Document): StudiekortData {
 
 export async function fetchStudiekortData(schoolId: string): Promise<StudiekortData> {
   const url = `${window.location.origin}/lectio/${schoolId}/digitaltStudiekort.aspx`;
-  const resp = await fetch(url, { credentials: 'include' });
+  const resp = await lectioFetch(url, { credentials: 'include', lane: 'user' });
   const html = await resp.text();
   const parser = new DOMParser();
   const doc = parser.parseFromString(html, 'text/html');
@@ -160,13 +161,14 @@ export class LectioLoggedOutError extends Error {
 export async function fetchQrUrl(schoolId: string): Promise<string | null> {
   const pageUrl = `${window.location.origin}/lectio/${schoolId}/indstillinger/studentIndstillinger.aspx`;
 
-  const getResp = await fetch(pageUrl, { credentials: 'include' });
+  const getResp = await lectioFetch(pageUrl, { credentials: 'include', lane: 'background' });
   const html = await getResp.text();
   const parser = new DOMParser();
   const doc = parser.parseFromString(html, 'text/html');
 
   // Logged out of Lectio: don't POST the QR button against the login page.
-  if ((getResp.redirected && /login\.aspx/i.test(getResp.url)) || isSessionExpired(doc)) {
+  // (Background lane: redirects are not followed, so any redirect is a login bounce.)
+  if (getResp.type === 'opaqueredirect' || (getResp.redirected && /login\.aspx/i.test(getResp.url)) || isSessionExpired(doc)) {
     throw new LectioLoggedOutError();
   }
 
@@ -182,13 +184,14 @@ export async function fetchQrUrl(schoolId: string): Promise<string | null> {
   formData.set('__EVENTTARGET', 's$m$Content$Content$getQRcodeBtn');
   formData.set('__EVENTARGUMENT', '');
 
-  const postResp = await fetch(pageUrl, {
+  const postResp = await lectioFetch(pageUrl, {
     method: 'POST',
-    credentials: 'include',
+    credentials: 'include', lane: 'background',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: formData.toString(),
   });
 
+  if (postResp.type === 'opaqueredirect') return null;
   const postHtml = await postResp.text();
   const postDoc = parser.parseFromString(postHtml, 'text/html');
 
@@ -281,7 +284,7 @@ export function parseSessionsFromDoc(doc: Document): SessionEntry[] {
 
 export async function fetchSessionsData(schoolId: string): Promise<SessionEntry[]> {
   const url = `${window.location.origin}/lectio/${schoolId}/indstillinger/AdgangIndstillinger.aspx`;
-  const resp = await fetch(url, { credentials: 'include' });
+  const resp = await lectioFetch(url, { credentials: 'include', lane: 'user' });
   const html = await resp.text();
   const parser = new DOMParser();
   const doc = parser.parseFromString(html, 'text/html');
@@ -293,7 +296,7 @@ export async function deleteSession(schoolId: string, deleteIndex: number): Prom
   const pageUrl = `${window.location.origin}/lectio/${schoolId}/indstillinger/AdgangIndstillinger.aspx`;
 
   // 1. GET fresh page to extract ASP.NET form fields
-  const getResp = await fetch(pageUrl, { credentials: 'include' });
+  const getResp = await lectioFetch(pageUrl, { credentials: 'include', lane: 'user' });
   const html = await getResp.text();
   const parser = new DOMParser();
   const doc = parser.parseFromString(html, 'text/html');
@@ -315,9 +318,9 @@ export async function deleteSession(schoolId: string, deleteIndex: number): Prom
   formData.set('__EVENTARGUMENT', `DEL$${deleteIndex}`);
 
   // 3. POST the delete
-  const postResp = await fetch(pageUrl, {
+  const postResp = await lectioFetch(pageUrl, {
     method: 'POST',
-    credentials: 'include',
+    credentials: 'include', lane: 'user',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: formData.toString(),
   });

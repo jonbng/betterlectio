@@ -1,3 +1,4 @@
+import { lectioFetch } from '@/lib/lectio-fetch';
 const CACHE_TTL = 7 * 24 * 60 * 60 * 1000; // 1 week
 
 interface CachedResult {
@@ -30,7 +31,7 @@ export function getCachedPageHasData(schoolId: string, page: string): boolean | 
 async function fetchPageHasData(schoolId: string, path: string, page: string): Promise<boolean> {
   try {
     const url = new URL(`/lectio/${schoolId}/${path}`, window.location.origin).href;
-    const response = await fetch(url, { credentials: 'include' });
+    const response = await lectioFetch(url, { credentials: 'include', lane: 'background' });
     if (!response.ok) return true; // assume data exists on error
 
     const html = await response.text();

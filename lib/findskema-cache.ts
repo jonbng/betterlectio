@@ -1,4 +1,5 @@
 import { maybeUpdateSchoolStudentCount } from './school-student-count';
+import { lectioFetch } from '@/lib/lectio-fetch';
 
 export interface AvanceretSkemaCacheParams {
   afdelingId: string;
@@ -32,7 +33,7 @@ export async function resolveAvanceretSkemaCacheParams(
 
   try {
     const advUrl = `${window.location.origin}/lectio/${schoolId}/FindSkemaAdv.aspx`;
-    const response = await fetch(advUrl, { credentials: 'include' });
+    const response = await lectioFetch(advUrl, { credentials: 'include', lane: 'page' });
     if (!response.ok) return null;
     const html = await response.text();
     return parseAvanceretSkemaParams(html);
@@ -55,7 +56,7 @@ export async function fetchAvanceretSkemaDropdownItems(schoolId: string): Promis
 
   const request = (async () => {
     const url = `${window.location.origin}/lectio/${schoolId}/cache/DropDown.aspx?type=AvanceretSkema&afdeling=${params.afdelingId}&subcache=${params.subcache}`;
-    const response = await fetch(url, { credentials: 'include' });
+    const response = await lectioFetch(url, { credentials: 'include', lane: 'page' });
     if (!response.ok) return [];
     const data = await response.json();
     const items = Array.isArray(data?.items) ? data.items : [];

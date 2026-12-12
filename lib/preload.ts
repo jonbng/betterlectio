@@ -1,8 +1,10 @@
+import { lectioExclusive } from './lectio-fetch';
+
 /**
  * Preloading utilities for faster navigation
  *
  * Conservative approach:
- * 1. Only prerender skema (most used page) on page load
+ * 1. Only prefetch skema (most used page) after the page load settled
  * 2. Prefetch other pages on hover (200ms delay)
  */
 
@@ -57,39 +59,37 @@ export function isSafePrefetchUrl(href: string, origin: string): boolean {
 }
 
 /**
- * Check if the browser supports Speculation Rules API
+ * Prefetch one page as a slot of the serialized Lectio queue (background
+ * lane): it starts only after the page's own load settled, never while the
+ * session may be stale or after a login redirect, and holds the slot until
+ * the prefetch finished, so it never runs concurrently with another
+ * extension request. (Speculation-rules prerender was dropped: a prerender
+ * is an uncontrolled full page load that also runs our content scripts.)
  */
-export function supportsSpeculationRules(): boolean {
-  return HTMLScriptElement.supports?.('speculationrules') ?? false;
-}
-
-/**
- * Add speculation rules for a single priority URL (skema)
- * Uses conservative prerendering - only one page at a time
- */
-function addSkemaSpeculationRule(skemaUrl: string): void {
-  if (!supportsSpeculationRules()) return;
-  if (prefetchedUrls.has(skemaUrl)) return;
-
-  // Don't prerender if we're already on skema
-  if (window.location.pathname.includes('skema')) return;
-
-  prefetchedUrls.add(skemaUrl);
-
-  const rules = {
-    prerender: [{
-      source: 'list',
-      urls: [skemaUrl],
-      eagerness: 'immediate', // always have skema ready
-    }],
-  };
-
-  const script = document.createElement('script');
-  script.type = 'speculationrules';
-  script.textContent = JSON.stringify(rules);
-  document.head.appendChild(script);
-
-  console.log('[BetterLectio] Will prerender skema on idle');
+function queuePrefetch(href: string): void {
+  if (prefetchedUrls.has(href)) return;
+  prefetchedUrls.add(href);
+  lectioExclusive(
+    () =>
+      new Promise<void>((resolve) => {
+        const link = document.createElement('link');
+        link.rel = 'prefetch';
+        link.href = href;
+        link.as = 'document';
+        const done = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = setTimeout(done, 10_000);
+        link.addEventListener('load', done, { once: true });
+        link.addEventListener('error', done, { once: true });
+        document.head.appendChild(link);
+      }),
+    { lane: 'background' },
+  ).catch(() => {
+    // Paused (login/stale session): forget it so a later page can retry.
+    prefetchedUrls.delete(href);
+  });
 }
 
 /**
@@ -116,19 +116,7 @@ export function setupHoverPrefetching(skip?: (href: string) => boolean): void {
     if (prefetchedUrls.has(href)) return;
 
     // 200ms delay to filter accidental hovers and reduce request noise
-    hoverTimeout = setTimeout(() => {
-      if (prefetchedUrls.has(href)) return;
-      prefetchedUrls.add(href);
-
-      // Use link prefetch (gentler than fetch)
-      const link = document.createElement('link');
-      link.rel = 'prefetch';
-      link.href = href;
-      link.as = 'document';
-      document.head.appendChild(link);
-
-      console.log('[BetterLectio] Prefetching:', href);
-    }, 200);
+    hoverTimeout = setTimeout(() => queuePrefetch(href), 200);
   };
 
   const handleMouseLeave = () => {
@@ -149,23 +137,9 @@ export function initPreloading(schoolId: string, options: { skipHover?: (href: s
   const baseUrl = `/lectio/${schoolId}`;
   const skemaUrl = `${baseUrl}/skemany.aspx`;
 
-  // Don't prefetch skema if we're already on it
-  const onSkema = window.location.pathname.includes('skema');
-
-  if (supportsSpeculationRules()) {
-    // Chrome/Edge: prerender skema immediately
-    if (!onSkema) {
-      addSkemaSpeculationRule(skemaUrl);
-    }
-  } else if (!onSkema && !prefetchedUrls.has(skemaUrl)) {
-    // Firefox/Safari: at least prefetch skema
-    prefetchedUrls.add(skemaUrl);
-    const link = document.createElement('link');
-    link.rel = 'prefetch';
-    link.href = skemaUrl;
-    link.as = 'document';
-    document.head.appendChild(link);
-    console.log('[BetterLectio] Prefetching skema (no speculation rules)');
+  // Warm skema (the most used page) once the current page has settled.
+  if (!window.location.pathname.toLowerCase().includes('skema')) {
+    queuePrefetch(skemaUrl);
   }
 
   // Hover-based prefetching for everything else

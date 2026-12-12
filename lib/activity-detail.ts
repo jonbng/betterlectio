@@ -1,4 +1,5 @@
 import { captureException } from './posthog';
+import { lectioFetch, type LectioFetchInit, type LectioLane } from '@/lib/lectio-fetch';
 import { parseElevfeedbackRef, type ActivityElevfeedbackRef } from './elevfeedback';
 
 export interface ActivityTabLink {
@@ -735,9 +736,10 @@ function isAbortError(err: unknown): boolean {
   return err instanceof DOMException ? err.name === 'AbortError' : err instanceof Error && err.name === 'AbortError';
 }
 
-async function fetchActivityDoc(url: string, init?: RequestInit): Promise<{ doc: Document; url: string }> {
-  const response = await fetch(url, {
+async function fetchActivityDoc(url: string, init?: LectioFetchInit): Promise<{ doc: Document; url: string }> {
+  const response = await lectioFetch(url, {
     credentials: "include",
+    lane: "user",
     ...init,
   });
 
@@ -751,10 +753,14 @@ async function fetchActivityDoc(url: string, init?: RequestInit): Promise<{ doc:
   return { doc, url: response.url || url };
 }
 
-export async function fetchActivityDetail(url: string, signal?: AbortSignal): Promise<ActivityDetail> {
+export async function fetchActivityDetail(
+  url: string,
+  signal?: AbortSignal,
+  lane: LectioLane = 'user',
+): Promise<ActivityDetail> {
   try {
     const absolute = new URL(url, window.location.origin).href;
-    const { doc, url: resolvedUrl } = await fetchActivityDoc(absolute, { signal });
+    const { doc, url: resolvedUrl } = await fetchActivityDoc(absolute, { signal, lane });
     return parseActivityDetail(doc, resolvedUrl);
   } catch (err) {
     if (err instanceof Error && err.message === 'SESSION_EXPIRED') throw err;

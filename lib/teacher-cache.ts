@@ -1,3 +1,4 @@
+import { lectioFetch } from '@/lib/lectio-fetch';
 const TEACHER_CACHE_KEY = 'bl-teacher-names';
 const LEGACY_TEACHER_CACHE_KEY = 'il-teacher-names';
 const TEACHER_CACHE_TTL = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -72,9 +73,9 @@ export async function loadTeacherNames(schoolId: string): Promise<TeacherCache |
 
   const request = (async () => {
     try {
-      const response = await fetch(
+      const response = await lectioFetch(
         `${window.location.origin}/lectio/${schoolId}/FindSkema.aspx?type=laerer`,
-        { credentials: 'include' },
+        { credentials: 'include', lane: 'page' },
       );
       if (!response.ok) return null;
 

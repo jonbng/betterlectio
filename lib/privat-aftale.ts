@@ -9,6 +9,7 @@ import {
   isSessionExpired,
 } from './iframe-post';
 import { captureException } from './posthog';
+import { lectioFetch } from '@/lib/lectio-fetch';
 
 // ── Types ───────────────────────────────────────────────────────────────
 
@@ -34,7 +35,7 @@ export interface PrivatAftaleForm {
  * The `url` should be the full href from the "Privat aftale" link.
  */
 export async function fetchPrivatAftaleForm(url: string): Promise<PrivatAftaleForm> {
-  const res = await fetch(url, { credentials: 'include' });
+  const res = await lectioFetch(url, { credentials: 'include', lane: 'user' });
   if (!res.ok) throw new Error(`Failed to fetch privat_aftale form: ${res.status}`);
 
   const html = await res.text();
