@@ -805,6 +805,8 @@ export const da = {
     schoolYearLabel: 'Skoleår',
     allYears: 'Alle år',
     currentYearBadge: 'Nu',
+    showAll: 'Vis alle opgaver',
+    showAllHint: 'Henter også ældre og afsluttede opgaver fra Lectio – som når du fjerner "Vis kun aktuelle" i Lectio.',
     noResults: 'Ingen resultater',
     tryOtherFilters: 'Prøv at ændre søgning eller filtre',
     reset: 'Nulstil',

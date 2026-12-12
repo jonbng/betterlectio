@@ -4,9 +4,10 @@
  * Caches the result so we only fetch once per page load.
  */
 
-import { parseFormTokensFromDoc } from '@/lib/iframe-post';
 import { getExerciseIdFromUrl } from '@/lib/opgaver-ignored';
 import { lectioFetch } from '@/lib/lectio-fetch';
+import { getCachedOpgaver } from '@/lib/opgaver-deadlines-cache';
+import type { OpgaveRow } from '@/lib/opgaver-parser';
 
 export interface MissingOpgave {
   title: string;
@@ -109,11 +110,42 @@ function parseScanFromDoc(doc: Document): OpgaverScan {
 }
 
 /**
- * Fetch assignment scan from OpgaverElev.aspx.
+ * Add "mangler" rows from an already-cached full assignment list (written by
+ * the Opgaver page) that the default-filtered GET didn't show. Same age rule
+ * as parseScanFromDoc; rows the GET marked as submitted, or already listed,
+ * are skipped. Pure.
+ */
+export function mergeCachedMissing(
+  scan: OpgaverScan,
+  cached: readonly Pick<OpgaveRow, 'title' | 'hold' | 'deadline' | 'deadlineText' | 'url' | 'status' | 'studentTime'>[] | null,
+  now = new Date(),
+): OpgaverScan {
+  if (!cached || cached.length === 0) return scan;
+  const known = new Set(scan.missing.map((m) => getExerciseIdFromUrl(m.url) ?? m.url));
+  const missing = [...scan.missing];
+  for (const row of cached) {
+    if (row.status !== 'mangler') continue;
+    const id = getExerciseIdFromUrl(row.url) ?? row.url;
+    if (known.has(id) || scan.submittedIds.has(id)) continue;
+    const deadline = row.deadline instanceof Date ? row.deadline : new Date(row.deadline);
+    if (Number.isNaN(deadline.getTime()) || deadline.getTime() > now.getTime()) continue;
+    const maxAgeDays = parseStudentHours(row.studentTime || '') <= 0 ? MAX_AGE_ZERO_TIME_DAYS : MAX_AGE_DAYS;
+    if (now.getTime() - deadline.getTime() > maxAgeDays * 24 * 60 * 60 * 1000) continue;
+    known.add(id);
+    missing.push({ title: row.title, hold: row.hold, deadline, deadlineText: row.deadlineText, url: row.url });
+  }
+  return { missing, submittedIds: scan.submittedIds };
+}
+
+/**
+ * Fetch assignment scan from OpgaverElev.aspx with a single GET.
  *
- * The default "Vis kun aktuelle" filter hides older missing assignments,
- * so we POST back to uncheck it when no missing are found initially. Submitted
- * IDs from the initial GET are preserved across that second fetch.
+ * We deliberately do NOT post back to untick Lectio's "Vis kun aktuelle"
+ * filter here: this runs automatically on the forside, and flipping the
+ * student's Lectio filter is something only they should do (it's a real
+ * postback against their account). Missing assignments that the default
+ * filter hides are filled in from the Opgaver page's cached full list when
+ * the student has opened it recently.
  *
  * Results are cached per page load — safe to call from multiple components.
  */
@@ -128,56 +160,8 @@ export function fetchOpgaverScan(schoolId: string): Promise<OpgaverScan> {
       if (!resp.ok) return { missing: [], submittedIds: new Set() };
 
       const html = await resp.text();
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(html, 'text/html');
-
-      // First try: parse from the initial GET response
-      let scan = parseScanFromDoc(doc);
-      if (scan.missing.length > 0) return scan;
-
-      // The default "Vis kun aktuelle" filter hides older missing assignments.
-      // POST back to uncheck it and try again. Submitted IDs from the initial
-      // response are merged in so we don't lose them.
-      const filterCB = doc.querySelector<HTMLInputElement>(
-        '#s_m_Content_Content_CurrentExerciseFilterCB',
-      );
-      if (!filterCB) return scan;
-
-      const isFiltered = filterCB.getAttribute('checked') !== null;
-      if (!isFiltered) return scan;
-
-      try {
-        const { tokens } = parseFormTokensFromDoc(doc);
-        const body = new URLSearchParams();
-
-        for (const [key, value] of Object.entries(tokens)) {
-          body.set(key, value);
-        }
-
-        // Postback target to toggle the checkbox; absence of the field = unchecked
-        body.set('__EVENTTARGET', 's$m$Content$Content$CurrentExerciseFilterCB');
-        body.set('__EVENTARGUMENT', '');
-
-        const postResp = await lectioFetch(pageUrl, {
-          method: 'POST',
-          credentials: 'include', lane: 'page',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: body.toString(),
-        });
-
-        if (postResp.ok) {
-          const postHtml = await postResp.text();
-          const postDoc = parser.parseFromString(postHtml, 'text/html');
-          const rescan = parseScanFromDoc(postDoc);
-          const mergedSubmitted = new Set(scan.submittedIds);
-          for (const id of rescan.submittedIds) mergedSubmitted.add(id);
-          scan = { missing: rescan.missing, submittedIds: mergedSubmitted };
-        }
-      } catch {
-        // If the postback fails, return whatever we got from the initial GET
-      }
-
-      return scan;
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      return mergeCachedMissing(parseScanFromDoc(doc), getCachedOpgaver(schoolId));
     } catch {
       return { missing: [], submittedIds: new Set() };
     }

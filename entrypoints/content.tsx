@@ -3612,14 +3612,53 @@ async function injectOpgaverPage(schoolId: string) {
 
   document.body.classList.add("il-opgaver-page-active");
 
-  // Render immediately with current (possibly filtered) entries
-  renderPage("opgaver", <OpgaverPage entries={initialEntries} schoolId={schoolId} />, opgaverContainer);
+  // Lectio's "Vis kun aktuelle" / "indeværende skoleår" filters. Unticking
+  // them is a real postback against the student's account, so we only do it
+  // when they ask for it with our "Vis alle opgaver" toggle (remembered per
+  // school as their own BetterLectio choice) — never as a page-load side effect.
+  const isChecked = (id: string) => !!document.querySelector<HTMLInputElement>(`#${id}`)?.checked;
+  const lectioFiltered =
+    isChecked("s_m_Content_Content_CurrentExerciseFilterCB") || isChecked("s_m_Content_Content_ShowThisTermOnlyCB");
+  const showAllKey = `bl-opgaver-show-all:${schoolId}`;
+  const readShowAll = () => {
+    try { return localStorage.getItem(showAllKey) === "1"; } catch { return false; }
+  };
+  const writeShowAll = (on: boolean) => {
+    try { if (on) localStorage.setItem(showAllKey, "1"); else localStorage.removeItem(showAllKey); } catch { /* private mode */ }
+  };
 
-  // Fetch all opgaver (with "Vis kun aktuelle" unchecked)
-  const allEntries = await fetchAllOpgaver();
-  if (allEntries && allEntries.length > 0) {
-    renderPage("opgaver", <OpgaverPage entries={allEntries} schoolId={schoolId} />, opgaverContainer);
+  let allEntries: OpgaveEntry[] | null = null;
+  let showAll = false;
+  let loading = false;
+  const draw = () => {
+    const entries = showAll && allEntries ? allEntries : initialEntries;
+    renderPage(
+      "opgaver",
+      <OpgaverPage
+        entries={entries}
+        schoolId={schoolId}
+        lectioFilter={lectioFiltered ? { showAll: showAll && !!allEntries, loading, onChange: setShowAll } : undefined}
+      />,
+      opgaverContainer,
+    );
+  };
+  async function setShowAll(on: boolean, lane: "user" | "page" = "user") {
+    writeShowAll(on);
+    showAll = on;
+    if (on && !allEntries) {
+      loading = true;
+      draw();
+      const fetched = await fetchAllOpgaver(lane);
+      loading = false;
+      if (fetched && fetched.length > 0) allEntries = fetched;
+      else showAll = false;
+    }
+    draw();
   }
+
+  // Render immediately with what Lectio shows on the page.
+  draw();
+  if (lectioFiltered && readShowAll()) await setShowAll(true, "page");
 }
 
 async function injectFravaerPage(schoolId: string) {

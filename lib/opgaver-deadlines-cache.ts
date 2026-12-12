@@ -1,14 +1,15 @@
-import { isSessionExpired, parseFormTokensFromDoc } from '@/lib/iframe-post';
+import { isSessionExpired } from '@/lib/iframe-post';
 import { parseOpgaverFromDOM, type OpgaveEntry } from '@/components/OpgaverPage';
 import { teacherReturnFromListFields } from '@/lib/opgave-return';
 import { lectioFetch } from '@/lib/lectio-fetch';
+import { getExerciseIdFromUrl } from '@/lib/opgaver-ignored';
 
 const CACHE_KEY = 'bl-opgaver-deadlines';
 const CACHE_TTL = 6 * 60 * 60 * 1000; // 6 hours
 /**
  * Minimum age before a schedule view refreshes the cache in the background.
- * Each refresh is a GET plus (often) a filter-toggle POST to Lectio, so it
- * must not run on every schedule navigation. OpgaverPage visits also refresh
+ * Each refresh is a background GET to Lectio, so it must not run on every
+ * schedule navigation. OpgaverPage visits also refresh
  * the cache for free.
  */
 const REFRESH_AFTER = 60 * 60 * 1000; // 1 hour
@@ -16,6 +17,12 @@ const REFRESH_AFTER = 60 * 60 * 1000; // 1 hour
 interface CachedOpgaver {
   schoolId: string;
   fetchedAt: number;
+  /**
+   * When the rows carried over from a full (unfiltered) list were fetched.
+   * Partial saves keep it, so hidden-by-filter rows expire after CACHE_TTL
+   * instead of being carried forward forever with a stale status.
+   */
+  fullFetchedAt?: number;
   entries: SerializedOpgave[];
 }
 
@@ -82,12 +89,52 @@ export function isOpgaverElevDocument(doc: Document): boolean {
   );
 }
 
-/** Persist opgaver list to school-scoped localStorage. */
-export function saveCachedOpgaver(schoolId: string, entries: OpgaveEntry[]): void {
+function readFullFetchedAt(schoolId: string): number | null {
+  try {
+    const raw = localStorage.getItem(getCacheKey(schoolId));
+    if (!raw) return null;
+    const cached: CachedOpgaver = JSON.parse(raw);
+    return cached.schoolId === schoolId && typeof cached.fullFetchedAt === 'number' ? cached.fullFetchedAt : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Merge a filtered (Lectio's default "Vis kun aktuelle") list over a previous,
+ * possibly fuller one: fresh rows win, previous rows the filtered view simply
+ * didn't show are kept. Without this a background GET would wipe the older
+ * assignments the student loaded on the Opgaver page. Pure.
+ */
+export function mergeOpgaverLists<T extends { url: string; title: string; hold: string }>(
+  fresh: readonly T[],
+  previous: readonly T[] | null,
+): T[] {
+  if (!previous || previous.length === 0) return [...fresh];
+  const key = (e: T) => getExerciseIdFromUrl(e.url) ?? `${e.hold}|${e.title}|${e.url}`;
+  const freshKeys = new Set(fresh.map(key));
+  return [...fresh, ...previous.filter((e) => !freshKeys.has(key(e)))];
+}
+
+/**
+ * Persist opgaver list to school-scoped localStorage. `partial` = the list
+ * came from Lectio's filtered default view; it's merged over the cache.
+ */
+export function saveCachedOpgaver(schoolId: string, entries: OpgaveEntry[], options: { partial?: boolean } = {}): void {
+  const now = Date.now();
+  let fullFetchedAt: number | undefined = options.partial ? undefined : now;
+  if (options.partial) {
+    const prevFullAt = readFullFetchedAt(schoolId);
+    if (prevFullAt != null && now - prevFullAt < CACHE_TTL) {
+      entries = mergeOpgaverLists(entries, getCachedOpgaver(schoolId));
+      fullFetchedAt = prevFullAt;
+    }
+  }
   try {
     const data: CachedOpgaver = {
       schoolId,
-      fetchedAt: Date.now(),
+      fetchedAt: now,
+      fullFetchedAt,
       entries: serialize(entries),
     };
     localStorage.setItem(getCacheKey(schoolId), JSON.stringify(data));
@@ -98,13 +145,22 @@ export function saveCachedOpgaver(schoolId: string, entries: OpgaveEntry[]): voi
 
 const _inFlightBySchool = new Map<string, Promise<OpgaveEntry[] | null>>();
 
+/** True when Lectio's default "aktuelle"/"indeværende skoleår" filter is on in `doc`. */
+export function isLectioFiltered(doc: Document): boolean {
+  const checked = (id: string) => {
+    const el = doc.getElementById(id);
+    return !!el && el.getAttribute('checked') !== null;
+  };
+  return checked('s_m_Content_Content_CurrentExerciseFilterCB') || checked('s_m_Content_Content_ShowThisTermOnlyCB');
+}
+
 /**
- * Fetch the full opgaver list from OpgaverElev.aspx and cache it.
+ * Refresh the cached opgaver list from OpgaverElev.aspx with a single GET.
  *
- * The default "Vis kun aktuelle" filter hides older missing assignments and
- * "Vis kun dette semester" hides off-term ones, so if either is checked we
- * postback to uncheck them and re-parse, mirroring the flow used by
- * `lib/missing-opgaver.ts`.
+ * Background work never posts back to untick Lectio's "Vis kun aktuelle" /
+ * "indeværende skoleår" filters — that's the student's own setting. The
+ * default view lists the current and upcoming assignments, which is all the
+ * schedule's deadline bricks (and the calendar feed's deadlines) need.
  */
 export function fetchAndCacheOpgaver(
   schoolId: string,
@@ -126,52 +182,12 @@ export function fetchAndCacheOpgaver(
 
       const html = await resp.text();
       const parser = new DOMParser();
-      let doc = parser.parseFromString(html, 'text/html');
+      const doc = parser.parseFromString(html, 'text/html');
       // Never cache Lectio's login/error page as "no assignments".
       if (!isOpgaverElevDocument(doc)) return null;
 
-      const currentCB = doc.querySelector<HTMLInputElement>(
-        '#s_m_Content_Content_CurrentExerciseFilterCB',
-      );
-      const thisTermCB = doc.querySelector<HTMLInputElement>(
-        '#s_m_Content_Content_ShowThisTermOnlyCB',
-      );
-
-      const currentChecked = currentCB?.getAttribute('checked') !== null;
-      const termChecked = thisTermCB?.getAttribute('checked') !== null;
-
-      // If a filter is on, postback to toggle it and use the response
-      if (currentChecked || termChecked) {
-        try {
-          const { tokens } = parseFormTokensFromDoc(doc);
-          const body = new URLSearchParams();
-          for (const [key, value] of Object.entries(tokens)) body.set(key, value);
-
-          const eventTarget = currentChecked
-            ? 's$m$Content$Content$CurrentExerciseFilterCB'
-            : 's$m$Content$Content$ShowThisTermOnlyCB';
-          body.set('__EVENTTARGET', eventTarget);
-          body.set('__EVENTARGUMENT', '');
-
-          const postResp = await lectioFetch(pageUrl, {
-            method: 'POST',
-            credentials: 'include', lane: 'background',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: body.toString(),
-          });
-
-          if (postResp.ok) {
-            const postHtml = await postResp.text();
-            const postDoc = parser.parseFromString(postHtml, 'text/html');
-            if (isOpgaverElevDocument(postDoc)) doc = postDoc;
-          }
-        } catch {
-          // Use the GET doc if postback fails
-        }
-      }
-
       const entries = parseOpgaverFromDOM(doc);
-      saveCachedOpgaver(schoolId, entries);
+      saveCachedOpgaver(schoolId, entries, { partial: isLectioFiltered(doc) });
       return entries;
     } catch {
       return null;

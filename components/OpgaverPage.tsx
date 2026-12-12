@@ -13,6 +13,7 @@ import {
   CornerDownLeft,
   MessageSquareText,
   FileText,
+  Loader2,
 } from 'lucide-react';
 import { OpgaveDetailSheet } from '@/components/OpgaveDetailSheet';
 import { isMeaningfulAssignmentGrade } from '@/lib/opgave-detail';
@@ -260,7 +261,13 @@ export function parseOpgaverFromDOM(root: Document | Element = document): Opgave
 
 // ── Fetch all opgaver ─────────────────────────────────────────────────
 
-export async function fetchAllOpgaver(): Promise<OpgaveEntry[] | null> {
+/**
+ * Post back to untick Lectio's "Vis kun aktuelle" / "indeværende skoleår"
+ * filters and parse the full list. Only call this when the student asked for
+ * it in our UI (the "Vis alle opgaver" toggle): it's a real postback against
+ * their account, so it must never run as a side effect of a page load.
+ */
+export async function fetchAllOpgaver(lane: 'user' | 'page' = 'user'): Promise<OpgaveEntry[] | null> {
   const currentCB = document.querySelector<HTMLInputElement>(
     '#s_m_Content_Content_CurrentExerciseFilterCB'
   );
@@ -308,7 +315,7 @@ export async function fetchAllOpgaver(): Promise<OpgaveEntry[] | null> {
     const pageUrl = new URL(window.location.pathname + window.location.search, window.location.origin).href;
     const response = await lectioFetch(pageUrl, {
       method: 'POST',
-      credentials: 'include', lane: 'page',
+      credentials: 'include', lane,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: formData.toString(),
     });
@@ -339,14 +346,24 @@ function getMissingIgnoreStorageKey(schoolId: string): string {
 
 // ── Component ──────────────────────────────────────────────────────────
 
+/** Lectio's own default filter on OpgaverElev, mirrored as an explicit toggle. */
+export interface LectioFilterControl {
+  /** True once the full (unfiltered) list is shown. */
+  showAll: boolean;
+  loading: boolean;
+  onChange: (showAll: boolean) => void;
+}
+
 interface OpgaverPageProps {
   entries: OpgaveEntry[];
   schoolId: string;
+  /** Present when Lectio's "Vis kun aktuelle"/skoleår filter is on for this page. */
+  lectioFilter?: LectioFilterControl;
 }
 
 type StatusFilter = 'venter' | 'mangler' | 'afleveret';
 
-export function OpgaverPage({ entries: entriesProp, schoolId }: OpgaverPageProps) {
+export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: OpgaverPageProps) {
   const { t } = useTranslation();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSubjectKey, setSelectedSubjectKey] = useState<string | null>(null);
@@ -423,8 +440,10 @@ export function OpgaverPage({ entries: entriesProp, schoolId }: OpgaverPageProps
   // can render deadline bricks without re-fetching.
   useEffect(() => {
     if (entriesProp.length === 0) return;
-    saveCachedOpgaver(schoolId, entriesProp);
-  }, [entriesProp, schoolId]);
+    // A filtered (Lectio default) list is merged over the cache so it doesn't
+    // wipe older assignments loaded earlier with "Vis alle opgaver".
+    saveCachedOpgaver(schoolId, entriesProp, { partial: !!lectioFilter && !lectioFilter.showAll });
+  }, [entriesProp, schoolId, lectioFilter?.showAll]);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -781,8 +800,9 @@ export function OpgaverPage({ entries: entriesProp, schoolId }: OpgaverPageProps
               <kbd className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 rounded-md border border-border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">⌘K</kbd>
               </div>
 
-              {schoolYears.length > 1 && (
+              {(schoolYears.length > 1 || lectioFilter) && (
                 <div className="flex flex-wrap items-center gap-2">
+                  {schoolYears.length > 1 && (<>
                   <span className="text-sm font-semibold uppercase tracking-wide text-muted-foreground/60">
                     {t('opgaverPage.schoolYearLabel')}
                   </span>
@@ -822,6 +842,28 @@ export function OpgaverPage({ entries: entriesProp, schoolId }: OpgaverPageProps
                       </button>
                     );
                   })}
+                  </>)}
+                  {lectioFilter && (
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={lectioFilter.showAll}
+                      disabled={lectioFilter.loading}
+                      title={t('opgaverPage.showAllHint')}
+                      className={cn(
+                        'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-medium transition-[background-color,transform] duration-150 active:scale-[0.97] disabled:opacity-70',
+                        lectioFilter.showAll
+                          ? 'border-primary/30 bg-primary/10 text-foreground'
+                          : 'border-dashed border-border text-muted-foreground hover:bg-accent hover:text-foreground',
+                      )}
+                      onClick={() => lectioFilter.onChange(!lectioFilter.showAll)}
+                    >
+                      {lectioFilter.loading
+                        ? <Loader2 size={14} className="animate-spin" />
+                        : lectioFilter.showAll ? <Check size={14} /> : null}
+                      {t('opgaverPage.showAll')}
+                    </button>
+                  )}
                 </div>
               )}
             </div>

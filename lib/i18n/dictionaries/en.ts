@@ -807,6 +807,8 @@ export const en = {
     schoolYearLabel: 'School year',
     allYears: 'All years',
     currentYearBadge: 'Now',
+    showAll: 'Show all assignments',
+    showAllHint: 'Also loads older and closed assignments from Lectio, like unticking "Vis kun aktuelle" in Lectio.',
     noResults: 'No results',
     tryOtherFilters: 'Try changing the search or filters',
     reset: 'Reset',
