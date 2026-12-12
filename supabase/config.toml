@@ -36,3 +36,6 @@ verify_jwt = false
 
 [functions.calendar-feed]
 verify_jwt = false
+
+[functions.lectio-canary]
+verify_jwt = false
