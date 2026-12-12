@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { canSwap, classifyInstantUrl, isInterceptableClick, type AnchorLike, type ClickLike } from './routes';
+import { canSwap, classifyInstantUrl, isInterceptableClick, type AnchorLike, type ClickLike, type RouteContext } from './routes';
 import { isSafePrefetchUrl } from '../preload';
 
 const O = 'https://www.lectio.dk';
-const ctx = { origin: O, schoolId: '94', ownStudentId: '111' };
+const ctx: RouteContext = { origin: O, schoolId: '94', ownStudentId: '111' };
 const cls = (path: string, c = ctx) => classifyInstantUrl(`${O}${path}`, c);
 
 describe('classifyInstantUrl', () => {

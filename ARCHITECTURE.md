@@ -537,5 +537,6 @@ Standalone CLI for fetching/posting authenticated Lectio pages.
 2. **Skeleton loading** - Perceived instant load (FOUC prevention)
 3. **Speculation Rules API** - Browser-level prerendering
 4. **Hover prefetching** - 200ms delay, allowlisted read-only pages only
+4b. **Instant navigation (beta, default off)** - `lib/instant-nav/`: in-place swaps of allowlisted read-only pages with a morphed `#aspnetForm`, serialized session-aware prefetch, and stale-while-revalidate rendered snapshots; everything else is a normal full navigation
 5. **Picture caching** - 7 days, lazy-loaded via IntersectionObserver
 6. **CSS Cascade Layers** - No specificity wars
