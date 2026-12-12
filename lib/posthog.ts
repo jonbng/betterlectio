@@ -372,6 +372,52 @@ export function capture(
   }
 }
 
+// ── Anonymous one-tap answers ───────────────────────────────────────
+// The single, deliberate exception to "no anonymous events": answers to the
+// "Hvorfor skiftede du til Lectio?" prompt (lib/bypass-survey.ts) are sent
+// without the student's distinct id so a reason can never be tied back to a
+// person. Each answer gets a throwaway id and no person profile. Allowlisted
+// separately; only coarse platform/version context is attached.
+const ANONYMOUS_EVENTS = new Set(['schedule_bypass_reason']);
+
+function throwawayId(): string {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return `anon:${crypto.randomUUID()}`;
+    }
+  } catch {
+    // fall through
+  }
+  return `anon:${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
+}
+
+export function captureAnonymousEvent(event: string, properties: Record<string, unknown>): void {
+  try {
+    if (isOptedOut()) return;
+    if (!ANONYMOUS_EVENTS.has(event)) return;
+    const version = typeof browser !== 'undefined' ? safeGetManifest()?.version : undefined;
+    getClient().capture({
+      distinctId: throwawayId(),
+      event,
+      properties: sanitizeTelemetryProperties({
+        platform: 'extension',
+        extension_version: version,
+        $browser: getBrowserName(),
+        $process_person_profile: false,
+        ...properties,
+      }),
+    });
+    void flushAnalytics();
+  } catch {
+    // Never let analytics errors surface to the user
+  }
+}
+
+/** True when analytics must not be sent (user opt-out, or a dev build). */
+export function isAnalyticsDisabled(): boolean {
+  return isOptedOut();
+}
+
 /**
  * Identify a user with optional properties.
  * Prefer `identifyIfNeeded` in hot paths (e.g. every page load) to avoid

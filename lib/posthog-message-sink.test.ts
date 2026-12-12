@@ -34,6 +34,22 @@ test('parser_run (and other allowed events) are forwarded to the background', ()
   assert.equal(typeof sent[0].call.timestamp, 'string');
 });
 
+test('schedule_bypass_reason goes to the background with a throwaway id and no person profile', async () => {
+  const { captureAnonymousEvent } = await import('./posthog');
+  sent.length = 0;
+  captureAnonymousEvent('schedule_bypass_reason', { page: 'skema', reason: 'habit', student_id: '123' });
+  captureAnonymousEvent('not_allowlisted_event', { page: 'skema' });
+  const captures = sent.filter((m) => m.call.op === 'capture');
+  assert.equal(captures.length, 1);
+  assert.equal(captures[0].type, POSTHOG_MESSAGE_TYPE);
+  assert.equal(captures[0].call.event, 'schedule_bypass_reason');
+  assert.match(String(captures[0].call.distinctId), /^anon:/);
+  const props = captures[0].call.properties as Record<string, unknown>;
+  assert.equal(props.$process_person_profile, false);
+  assert.equal(props.reason, 'habit');
+  assert.equal(props.student_id, undefined);
+});
+
 test('gating still happens in the sender', () => {
   sent.length = 0;
   capture('not_allowlisted_event', 'lectio:12345');

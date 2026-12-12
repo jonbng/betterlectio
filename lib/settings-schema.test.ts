@@ -28,6 +28,7 @@ const ScheduleSettingsSchema = z.object({
   subjectColors: z.boolean().default(false),
   endOfModuleEffect: z.boolean().default(true),
   opgaveDeadlines: z.boolean().default(false),
+  dayNotes: z.enum(['full', 'compact', 'hidden']).default('full'),
 });
 
 const BehaviorSettingsSchema = z.object({
@@ -128,14 +129,14 @@ class Custom { a = 1; }
 
 const LEAVES: unknown[] = [
   undefined, null, true, false, 0, 1, -3.5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY,
-  '', 'x', 'da', 'en', 'fr', 'sidebar', 'horizontal', 'modal', 'sheet', 'subject:ma',
+  '', 'x', 'da', 'en', 'fr', 'sidebar', 'horizontal', 'modal', 'sheet', 'subject:ma', 'full', 'compact', 'hidden',
   [], ['a'], ['a', 1, null], {}, new Date(0), new Custom(), Object.create(null),
 ];
 
 const SHAPE: Record<string, string[]> = {
   visual: ['darkMode'],
   interface: ['language', 'navigationLayout'],
-  schedule: ['todayHighlight', 'currentTimeIndicator', 'currentTimeLabel', 'countdownBar', 'subjectColors', 'endOfModuleEffect', 'opgaveDeadlines'],
+  schedule: ['todayHighlight', 'currentTimeIndicator', 'currentTimeLabel', 'countdownBar', 'subjectColors', 'endOfModuleEffect', 'opgaveDeadlines', 'dayNotes'],
   behavior: ['messagesAutoRedirect', 'continueToLastSchool', 'disableSignature', 'analyticsOptOut', 'activityViewMode', 'opgaveViewMode', 'instantNavigation'],
   forside: ['showAktuelInfo'],
   assignments: ['hiddenSubjectKeys'],

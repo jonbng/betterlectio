@@ -27,6 +27,8 @@ const ScheduleSettingsSchema = z.object({
   subjectColors: z.boolean().default(false),
   endOfModuleEffect: z.boolean().default(true),
   opgaveDeadlines: z.boolean().default(false),
+  /** Dagsbemærkninger above each day: full text, a compact chip, or hidden behind a header badge. */
+  dayNotes: z.enumOf(['full', 'compact', 'hidden']).default('full'),
 });
 
 const BehaviorSettingsSchema = z.object({
@@ -344,6 +346,11 @@ export function applySettingsSideEffects(
   if (prev.schedule?.opgaveDeadlines !== next.schedule?.opgaveDeadlines) {
     changed = true;
     window.dispatchEvent(new CustomEvent('betterlectio:opgaveDeadlinesToggled'));
+  }
+
+  if (prev.schedule?.dayNotes !== next.schedule?.dayNotes) {
+    changed = true;
+    window.dispatchEvent(new CustomEvent('betterlectio:dayNotesModeChanged'));
   }
 
   if (prev.forside?.showAktuelInfo !== next.forside?.showAktuelInfo) {
