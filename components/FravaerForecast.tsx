@@ -192,7 +192,7 @@ function ForecastCard({
       </div>
 
       <div className="mt-3 flex items-baseline gap-2.5">
-        <span className="text-3xl font-extrabold tracking-tight tabular-nums text-foreground">{fmt.pct(forecast.currentPct)}</span>
+        <span className="whitespace-nowrap text-3xl font-extrabold tracking-tight tabular-nums text-foreground">{fmt.pct(forecast.currentPct)}</span>
         <span className="text-xs text-muted-foreground">{t('fravaerPage.assessed').toLocaleLowerCase()}</span>
         {trend && <span className="ml-auto"><TrendChip trend={trend} /></span>}
       </div>
@@ -253,7 +253,7 @@ function SubjectRow({ item, thresholds }: { item: SubjectForecast; thresholds: A
       <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground" title={hold.hold}>{name}</span>
       <span className="w-14 text-right text-sm font-semibold tabular-nums text-foreground">{fmt.pct(forecast.currentPct)}</span>
       <span className="w-5"><TrendChip trend={trend} compact /></span>
-      <span className="w-[9.5rem] text-right text-xs tabular-nums text-muted-foreground">
+      <span className="w-[11rem] text-right text-xs tabular-nums text-muted-foreground">
         {budget}
         {budget && forecast.remainingSource === 'pace' && '*'}
       </span>

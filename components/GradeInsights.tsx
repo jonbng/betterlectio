@@ -84,6 +84,14 @@ function slotLabel(item: ProjectionItem, t: T): string {
   return t('gradeInsights.typeAars');
 }
 
+/** 1 → "1", 1.5 → "1,5", 0.25 → "0,25" (no trailing zeros). */
+function fmtWeight(w: number, fmt: (n: number, d?: number) => string): string {
+  for (const d of [0, 1, 2]) {
+    if (Math.abs(roundHalfUp(w, d) - w) < 1e-9) return fmt(w, d);
+  }
+  return fmt(w, 2);
+}
+
 const EDUCATIONS: Education[] = ['stx', 'hhx', 'htx', 'hf', 'eux'];
 const SCALE_LABELS = SEVEN_STEP_SCALE.map(formatScaleGrade);
 
@@ -439,9 +447,10 @@ function TargetRow({
     else if (need > 12 + 1e-9) message = t('gradeInsights.targetImpossible', { target: fmt(parsed) });
     else if (need <= -3) message = t('gradeInsights.targetSafe', { target: fmt(parsed) });
     else {
-      const grade = lowestGradeAtLeast(need);
-      message = grade != null && grade < 12
-        ? t('gradeInsights.targetNeed', { need: fmt(need), grade: formatScaleGrade(grade) })
+      const hi = lowestGradeAtLeast(need);
+      const lo = [...SEVEN_STEP_SCALE].find((g) => g <= need + 1e-9);
+      message = hi != null && lo != null && hi !== lo
+        ? t('gradeInsights.targetNeed', { need: fmt(need), lo: formatScaleGrade(lo), hi: formatScaleGrade(hi) })
         : t('gradeInsights.targetNeedHigh', { need: fmt(need) });
     }
   }
@@ -570,7 +579,7 @@ function WhatIfPanel({
                     {item.variant && <span className="ml-1.5 text-xs text-muted-foreground">{item.variant === 'Skriftlig' ? t('karaktererPage.writtenShort') : t('karaktererPage.oralShort')}</span>}
                   </td>
                   <td className="whitespace-nowrap px-3 py-1.5 text-xs text-muted-foreground">{slotLabel(item, t)}</td>
-                  <td className="px-3 py-1.5 text-right text-xs tabular-nums text-muted-foreground">{fmt(item.weight, item.weight % 1 === 0 ? 0 : 2)}</td>
+                  <td className="px-3 py-1.5 text-right text-xs tabular-nums text-muted-foreground">{fmtWeight(item.weight, fmt)}</td>
                   <td className="px-3 py-1.5">
                     {item.value == null && override === undefined ? (
                       <span className="text-xs text-muted-foreground">{item.grade}</span>
@@ -608,7 +617,7 @@ function WhatIfPanel({
                 </td>
                 <td className="px-3 py-1.5 text-xs text-muted-foreground">{t('gradeInsights.typeHypothetical')}</td>
                 <td className="px-3 py-1.5 text-right text-xs tabular-nums text-muted-foreground">
-                  {fmt(hypotheticalWeight(h), hypotheticalWeight(h) % 1 === 0 ? 0 : 2)}
+                  {fmtWeight(hypotheticalWeight(h), fmt)}
                 </td>
                 <td className="px-3 py-1.5 font-semibold tabular-nums text-primary">{h.grade}</td>
                 <td className="px-2 py-1.5 text-right">
