@@ -52,14 +52,17 @@ export async function maybeFinalizeReferral(opts: {
   schoolId: number | string | undefined;
   accessToken: string;
   extensionVersion: string;
+  /** The background passes its Supabase circuit-breaker fetch. */
+  fetchImpl?: typeof fetch;
 }): Promise<FinalizeResponse | null> {
   const { studentId, schoolId, accessToken, extensionVersion } = opts;
+  const fetchImpl = opts.fetchImpl ?? fetch;
   if (!studentId || !accessToken) return null;
   if (await alreadyAttempted(studentId)) return null;
 
   let resp: Response;
   try {
-    resp = await fetch(`${SUPABASE_URL}/functions/v1/referral-finalize`, {
+    resp = await fetchImpl(`${SUPABASE_URL}/functions/v1/referral-finalize`, {
       method: 'POST',
       credentials: 'include',
       signal: AbortSignal.timeout(FINALIZE_TIMEOUT_MS),

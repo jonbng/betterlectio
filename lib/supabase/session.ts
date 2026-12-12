@@ -4,7 +4,7 @@
 
 import type { SupabaseMessage, SupabaseResponse } from './messages';
 import { fetchQrUrl, LectioLoggedOutError } from '@/lib/profil-parser';
-import { isAuthThrottledError } from './auth-backoff';
+import { AUTH_NEEDS_QR_ERROR } from './backend-health';
 
 type AuthSource =
   | 'bootstrap'
@@ -114,9 +114,11 @@ export async function ensureSupabaseSession(
         source,
       });
       if (quick?.ok) return true;
-      // Backing off after failures, or the user's Lectio session is logged
-      // out: don't mint a QR (a Lectio write) just to fail again.
-      if (quick && !quick.ok && isAuthThrottledError(quick.error)) return false;
+      // Mint a QR (a write to the student's Lectio account) only when the
+      // background explicitly hands out a ticket. Every other answer —
+      // backoff, backend unreachable, daily cap, Lectio logged out, a
+      // missing background — means "not now".
+      if (!quick || quick.error !== AUTH_NEEDS_QR_ERROR) return false;
 
       // Fetch QR data from Lectio (requires page cookies — must run in content script)
       const qrData = await mintQrData(schoolId);
@@ -198,7 +200,7 @@ export async function forceReauthenticate(
         source,
       });
       if (quick?.ok) return true;
-      if (quick && !quick.ok && isAuthThrottledError(quick.error)) return false;
+      if (!quick || quick.error !== AUTH_NEEDS_QR_ERROR) return false;
     } catch {
       return false;
     }

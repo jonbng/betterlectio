@@ -28,6 +28,18 @@ import {
   isAuthBackoffActive,
 } from '@/lib/supabase/auth-backoff';
 import {
+  AUTH_NEEDS_QR_ERROR,
+  BACKEND_HEALTH_STORAGE_KEY,
+  BACKEND_UNREACHABLE_ERROR,
+  QR_MINT_LEDGER_STORAGE_KEY,
+  createGuardedFetch,
+  decideQrMint,
+  parseQrMintLedger,
+  qrMintKey,
+  reserveQrMint,
+  wasBackendReachableRecently,
+} from '@/lib/supabase/backend-health';
+import {
   REMOTE_CONFIG_STORAGE_KEY,
   applyFetchResult,
   fetchRemoteConfig,
@@ -38,6 +50,22 @@ import {
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string;
 const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string;
+
+// ── Supabase reachability circuit breaker ───────────────────────────
+// Every request to Supabase (supabase-js, edge functions, remote config)
+// goes through this fetch. While the backend is unreachable (network error,
+// timeout, gateway 5xx) requests fail fast without touching the network and
+// the state is persisted, so page loads and worker restarts keep backing off.
+// See lib/supabase/backend-health.ts.
+const supabaseFetch = createGuardedFetch({
+  fetchImpl: (input, init) => fetch(input, init),
+  store: {
+    load: async () => (await browser.storage.local.get(BACKEND_HEALTH_STORAGE_KEY))[BACKEND_HEALTH_STORAGE_KEY],
+    save: async (state) => {
+      await browser.storage.local.set({ [BACKEND_HEALTH_STORAGE_KEY]: state });
+    },
+  },
+});
 
 
 // ── Remote kill switch config ───────────────────────────────────────
@@ -53,7 +81,7 @@ async function getRemoteConfigCache(): Promise<RemoteConfigCache> {
   if (isCacheFresh(previous, Date.now())) return previous!;
 
   remoteConfigInFlight ??= (async () => {
-    const result = await fetchRemoteConfig(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+    const result = await fetchRemoteConfig(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, supabaseFetch);
     const next = applyFetchResult(previous, result, Date.now());
     await browser.storage.local.set({ [REMOTE_CONFIG_STORAGE_KEY]: next }).catch(() => {});
     return next;
@@ -102,6 +130,7 @@ async function runReferralFinalize(opts: {
       schoolId: opts.schoolId,
       accessToken: opts.accessToken,
       extensionVersion: browser.runtime.getManifest().version,
+      fetchImpl: supabaseFetch,
     });
     if (!result?.attributed) return;
 
@@ -157,6 +186,7 @@ function getSupabase(): SupabaseClient {
       autoRefreshToken: true,
       persistSession: true,
     },
+    global: { fetch: supabaseFetch },
   });
   return client;
 }
@@ -759,7 +789,7 @@ async function triggerSupabaseAuth(qrId: string, userId: string, schoolId?: stri
       authStage: 'validate-input',
     };
   }
-  const resp = await fetch(`${SUPABASE_URL}/functions/v1/lectio-auth`, {
+  const resp = await supabaseFetch(`${SUPABASE_URL}/functions/v1/lectio-auth`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
@@ -857,6 +887,43 @@ async function triggerSupabaseAuth(qrId: string, userId: string, schoolId?: stri
     elevid: typeof elevid === 'string' ? elevid : undefined,
     wasFirstInstall: wasFirstInstall === true,
   };
+}
+
+/**
+ * Decide whether the content script may mint one Lectio QR now, and reserve
+ * it in the persisted per-student daily ledger if so. Probes Supabase's
+ * cheap auth health endpoint first when the backend has not answered in the
+ * last couple of minutes, so an unreachable backend never costs a QR.
+ */
+async function grantQrMintTicket(schoolId?: string, expectedStudentId?: string): Promise<SupabaseResponse> {
+  const now = Date.now();
+  if (!wasBackendReachableRecently(await supabaseFetch.getState(), now)) {
+    try {
+      await supabaseFetch(`${SUPABASE_URL}/auth/v1/health`, {
+        headers: { apikey: SUPABASE_PUBLISHABLE_KEY },
+      });
+    } catch {
+      // Recorded by the circuit breaker (its own timeout counts as an outage).
+    }
+  }
+  const backend = await supabaseFetch.getState();
+  const stored = await browser.storage.local.get(QR_MINT_LEDGER_STORAGE_KEY).catch(() => ({}));
+  const ledger = parseQrMintLedger((stored as Record<string, unknown>)[QR_MINT_LEDGER_STORAGE_KEY]);
+  const key = qrMintKey(schoolId, expectedStudentId);
+  const decision = decideQrMint({
+    backend,
+    authBackoffActive: isAuthBackoffActive(await getFailures()),
+    ledger,
+    key,
+    now: Date.now(),
+    authBackoffError: AUTH_BACKOFF_ERROR,
+  });
+  if (!decision.allowed) {
+    console.warn('[BetterLectio] QR mint withheld:', decision.reason);
+    return { ok: false, error: decision.error };
+  }
+  await browser.storage.local.set({ [QR_MINT_LEDGER_STORAGE_KEY]: reserveQrMint(ledger, key, Date.now()) });
+  return { ok: false, error: AUTH_NEEDS_QR_ERROR };
 }
 
 async function getUsableSessionExpiry(): Promise<number | null> {
@@ -1001,8 +1068,15 @@ async function runEnsureSupabaseSession(
       return { ok: false, error: AUTH_BACKOFF_ERROR };
     }
 
+    if (await supabaseFetch.isOpen()) {
+      return { ok: false, error: BACKEND_UNREACHABLE_ERROR };
+    }
+
     if (!qrData) {
-      return { ok: false, error: 'No QR data provided and session expired.' };
+      // The content script may mint a Lectio QR (a write to the student's
+      // Lectio account) only with an explicit ticket from here. Granting one
+      // requires a recently reachable backend and spends the daily budget.
+      return await grantQrMintTicket(schoolId, expectedStudentId);
     }
 
     // If another auth attempt is in progress, wait for it to finish
@@ -1028,7 +1102,19 @@ async function runEnsureSupabaseSession(
 
     await setLock();
     try {
-      const result = await triggerSupabaseAuth(qrData.qrId, qrData.userId, schoolId);
+      let result: AuthAttemptResult;
+      try {
+        result = await triggerSupabaseAuth(qrData.qrId, qrData.userId, schoolId);
+      } catch (err) {
+        // Network error / timeout / circuit open. The circuit breaker has
+        // recorded the outage; count it as a failed attempt too so the next
+        // page load backs off instead of minting another QR.
+        result = {
+          success: false,
+          error: err instanceof Error ? `${err.name}: ${err.message}` : String(err),
+          authStage: 'network',
+        };
+      }
       // Use the real elevid from the edge function — qrData.userId is the QR auth userId, NOT the elevid
       const studentId = result.elevid;
       if (result.success) {
@@ -1107,7 +1193,7 @@ async function runEnsureSupabaseSession(
         // body — repeats of the same failure group into one error-tracking
         // issue instead of one per request. session-expired is dropped whole
         // by the noise guard in captureSupabaseError.
-        await captureSupabaseError(new Error(`Auth failed: ${authStage}`), {
+        if (authStage !== 'network') await captureSupabaseError(new Error(`Auth failed: ${authStage}`), {
           action: 'auth',
           schoolId,
           studentId: failureStudentId,
@@ -1164,7 +1250,7 @@ async function mintWebsiteLoginOtp(): Promise<SupabaseResponse & { token_hash?: 
   }
 
   try {
-    const resp = await fetch(`${SUPABASE_URL}/functions/v1/mint-website-login`, {
+    const resp = await supabaseFetch(`${SUPABASE_URL}/functions/v1/mint-website-login`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${accessToken}`,
@@ -1358,6 +1444,13 @@ export default defineBackground(() => {
     }
   });
 
+  // While Supabase is unreachable, answer proxy calls locally instead of
+  // queueing work against a backend that cannot respond.
+  const whenBackendReachable = async (run: () => Promise<SupabaseResponse>): Promise<SupabaseResponse> => {
+    if (await supabaseFetch.isOpen()) return { ok: false, error: BACKEND_UNREACHABLE_ERROR };
+    return run();
+  };
+
   // Handle all Supabase messages from content scripts
   browser.runtime.onMessage.addListener((message: any, _sender: any, sendResponse: (response?: any) => void) => {
     if (!message?.type?.startsWith('bl-sb:')) return false;
@@ -1367,38 +1460,38 @@ export default defineBackground(() => {
     switch (msg.type) {
       // ── Data operations ─────────────────────────────────────────
       case 'bl-sb:query':
-        handleQuery(msg)
+        whenBackendReachable(() => handleQuery(msg))
           .then(sendResponse)
           .catch(() => sendResponse({ ok: false }));
         return true;
 
       case 'bl-sb:mutate':
-        handleMutate(msg)
+        whenBackendReachable(() => handleMutate(msg))
           .then(sendResponse)
           .catch(() => sendResponse({ ok: false }));
         return true;
 
       case 'bl-sb:rpc':
-        handleRpc(msg)
+        whenBackendReachable(() => handleRpc(msg))
           .then(sendResponse)
           .catch(() => sendResponse({ ok: false }));
         return true;
 
       case 'bl-sb:storage:upload':
-        handleStorageUpload(msg)
+        whenBackendReachable(() => handleStorageUpload(msg))
           .then(sendResponse)
           .catch(() => sendResponse({ ok: false }));
         return true;
 
       case 'bl-sb:profile-picture:submit':
-        handleProfilePictureSubmit(msg)
+        whenBackendReachable(() => handleProfilePictureSubmit(msg))
           .then(sendResponse)
           .catch(() => sendResponse({ ok: false }));
         return true;
 
       // ── Realtime ────────────────────────────────────────────────
       case 'bl-sb:subscribe':
-        handleSubscribe(msg)
+        whenBackendReachable(() => handleSubscribe(msg))
           .then(sendResponse)
           .catch(() => sendResponse({ ok: false }));
         return true;

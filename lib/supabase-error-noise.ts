@@ -62,7 +62,7 @@ export function isExpiredJwtError(error: unknown): boolean {
 export function isTransientNetworkError(error: unknown): boolean {
   const message = extractSupabaseErrorMessage(error);
   if (!message) return false;
-  return /failed to fetch|networkerror|network request failed|load failed|err_network|err_internet_disconnected|the user aborted|request aborted|signal is aborted/i.test(
+  return /failed to fetch|networkerror|network request failed|load failed|err_network|err_internet_disconnected|the user aborted|request aborted|signal is aborted|backend_unreachable/i.test(
     message,
   );
 }
