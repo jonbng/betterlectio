@@ -1,6 +1,7 @@
 import { render } from "@/lib/i18n/render";
 import { PageErrorBoundary } from "@/components/PageErrorBoundary";
 import { getIsoWeek, parseLectioWeekParam } from "@/lib/iso-week";
+import { toLocalISODate } from "@/lib/local-date";
 import type { ComponentChildren } from "preact";
 import { AppSidebar } from "@/components/AppSidebar";
 import { HorizontalNavbar } from "@/components/HorizontalNavbar";
@@ -1494,7 +1495,7 @@ function initCKEditorDarkMode() {
 
 function highlightTodayInSchedule() {
   const today = new Date();
-  const isoDate = today.toISOString().split("T")[0]; // "YYYY-MM-DD"
+  const isoDate = toLocalISODate(today); // local "YYYY-MM-DD"
 
   // Find all cells with today's date and mark them
   const todayCells = document.querySelectorAll(
@@ -1539,7 +1540,7 @@ function highlightTodayInSchedule() {
 
 function injectCurrentTimeIndicator(showTimeLabel: boolean) {
   const today = new Date();
-  const isoDate = today.toISOString().split("T")[0];
+  const isoDate = toLocalISODate(today);
   const todayCell = document.querySelector(
     `.s2skema td[data-date="${isoDate}"]`,
   );

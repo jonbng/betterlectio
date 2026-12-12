@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'preact/hooks';
 import { useTranslation, formatWeekday, formatWeekdayCapitalized } from '@/lib/i18n';
 import { ChevronLeft, ChevronRight, Calendar, ArrowUpRight, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { toLocalISODate } from '@/lib/local-date';
 
 // ── Types ────────────────────────────────────────────────────────────
 
@@ -128,7 +129,7 @@ interface Props {
 
 export function ForsideSchedulePanel({ initialWeekData, schoolId, onBricksInjected, showTimeIndicator = true, showTimeLabel = false }: Props) {
   const { t } = useTranslation();
-  const todayISO = new Date().toISOString().split('T')[0];
+  const todayISO = toLocalISODate(new Date());
   const [weekData, setWeekData] = useState<WeekData>(initialWeekData);
   const [weekLoading, setWeekLoading] = useState(false);
 
@@ -207,7 +208,7 @@ export function ForsideSchedulePanel({ initialWeekData, schoolId, onBricksInject
     }
 
     // Time indicator (today only)
-    const isCurrentDayToday = currentDay.date === new Date().toISOString().split('T')[0];
+    const isCurrentDayToday = currentDay.date === toLocalISODate(new Date());
     let intervalId: number | undefined;
 
     if (isCurrentDayToday && showTimeIndicator) {

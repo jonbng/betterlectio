@@ -9,6 +9,7 @@ import { upsertStudentHomeworkStatus } from '@/lib/supabase/resources';
 import { installVisiblePoller } from '@/lib/visible-poller';
 import { cn } from '@/lib/utils';
 import { captureFeatureUsedOncePerSession, getDistinctId } from '@/lib/posthog';
+import { inferYearForDayMonth, toLocalISODate } from '@/lib/local-date';
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -141,7 +142,7 @@ function parseTooltip(tooltip: string) {
 
   const day = parseInt(dateMatch[1]);
   const month = parseInt(dateMatch[2]);
-  const year = dateMatch[3] ? parseInt(dateMatch[3]) : new Date().getFullYear();
+  const year = dateMatch[3] ? parseInt(dateMatch[3]) : inferYearForDayMonth(month, day);
   const timeRange = `${dateMatch[4]}-${dateMatch[5]}`;
   const date = new Date(year, month - 1, day);
 
@@ -324,7 +325,7 @@ function groupByDay(entries: LektierEntry[]): LektierDay[] {
   const dayMap = new Map<string, LektierDay>();
 
   for (const entry of entries) {
-    const key = entry.date.toISOString().split('T')[0];
+    const key = toLocalISODate(entry.date);
     if (!dayMap.has(key)) {
       dayMap.set(key, {
         date: entry.date,
@@ -597,7 +598,7 @@ export function LektierPage({ entries }: LektierPageProps) {
       {
         displayDate: entry.dateText,
         hold: entry.hold,
-        lessonDate: entry.date.toISOString().slice(0, 10),
+        lessonDate: toLocalISODate(entry.date),
         note: entry.note,
         room: entry.room || null,
         teacher: entry.teacherName || null,
