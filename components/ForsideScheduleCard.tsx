@@ -4,6 +4,8 @@ import { ChevronLeft, ChevronRight, Calendar, ArrowUpRight, Loader2 } from 'luci
 import { cn } from '@/lib/utils';
 import { toLocalISODate } from '@/lib/local-date';
 import { lectioFetch } from '@/lib/lectio-fetch';
+import { getLoggedInUserId } from '@/lib/profile-cache';
+import { countLessonsByDay, recordSchoolDays } from '@/lib/tonight/school-days';
 
 // ── Types ────────────────────────────────────────────────────────────
 
@@ -103,6 +105,10 @@ export async function fetchScheduleWeek(schoolId: string, weekParam?: string): P
 
   const days = parseDaysFromDoc(doc);
   if (days.length === 0) return null;
+
+  // Own SkemaNy (no elevid), already fetched for this panel: remember which
+  // days have lessons for the "I aften" card's next-school-day logic.
+  recordSchoolDays(schoolId, getLoggedInUserId(), countLessonsByDay(doc));
 
   // Week label from datepicker input
   const datepickerInput = doc.querySelector<HTMLInputElement>('.ls-datepickerbox');

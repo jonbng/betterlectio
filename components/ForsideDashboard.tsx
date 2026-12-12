@@ -12,6 +12,8 @@ import type { ForsideOpgave } from '@/components/ForsideOpgaverCard';
 import { getDisplayNameFromLookupId, getPictureUrlFromLookupId, useSchoolStudents, type StudentsMap } from '@/lib/supabase/student-lookup';
 import { getSettings } from '@/lib/settings-storage';
 import type { HoldGroupLink } from '@/lib/group-admin';
+import { ForsideTonightCard } from '@/components/ForsideTonightCard';
+import { ForsideCountdowns } from '@/components/ForsideCountdowns';
 
 // ── Types ────────────────────────────────────────────────────────────
 
@@ -1033,49 +1035,57 @@ export function ForsideDashboard({
   const rightExtras = extras.filter((_, i) => i % 2 === 1);
 
   return (
-    <div className="il-forside-dashboard-grid grid grid-cols-1 gap-6 pb-10">
-      {/* Left column */}
-      <div className="flex flex-col gap-6">
-        {showAktuelInfo && (
-          <div className="animate-[bl-fade-in_350ms_var(--ease-out)_both]" style={{ animationDelay: '0ms' }}>
-            <AktuelInfoCard entries={aktuelInfo} schoolId={schoolId} />
-          </div>
-        )}
-        <div className="animate-[bl-fade-in_350ms_var(--ease-out)_both]" style={{ animationDelay: '60ms' }}>
-          <LektierCard entries={lektier} schoolId={schoolId} />
-        </div>
-        {holdGroups.length > 0 && (
-          <div className="animate-[bl-fade-in_350ms_var(--ease-out)_both]" style={{ animationDelay: '120ms' }}>
-            <HoldGroupsCard links={holdGroups} schoolId={schoolId} />
-          </div>
-        )}
-        {leftExtras.map((extra, i) => (
-          <div
-            key={extra.id || `left-extra-${i}`}
-            className="animate-[bl-fade-in_350ms_var(--ease-out)_both]"
-            style={{ animationDelay: `${180 + i * 60}ms` }}
-          >
-            <GenericCard data={extra} schoolId={schoolId} />
-          </div>
-        ))}
+    <div className="flex flex-col gap-6 pb-10">
+      <div className="animate-[bl-fade-in_350ms_var(--ease-out)_both]">
+        <ForsideCountdowns schoolId={schoolId} />
       </div>
-      {/* Right column */}
-      <div className="flex flex-col gap-6">
-        <div className="animate-[bl-fade-in_350ms_var(--ease-out)_both]" style={{ animationDelay: '30ms' }}>
-          <OpgaverCard initialEntries={opgaver} schoolId={schoolId} />
-        </div>
-        <div className="animate-[bl-fade-in_350ms_var(--ease-out)_both]" style={{ animationDelay: '90ms' }}>
-          <BeskederCard entries={beskeder} unreadCount={unreadCount} schoolId={schoolId} />
-        </div>
-        {rightExtras.map((extra, i) => (
-          <div
-            key={extra.id || `right-extra-${i}`}
-            className="animate-[bl-fade-in_350ms_var(--ease-out)_both]"
-            style={{ animationDelay: `${150 + i * 60}ms` }}
-          >
-            <GenericCard data={extra} schoolId={schoolId} />
+      <div className="il-forside-dashboard-grid grid grid-cols-1 gap-6">
+        {/* Left column */}
+        <div className="flex flex-col gap-6">
+          <div className="animate-[bl-fade-in_350ms_var(--ease-out)_both]">
+            <ForsideTonightCard lektier={lektier} opgaver={opgaver} schoolId={schoolId} />
           </div>
-        ))}
+          {showAktuelInfo && (
+            <div className="animate-[bl-fade-in_350ms_var(--ease-out)_both]" style={{ animationDelay: '0ms' }}>
+              <AktuelInfoCard entries={aktuelInfo} schoolId={schoolId} />
+            </div>
+          )}
+          <div className="animate-[bl-fade-in_350ms_var(--ease-out)_both]" style={{ animationDelay: '60ms' }}>
+            <LektierCard entries={lektier} schoolId={schoolId} />
+          </div>
+          {holdGroups.length > 0 && (
+            <div className="animate-[bl-fade-in_350ms_var(--ease-out)_both]" style={{ animationDelay: '120ms' }}>
+              <HoldGroupsCard links={holdGroups} schoolId={schoolId} />
+            </div>
+          )}
+          {leftExtras.map((extra, i) => (
+            <div
+              key={extra.id || `left-extra-${i}`}
+              className="animate-[bl-fade-in_350ms_var(--ease-out)_both]"
+              style={{ animationDelay: `${180 + i * 60}ms` }}
+            >
+              <GenericCard data={extra} schoolId={schoolId} />
+            </div>
+          ))}
+        </div>
+        {/* Right column */}
+        <div className="flex flex-col gap-6">
+          <div className="animate-[bl-fade-in_350ms_var(--ease-out)_both]" style={{ animationDelay: '30ms' }}>
+            <OpgaverCard initialEntries={opgaver} schoolId={schoolId} />
+          </div>
+          <div className="animate-[bl-fade-in_350ms_var(--ease-out)_both]" style={{ animationDelay: '90ms' }}>
+            <BeskederCard entries={beskeder} unreadCount={unreadCount} schoolId={schoolId} />
+          </div>
+          {rightExtras.map((extra, i) => (
+            <div
+              key={extra.id || `right-extra-${i}`}
+              className="animate-[bl-fade-in_350ms_var(--ease-out)_both]"
+              style={{ animationDelay: `${150 + i * 60}ms` }}
+            >
+              <GenericCard data={extra} schoolId={schoolId} />
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );

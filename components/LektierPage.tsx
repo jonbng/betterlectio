@@ -1,16 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
 import { useTranslation, formatMonth, formatWeekdayCapitalized, formatWeekday, type TFunction } from '@/lib/i18n';
 import { FileText, BookOpen, Download, ArrowUpRight, Check } from 'lucide-react';
-import type { Tables } from '@/database.types';
 import { getLoggedInUserId } from '@/lib/profile-cache';
 import { getHoldHue, getHoldDisplayName } from '@/lib/hold-mapping';
-import { useQuery } from '@/lib/supabase/hooks';
-import { upsertStudentHomeworkStatus } from '@/lib/supabase/resources';
-import { installVisiblePoller } from '@/lib/visible-poller';
 import { cn } from '@/lib/utils';
-import { captureFeatureUsedOncePerSession, getDistinctId } from '@/lib/posthog';
 import { inferYearForDayMonth, toLocalISODate } from '@/lib/local-date';
-import { isSupersededByRemote, parseUnsyncedHomework, resolveHomeworkDone, type UnsyncedHomeworkMap } from '@/lib/homework-done';
+import { useSyncedHomeworkDone, type HomeworkDoneItem } from '@/lib/use-homework-done';
+import { saveLektierSnapshot } from '@/lib/tonight/lektier-snapshot';
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -68,45 +64,7 @@ function getRelativeLabel(
   return null;
 }
 
-// ── Done-state persistence ────────────────────────────────────────────
-
-function getLektierStorageKey(): string {
-  const m = window.location.pathname.match(/\/lectio\/(\d+)\//);
-  const schoolId = m ? m[1] : '0';
-  const studentId = getLoggedInUserId() || 'anon';
-  return `il-lektier-done-${schoolId}-${studentId}`;
-}
-
-function loadDoneSet(): Set<string> {
-  try {
-    const raw = localStorage.getItem(getLektierStorageKey());
-    if (!raw) return new Set();
-    return new Set(JSON.parse(raw));
-  } catch { return new Set(); }
-}
-
-function saveDoneSet(done: Set<string>): void {
-  localStorage.setItem(getLektierStorageKey(), JSON.stringify([...done]));
-}
-
-// Toggles whose Supabase sync failed (no session, unauthorized, offline). Kept
-// per device so the checkbox does not jump back, and retried on the next visit.
-function getUnsyncedStorageKey(): string {
-  return `${getLektierStorageKey()}-unsynced`;
-}
-
-function loadUnsyncedHomework(): UnsyncedHomeworkMap {
-  try {
-    return parseUnsyncedHomework(localStorage.getItem(getUnsyncedStorageKey()));
-  } catch { return {}; }
-}
-
-function saveUnsyncedHomework(map: UnsyncedHomeworkMap): void {
-  try {
-    if (Object.keys(map).length === 0) localStorage.removeItem(getUnsyncedStorageKey());
-    else localStorage.setItem(getUnsyncedStorageKey(), JSON.stringify(map));
-  } catch { /* storage full or blocked: in-memory state still applies */ }
-}
+// ── Done-state keys ───────────────────────────────────────────────────
 
 function getCurrentSchoolId(): string | null {
   const match = window.location.pathname.match(/\/lectio\/(\d+)\//);
@@ -449,19 +407,6 @@ interface LektierPageProps {
   entries: LektierEntry[];
 }
 
-type HomeworkEntryRow = Tables<'homework_entries'>;
-type StudentHomeworkRow = Tables<'student_homework'>;
-
-interface PendingHomeworkUpdate {
-  clientUpdatedAt: string;
-  isDone: boolean;
-}
-
-interface RemoteHomeworkStatus {
-  clientUpdatedAt: string | null;
-  isDone: boolean;
-}
-
 function getHomeworkItemsPayload(entry: LektierEntry) {
   return entry.homeworkItems.map((item, index) => ({
     id: `${entry.entryId || legacyEntryKey(entry)}_${index}`,
@@ -480,216 +425,34 @@ export function LektierPage({ entries }: LektierPageProps) {
 
   const schoolId = useMemo(() => getCurrentSchoolId(), []);
   const studentId = useMemo(() => getLoggedInUserId(), []);
-  const visibleEntryIds = useMemo(
-    () => Array.from(new Set(entries.map((entry) => entry.entryId).filter((entryId): entryId is string => !!entryId))),
-    [entries],
-  );
 
-  const [localDoneSet, setLocalDoneSet] = useState<Set<string>>(loadDoneSet);
-  const [pendingSync, setPendingSync] = useState<Record<string, PendingHomeworkUpdate>>({});
-  const [unsynced, setUnsynced] = useState<UnsyncedHomeworkMap>(loadUnsyncedHomework);
-
-  const updateUnsynced = useCallback((fn: (prev: UnsyncedHomeworkMap) => UnsyncedHomeworkMap) => {
-    setUnsynced((prev) => {
-      const next = fn(prev);
-      if (next !== prev) saveUnsyncedHomework(next);
-      return next;
-    });
-  }, []);
-
-  const { data: homeworkRows } = useQuery<HomeworkEntryRow[]>({
-    schoolId: schoolId ?? '0',
-    table: 'homework_entries',
-    filters: [
-      { column: 'school_id', op: 'eq', value: Number(schoolId) },
-      { column: 'entry_id', op: 'in', value: visibleEntryIds },
-    ],
-    enabled: Boolean(schoolId && visibleEntryIds.length > 0),
-  });
-
-  const { data: studentHomeworkRows, refetch: refetchStudentHomework } = useQuery<StudentHomeworkRow[]>({
-    schoolId: schoolId ?? '0',
-    table: 'student_homework',
-    filters: [{ column: 'student_id', op: 'eq', value: studentId }],
-    enabled: Boolean(schoolId && studentId),
-    skipInitialFetch: true,
-    refetchOnCacheChange: false,
-  });
-
+  // Remember what this page parsed so the forside "I aften" card can show
+  // the full homework list for the next school day without another request.
   useEffect(() => {
-    if (!schoolId || !studentId) return;
-    return installVisiblePoller(() => refetchStudentHomework({ bypassCache: true }));
-  }, [schoolId, studentId, refetchStudentHomework]);
+    if (schoolId) saveLektierSnapshot(schoolId, studentId, entries);
+  }, [entries, schoolId, studentId]);
 
-  const remoteStatusByEntryId = useMemo(() => {
-    if (!homeworkRows || !studentHomeworkRows) return null;
-
-    const entryIdByHomeworkId = new Map(homeworkRows.map((row) => [row.id, row.entry_id]));
-    const next = new Map<string, RemoteHomeworkStatus>();
-
-    for (const row of studentHomeworkRows) {
-      const entryId = entryIdByHomeworkId.get(row.homework_id);
-      if (!entryId) continue;
-
-      next.set(entryId, {
-        clientUpdatedAt: row.client_updated_at,
-        isDone: row.is_done,
-      });
-    }
-
-    return next;
-  }, [homeworkRows, studentHomeworkRows]);
-
-  useEffect(() => {
-    if (!remoteStatusByEntryId || Object.keys(pendingSync).length === 0) return;
-
-    setPendingSync((current) => {
-      let changed = false;
-      const next = { ...current };
-
-      for (const [entryId, pending] of Object.entries(current)) {
-        const remote = remoteStatusByEntryId.get(entryId);
-        if (!remote?.clientUpdatedAt) continue;
-        if (remote.clientUpdatedAt < pending.clientUpdatedAt) continue;
-
-        delete next[entryId];
-        changed = true;
-      }
-
-      return changed ? next : current;
-    });
-  }, [pendingSync, remoteStatusByEntryId]);
-
-  useEffect(() => {
-    if (!remoteStatusByEntryId || Object.keys(unsynced).length === 0) return;
-    updateUnsynced((current) => {
-      let changed = false;
-      const next = { ...current };
-      for (const [entryId, local] of Object.entries(current)) {
-        if (isSupersededByRemote(local, remoteStatusByEntryId.get(entryId))) {
-          delete next[entryId];
-          changed = true;
-        }
-      }
-      return changed ? next : current;
-    });
-  }, [remoteStatusByEntryId, unsynced, updateUnsynced]);
-
-  const effectiveDoneSet = useMemo(() => {
-    const next = new Set<string>();
-
-    for (const entry of entries) {
-      const key = entryKey(entry);
-
-      if (!entry.entryId) {
-        if (localDoneSet.has(key)) next.add(key);
-        continue;
-      }
-
-      const remote = remoteStatusByEntryId?.get(entry.entryId) ?? null;
-      if (resolveHomeworkDone(remote, pendingSync[key], unsynced[key])) next.add(key);
-    }
-
-    return next;
-  }, [entries, localDoneSet, pendingSync, remoteStatusByEntryId, unsynced]);
-
-  const syncEntry = useCallback((entry: LektierEntry, isDone: boolean, clientUpdatedAt: string) => {
-    if (!schoolId || !studentId || !entry.entryId) return;
-    const key = entryKey(entry);
-
-    const dropPending = () => setPendingSync((prev) => {
-      const pending = prev[key];
-      if (!pending || pending.clientUpdatedAt !== clientUpdatedAt) return prev;
-      const next = { ...prev };
-      delete next[key];
-      return next;
-    });
-
-    void upsertStudentHomeworkStatus(
-      schoolId,
-      studentId,
-      entry.entryId,
-      isDone,
-      'extension',
-      clientUpdatedAt,
-      {
-        displayDate: entry.dateText,
-        hold: entry.hold,
-        lessonDate: toLocalISODate(entry.date),
-        note: entry.note,
-        room: entry.room || null,
-        teacher: entry.teacherName || null,
-        title: entry.activityTitle,
-        itemsJson: getHomeworkItemsPayload(entry),
-      },
-    ).then(() => {
-      updateUnsynced((prev) => {
-        const local = prev[key];
-        if (!local || local.clientUpdatedAt > clientUpdatedAt) return prev;
-        const next = { ...prev };
-        delete next[key];
-        return next;
-      });
-    }).catch((error: unknown) => {
-      console.warn('[BetterLectio] Failed to sync lektier completion; keeping it on this device:', error);
-      // Keep the user's choice instead of reverting the checkbox (feedback 701be01a).
-      updateUnsynced((prev) => {
-        const local = prev[key];
-        if (local && local.clientUpdatedAt > clientUpdatedAt) return prev;
-        return { ...prev, [key]: { isDone, clientUpdatedAt } };
-      });
-      dropPending();
-    });
-  }, [schoolId, studentId, updateUnsynced]);
-
-  // Retry toggles that could not be synced earlier, once per visit and only
-  // for entries on screen (the RPC needs the entry payload).
-  const [retriedUnsynced, setRetriedUnsynced] = useState(false);
-  useEffect(() => {
-    if (retriedUnsynced || !schoolId || !studentId || !remoteStatusByEntryId) return;
-    setRetriedUnsynced(true);
-    for (const entry of entries) {
-      if (!entry.entryId) continue;
-      const local = unsynced[entryKey(entry)];
-      if (local) syncEntry(entry, local.isDone, local.clientUpdatedAt);
-    }
-  }, [entries, remoteStatusByEntryId, retriedUnsynced, schoolId, studentId, syncEntry, unsynced]);
+  const doneItems = useMemo(() => entries.map((entry): HomeworkDoneItem => ({
+    key: entryKey(entry),
+    entryId: entry.entryId,
+    rpcEntry: () => ({
+      displayDate: entry.dateText,
+      hold: entry.hold,
+      lessonDate: toLocalISODate(entry.date),
+      note: entry.note,
+      room: entry.room || null,
+      teacher: entry.teacherName || null,
+      title: entry.activityTitle,
+      itemsJson: getHomeworkItemsPayload(entry),
+    }),
+  })), [entries]);
+  const doneItemByKey = useMemo(() => new Map(doneItems.map((item) => [item.key, item])), [doneItems]);
+  const { doneKeys: effectiveDoneSet, toggle } = useSyncedHomeworkDone(doneItems, schoolId, studentId);
 
   const toggleDone = useCallback((entry: LektierEntry) => {
-    const key = entryKey(entry);
-
-    const nextIsDone = !effectiveDoneSet.has(key);
-
-    if (studentId) {
-      captureFeatureUsedOncePerSession('homework_toggle', getDistinctId(studentId), {
-        school_id: schoolId,
-        has_entry_id: Boolean(entry.entryId),
-        is_done: nextIsDone,
-      });
-    }
-
-    if (!schoolId || !studentId || !entry.entryId) {
-      setLocalDoneSet((prev) => {
-        const next = new Set(prev);
-        if (nextIsDone) next.add(key);
-        else next.delete(key);
-        saveDoneSet(next);
-        return next;
-      });
-      return;
-    }
-
-    const clientUpdatedAt = new Date().toISOString();
-    setPendingSync((prev) => ({
-      ...prev,
-      [key]: {
-        clientUpdatedAt,
-        isDone: nextIsDone,
-      },
-    }));
-
-    syncEntry(entry, nextIsDone, clientUpdatedAt);
-  }, [effectiveDoneSet, schoolId, studentId, syncEntry]);
+    const item = doneItemByKey.get(entryKey(entry));
+    if (item) toggle(item);
+  }, [doneItemByKey, toggle]);
 
   const doneCount = entries.filter(e => effectiveDoneSet.has(entryKey(e))).length;
   const totalCount = entries.length;

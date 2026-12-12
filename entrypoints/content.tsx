@@ -43,6 +43,7 @@ import { enhanceProeveholdPage } from "@/lib/proevehold-enhance";
 import { parseForsideOpgaver } from "@/components/ForsideOpgaverCard";
 import { ForsideDashboard, parseAktuelInfo, parseLektier, parseBeskeder, parseGenericIslands } from "@/components/ForsideDashboard";
 import { ForsideSchedulePanel, fetchScheduleWeek } from "@/components/ForsideScheduleCard";
+import { countLessonsByDay, recordSchoolDays } from "@/lib/tonight/school-days";
 import { Toaster } from "@/components/ui/sonner";
 import { maybeShowNotificationPrompt, reportLectioPage, startNotificationDriver } from "@/lib/notifications/tab-driver";
 import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar";
@@ -1543,6 +1544,15 @@ function layoutAfterRender(
       // Only run schedule brick transforms on schedule pages.
       // Running these on lektier can mutate activity bricks we parse.
       if (isSchedulePage) {
+        // Remember which days have lessons (own schedule, before any brick
+        // transforms) so the forside "I aften" card can skip holidays and
+        // empty days. Reads the page we already have; no request.
+        safeStep("recordSchoolDays", () => {
+          if (!isViewingOwnPage() || /findskema/i.test(window.location.pathname)) return;
+          const schoolIdForDays = window.location.pathname.match(/\/lectio\/(\d+)\//)?.[1];
+          if (schoolIdForDays) recordSchoolDays(schoolIdForDays, getLoggedInUserId(), countLessonsByDay(document));
+        }, ["schedule"]);
+
         // Merge cancelled+replacement brick pairs into combined bricks
         safeStep("mergeReplacedBricks", () => mergeReplacedBricks(), ["schedule"]);
 

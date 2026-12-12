@@ -26,6 +26,7 @@ import {
   CornerDownLeft,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { PinCountdownButton, canPinAssignment, useAssignmentPins } from '@/components/PinCountdownButton';
 import {
   fetchOpgaveDetail,
   isMeaningfulAssignmentGrade,
@@ -182,6 +183,7 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
   const [showAllEntries, setShowAllEntries] = useState(false);
   const [submitFormOpen, setSubmitFormOpen] = useState(false);
   const { studentsMap } = useSchoolStudents(schoolId);
+  const { isPinned, togglePin } = useAssignmentPins(schoolId);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const loadDetail = useCallback(async (url: string) => {
@@ -800,6 +802,9 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
                     {ignoredMissing ? t('opgaveDetail.showAsMissing') : t('opgaveDetail.ignoreMissing')}
                   </button>
                 )}
+                {canPinAssignment(entry) && (
+                  <PinCountdownButton pinned={isPinned(entry)} onToggle={() => togglePin(entry)} />
+                )}
               </div>
             )}
           </div>
@@ -1152,6 +1157,9 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
                 )}
                 {submittedAgoLabel && (
                   <span className="inline-flex items-center text-sm text-muted-foreground">{submittedAgoLabel}</span>
+                )}
+                {entry && canPinAssignment(entry) && (
+                  <PinCountdownButton pinned={isPinned(entry)} onToggle={() => togglePin(entry)} />
                 )}
               </div>
             </header>
