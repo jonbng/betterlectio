@@ -18,12 +18,13 @@ import {
 } from 'lucide-react';
 import { addRecentPerson, getScheduleUrl, isPersonStarred, toggleStarred } from '@/lib/findskema-storage';
 import type { ScheduleEntityType } from '@/lib/profile-cache';
+import { getLoggedInUserId } from '@/lib/profile-cache';
 import { fetchMembersFromUrls, getMembersFetchUrlsFromDocument, type Member } from '@/lib/members-fetch';
 import { resolveClassId } from '@/lib/resolve-class-id';
 import { PersonCard } from './PersonCard';
 import { getHoldHue, getFullHoldDisplayName } from '@/lib/hold-mapping';
 import { cn } from '@/lib/utils';
-import { useSchoolStudents, getStudentFromLookupId, formatDanishBirthdate } from '@/lib/supabase/student-lookup';
+import { useSchoolStudents, getStudentFromLookupId, formatDanishBirthdate, canUseSupabaseIdentity } from '@/lib/supabase/student-lookup';
 import { hasBetterLectio as studentHasBetterLectio } from '@/lib/active-user';
 import { buildViewedEntityTitle, setCustomPageTitle } from '@/lib/page-titles';
 import { getSettings } from '@/lib/settings-storage';
@@ -216,9 +217,14 @@ export function ProfilePage({
   const hasBetterLectio = studentHasBetterLectio(student) || studentHasBetterLectio(schoolmate);
   const presenceSettled = profileStatus === 'ready' && !studentsLoading;
   const showMissingBetterLectio = presenceSettled && !hasBetterLectio;
-  const displayName = student?.name?.trim() || name;
+  // Never fill in a name (or custom picture) Lectio withholds from this viewer
+  // (navnebeskyttelse, feedback 0da63f53). Own profile is always allowed.
+  const isOwnProfile = Boolean(entityId) && entityId === getLoggedInUserId();
+  const supabaseIdentityAllowed = isOwnProfile
+    || canUseSupabaseIdentity({ lectio_first_name: schoolmate?.lectio_first_name ?? null }, name);
+  const displayName = (supabaseIdentityAllowed ? student?.name?.trim() : '') || name;
   const firstName = displayName.split(' ')[0];
-  const effectivePictureUrl = student?.custom_pfp_url || pictureUrl;
+  const effectivePictureUrl = (supabaseIdentityAllowed ? student?.custom_pfp_url : null) || pictureUrl;
   const canEnlargePicture = Boolean(effectivePictureUrl && hasBetterLectio);
   const titleSubject = subtitle ? `${displayName} (${subtitle})` : displayName;
   const pinningEnabled = getSettings().data?.starredPeople ?? false;
