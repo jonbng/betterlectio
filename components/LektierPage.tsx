@@ -10,6 +10,7 @@ import { installVisiblePoller } from '@/lib/visible-poller';
 import { cn } from '@/lib/utils';
 import { captureFeatureUsedOncePerSession, getDistinctId } from '@/lib/posthog';
 import { inferYearForDayMonth, toLocalISODate } from '@/lib/local-date';
+import { isSupersededByRemote, parseUnsyncedHomework, resolveHomeworkDone, type UnsyncedHomeworkMap } from '@/lib/homework-done';
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -86,6 +87,25 @@ function loadDoneSet(): Set<string> {
 
 function saveDoneSet(done: Set<string>): void {
   localStorage.setItem(getLektierStorageKey(), JSON.stringify([...done]));
+}
+
+// Toggles whose Supabase sync failed (no session, unauthorized, offline). Kept
+// per device so the checkbox does not jump back, and retried on the next visit.
+function getUnsyncedStorageKey(): string {
+  return `${getLektierStorageKey()}-unsynced`;
+}
+
+function loadUnsyncedHomework(): UnsyncedHomeworkMap {
+  try {
+    return parseUnsyncedHomework(localStorage.getItem(getUnsyncedStorageKey()));
+  } catch { return {}; }
+}
+
+function saveUnsyncedHomework(map: UnsyncedHomeworkMap): void {
+  try {
+    if (Object.keys(map).length === 0) localStorage.removeItem(getUnsyncedStorageKey());
+    else localStorage.setItem(getUnsyncedStorageKey(), JSON.stringify(map));
+  } catch { /* storage full or blocked: in-memory state still applies */ }
 }
 
 function getCurrentSchoolId(): string | null {
@@ -467,6 +487,15 @@ export function LektierPage({ entries }: LektierPageProps) {
 
   const [localDoneSet, setLocalDoneSet] = useState<Set<string>>(loadDoneSet);
   const [pendingSync, setPendingSync] = useState<Record<string, PendingHomeworkUpdate>>({});
+  const [unsynced, setUnsynced] = useState<UnsyncedHomeworkMap>(loadUnsyncedHomework);
+
+  const updateUnsynced = useCallback((fn: (prev: UnsyncedHomeworkMap) => UnsyncedHomeworkMap) => {
+    setUnsynced((prev) => {
+      const next = fn(prev);
+      if (next !== prev) saveUnsyncedHomework(next);
+      return next;
+    });
+  }, []);
 
   const { data: homeworkRows } = useQuery<HomeworkEntryRow[]>({
     schoolId: schoolId ?? '0',
@@ -531,6 +560,21 @@ export function LektierPage({ entries }: LektierPageProps) {
     });
   }, [pendingSync, remoteStatusByEntryId]);
 
+  useEffect(() => {
+    if (!remoteStatusByEntryId || Object.keys(unsynced).length === 0) return;
+    updateUnsynced((current) => {
+      let changed = false;
+      const next = { ...current };
+      for (const [entryId, local] of Object.entries(current)) {
+        if (isSupersededByRemote(local, remoteStatusByEntryId.get(entryId))) {
+          delete next[entryId];
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [remoteStatusByEntryId, unsynced, updateUnsynced]);
+
   const effectiveDoneSet = useMemo(() => {
     const next = new Set<string>();
 
@@ -542,25 +586,74 @@ export function LektierPage({ entries }: LektierPageProps) {
         continue;
       }
 
-      const pending = pendingSync[key];
       const remote = remoteStatusByEntryId?.get(entry.entryId) ?? null;
-
-      if (pending) {
-        const remoteIsFreshEnough = Boolean(
-          remote?.clientUpdatedAt && remote.clientUpdatedAt >= pending.clientUpdatedAt,
-        );
-
-        if (!remoteIsFreshEnough) {
-          if (pending.isDone) next.add(key);
-          continue;
-        }
-      }
-
-      if (remote?.isDone) next.add(key);
+      if (resolveHomeworkDone(remote, pendingSync[key], unsynced[key])) next.add(key);
     }
 
     return next;
-  }, [entries, localDoneSet, pendingSync, remoteStatusByEntryId]);
+  }, [entries, localDoneSet, pendingSync, remoteStatusByEntryId, unsynced]);
+
+  const syncEntry = useCallback((entry: LektierEntry, isDone: boolean, clientUpdatedAt: string) => {
+    if (!schoolId || !studentId || !entry.entryId) return;
+    const key = entryKey(entry);
+
+    const dropPending = () => setPendingSync((prev) => {
+      const pending = prev[key];
+      if (!pending || pending.clientUpdatedAt !== clientUpdatedAt) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+
+    void upsertStudentHomeworkStatus(
+      schoolId,
+      studentId,
+      entry.entryId,
+      isDone,
+      'extension',
+      clientUpdatedAt,
+      {
+        displayDate: entry.dateText,
+        hold: entry.hold,
+        lessonDate: toLocalISODate(entry.date),
+        note: entry.note,
+        room: entry.room || null,
+        teacher: entry.teacherName || null,
+        title: entry.activityTitle,
+        itemsJson: getHomeworkItemsPayload(entry),
+      },
+    ).then(() => {
+      updateUnsynced((prev) => {
+        const local = prev[key];
+        if (!local || local.clientUpdatedAt > clientUpdatedAt) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+    }).catch((error: unknown) => {
+      console.warn('[BetterLectio] Failed to sync lektier completion; keeping it on this device:', error);
+      // Keep the user's choice instead of reverting the checkbox (feedback 701be01a).
+      updateUnsynced((prev) => {
+        const local = prev[key];
+        if (local && local.clientUpdatedAt > clientUpdatedAt) return prev;
+        return { ...prev, [key]: { isDone, clientUpdatedAt } };
+      });
+      dropPending();
+    });
+  }, [schoolId, studentId, updateUnsynced]);
+
+  // Retry toggles that could not be synced earlier, once per visit and only
+  // for entries on screen (the RPC needs the entry payload).
+  const [retriedUnsynced, setRetriedUnsynced] = useState(false);
+  useEffect(() => {
+    if (retriedUnsynced || !schoolId || !studentId || !remoteStatusByEntryId) return;
+    setRetriedUnsynced(true);
+    for (const entry of entries) {
+      if (!entry.entryId) continue;
+      const local = unsynced[entryKey(entry)];
+      if (local) syncEntry(entry, local.isDone, local.clientUpdatedAt);
+    }
+  }, [entries, remoteStatusByEntryId, retriedUnsynced, schoolId, studentId, syncEntry, unsynced]);
 
   const toggleDone = useCallback((entry: LektierEntry) => {
     const key = entryKey(entry);
@@ -595,36 +688,8 @@ export function LektierPage({ entries }: LektierPageProps) {
       },
     }));
 
-    void upsertStudentHomeworkStatus(
-      schoolId,
-      studentId,
-      entry.entryId,
-      nextIsDone,
-      'extension',
-      clientUpdatedAt,
-      {
-        displayDate: entry.dateText,
-        hold: entry.hold,
-        lessonDate: toLocalISODate(entry.date),
-        note: entry.note,
-        room: entry.room || null,
-        teacher: entry.teacherName || null,
-        title: entry.activityTitle,
-        itemsJson: getHomeworkItemsPayload(entry),
-      },
-    ).catch((error: unknown) => {
-      console.warn('[BetterLectio] Failed to sync lektier completion:', error);
-
-      setPendingSync((prev) => {
-        const pending = prev[key];
-        if (!pending || pending.clientUpdatedAt !== clientUpdatedAt) return prev;
-
-        const next = { ...prev };
-        delete next[key];
-        return next;
-      });
-    });
-  }, [effectiveDoneSet, schoolId, studentId]);
+    syncEntry(entry, nextIsDone, clientUpdatedAt);
+  }, [effectiveDoneSet, schoolId, studentId, syncEntry]);
 
   const doneCount = entries.filter(e => effectiveDoneSet.has(entryKey(e))).length;
   const totalCount = entries.length;
