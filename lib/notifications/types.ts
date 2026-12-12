@@ -45,7 +45,12 @@ export interface LectioContext {
 /** Where a poll cycle runs. A future background (alarms) trigger would add a value here. */
 export type PollDriver = 'tab';
 
-export type PollStatus = 'idle' | 'ok' | 'waiting-for-lectio' | 'error';
+/**
+ * `paused-school-year`: a fetched page showed that the student selected another
+ * school year in Lectio (kept in the server session). Nothing is diffed or
+ * announced until a page shows the current year again.
+ */
+export type PollStatus = 'idle' | 'ok' | 'waiting-for-lectio' | 'error' | 'paused-school-year';
 
 export interface PollState {
   status: PollStatus;
@@ -62,6 +67,8 @@ export interface PollState {
   lastError?: string;
   /** Which trigger ran last. Only 'tab' exists today; see engine.ts. */
   lastDriver?: PollDriver;
+  /** Set while paused because another school year is selected in Lectio. */
+  schoolYearPause?: { selected: number; current: number; since: number };
 }
 
 export const DEFAULT_POLL_STATE: PollState = {

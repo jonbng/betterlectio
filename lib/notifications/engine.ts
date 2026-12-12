@@ -21,9 +21,16 @@
 //     Lectio page load re-arms polling.
 //   * A storage lease makes concurrent cycles (two tabs, tab + background)
 //     run one at a time.
+//   * School-year guard: Lectio keeps the selected school year in the server
+//     session. If any fetched page shows a non-current year, the whole cycle
+//     is discarded (no diff, no snapshot/feed/dedupe writes) and the state
+//     becomes `paused-school-year`; the next cycle that sees the current year
+//     resumes normally. A SkemaNy page for a different week than requested
+//     (what Lectio answers for weeks outside the selected year) is rejected.
 
 import { formatLectioWeekParam } from '@/lib/iso-week';
 import { isLectioBackgroundPaused, lectioFetch } from '@/lib/lectio-fetch';
+import { readSchoolYear, schoolYearStatus } from '@/lib/school-year';
 import {
   addDaysISO,
   changeSignature,
@@ -241,6 +248,8 @@ export interface CycleResult {
   changes: Change[];
   /** Set when the cycle stopped because Lectio wanted a login. */
   loggedOut?: boolean;
+  /** Set when the cycle was discarded because another school year is selected. */
+  schoolYearPaused?: boolean;
 }
 
 export function scheduleUrl(context: LectioContext, isoDate: string): string {
@@ -287,6 +296,7 @@ export async function runCycle(deps: EngineDeps, opts: { force?: boolean } = {})
     const changes: Change[] = [];
     const lastFetched = { ...state.lastFetched };
     let loggedOut = false;
+    let otherYear: { selected: number; current: number } | undefined;
     let transientError: string | undefined;
     let permanentError: string | undefined;
     let requests = 0;
@@ -311,7 +321,7 @@ export async function runCycle(deps: EngineDeps, opts: { force?: boolean } = {})
 
     /** Fetch + identity check. Returns a Document, or null after recording why. */
     const getDoc = async (url: string): Promise<Document | null> => {
-      if (loggedOut || transientError) return null;
+      if (loggedOut || transientError || otherYear) return null;
       if (requests > 0) {
         const [min, max] = TIMING.requestGapMs;
         await deps.sleep(min + Math.round(deps.random() * (max - min)));
@@ -340,6 +350,11 @@ export async function runCycle(deps: EngineDeps, opts: { force?: boolean } = {})
         return null;
       }
       context = { ...context, lastAuthAt: deps.now() };
+      const year = schoolYearStatus(readSchoolYear(doc), nowDate);
+      if (year.kind === 'other') {
+        otherYear = { selected: year.selected, current: year.current };
+        return null;
+      }
       return doc;
     };
 
@@ -357,7 +372,13 @@ export async function runCycle(deps: EngineDeps, opts: { force?: boolean } = {})
       let complete = true;
       for (const date of dates) {
         const doc = await getDoc(scheduleUrl(context, date));
-        const week = doc ? record(extractScheduleWeek(doc, context.origin)) : null;
+        let week = doc ? record(extractScheduleWeek(doc, context.origin)) : null;
+        // Lectio answers a week outside the selected school year with some
+        // other (empty) week: never let that stand in for the requested one.
+        if (week && !week.days.some((day) => isoWeekKeyOf(day) === isoWeekKeyOf(date))) {
+          permanentError = 'schedule_week_mismatch';
+          week = null;
+        }
         if (!week) {
           complete = false;
           break;
@@ -412,6 +433,30 @@ export async function runCycle(deps: EngineDeps, opts: { force?: boolean } = {})
       }
     }
 
+    if (otherYear) {
+      // Another school year is selected in the Lectio session: throw the
+      // whole cycle away. Only the poll state (and the session freshness the
+      // successful fetches proved) is written; snapshot, dedupe set and feed
+      // stay untouched so nothing diffs against wrong-year data.
+      const finishedAt = deps.now();
+      const jitter = Math.round((deps.random() * 2 - 1) * TIMING.jitterMs);
+      const pausedState: PollState = {
+        ...state,
+        status: 'paused-school-year',
+        consecutiveFailures: 0,
+        lastRunAt: finishedAt,
+        lastError: 'school_year_selected',
+        lastDriver: deps.driver,
+        schoolYearPause: {
+          ...otherYear,
+          since: state.schoolYearPause?.since ?? finishedAt,
+        },
+        nextRunAt: finishedAt + TIMING.intervalMs + jitter,
+      };
+      await deps.kv.set({ [STORAGE_KEYS.state]: pausedState, [STORAGE_KEYS.context]: context });
+      return { ran: true, notifications: [], changes: [], schoolYearPaused: true };
+    }
+
     // De-duplicate against what we already announced recently.
     const recentRaw = (await deps.kv.get([STORAGE_KEYS.recent]))[STORAGE_KEYS.recent] as Record<string, number> | undefined;
     const recent: Record<string, number> = {};
@@ -440,6 +485,7 @@ export async function runCycle(deps: EngineDeps, opts: { force?: boolean } = {})
       sourceBackoffUntil: sourceBackoff,
       lastError: loggedOut ? 'logged_out' : transientError ?? permanentError,
       lastDriver: deps.driver,
+      schoolYearPause: undefined,
       // Transient (5xx/network): quick retry while the session is still fresh.
       // The cycle interval itself never grows beyond the freshness window,
       // otherwise polling would silently stop.

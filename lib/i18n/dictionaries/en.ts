@@ -50,6 +50,7 @@ export const en = {
       statusOk: 'Last checked at {time}',
       statusWaiting: 'Paused. Open or reload Lectio to continue.',
       statusError: 'Last check failed ({error}). We will retry.',
+      statusSchoolYear: 'Paused: the {year} school year is selected in Lectio. Switch back to {current} and we resume automatically.',
       privacyNote: 'Everything happens in your browser and nothing is sent to BetterLectio. We only read lists and never open your messages, so they stay unread.',
     },
     appearance: {

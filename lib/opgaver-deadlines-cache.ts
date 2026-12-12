@@ -2,6 +2,7 @@ import { isSessionExpired } from '@/lib/iframe-post';
 import { parseOpgaverFromDOM, type OpgaveEntry } from '@/components/OpgaverPage';
 import { teacherReturnFromListFields } from '@/lib/opgave-return';
 import { lectioFetch } from '@/lib/lectio-fetch';
+import { isOtherSchoolYearSelected } from '@/lib/school-year';
 import { getExerciseIdFromUrl } from '@/lib/opgaver-ignored';
 
 const CACHE_KEY = 'bl-opgaver-deadlines';
@@ -185,6 +186,9 @@ export function fetchAndCacheOpgaver(
       const doc = parser.parseFromString(html, 'text/html');
       // Never cache Lectio's login/error page as "no assignments".
       if (!isOpgaverElevDocument(doc)) return null;
+      // Another school year is selected in the Lectio session: its list must
+      // not feed deadline bricks or the calendar feed.
+      if (isOtherSchoolYearSelected(doc)) return null;
 
       const entries = parseOpgaverFromDOM(doc);
       saveCachedOpgaver(schoolId, entries, { partial: isLectioFiltered(doc) });

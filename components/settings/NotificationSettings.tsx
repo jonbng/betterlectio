@@ -11,6 +11,7 @@ import {
   webNotificationPermission,
 } from '@/lib/notifications/tab-driver';
 import { NOTIFY_TYPES, type NotifyType } from '@/lib/notifications/types';
+import { schoolYearLabel } from '@/lib/school-year';
 
 const TYPE_KEYS = {
   schedule: ['settings.notifications.scheduleLabel', 'settings.notifications.scheduleDescription'],
@@ -37,6 +38,11 @@ export function NotificationSettings() {
         return t('settings.notifications.statusWaiting');
       case 'error':
         return t('settings.notifications.statusError', { error: state.lastError ?? '?' });
+      case 'paused-school-year':
+        return t('settings.notifications.statusSchoolYear', {
+          year: state.schoolYearPause ? schoolYearLabel(state.schoolYearPause.selected) : '?',
+          current: state.schoolYearPause ? schoolYearLabel(state.schoolYearPause.current) : '?',
+        });
       default:
         return t('settings.notifications.statusIdle');
     }

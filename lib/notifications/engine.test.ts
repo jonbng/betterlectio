@@ -26,8 +26,17 @@ const ORIGIN = 'https://www.lectio.dk';
 const SCHOOL = '94';
 const ELEV = '111';
 
+/** Lectio's header school-year menu (structure only; selected year from the world). */
+function yearMenu(): string {
+  const selected = world?.schoolYear;
+  if (selected === undefined) return '';
+  return `<select name="s$m$ChooseTerm$term" id="s_m_ChooseTerm_term" class="yearselect">${[2026, 2025]
+    .map((y) => `<option${y === selected ? ' selected="selected"' : ''} value="${y}">${y}/${(y + 1) % 100}</option>`)
+    .join('')}</select>`;
+}
+
 const head = (elevId: string) =>
-  `<html><head><meta name="msapplication-starturl" content="/lectio/${SCHOOL}/forside.aspx?elevid=${elevId}"></head><body>`;
+  `<html><head><meta name="msapplication-starturl" content="/lectio/${SCHOOL}/forside.aspx?elevid=${elevId}"></head><body>${yearMenu()}`;
 
 function dmy(iso: string): string {
   const [y, m, d] = iso.split('-').map(Number);
@@ -122,6 +131,8 @@ interface World {
   messages: FakeMessage[];
   assignments: FakeAssignment[];
   grades: FakeGrade[];
+  /** Selected school year in the (fake) Lectio session; undefined = no menu. */
+  schoolYear?: number;
   override?: (url: string) => FetchOutcome | undefined;
 }
 
@@ -203,6 +214,7 @@ beforeEach(async () => {
     messages: [{ id: '900', subject: 'Gammel', sender: 'Lærer A', date: 'fr 14:00', unread: false }],
     assignments: [{ id: '50', title: 'Essay', hold: '1x DA', deadline: '18/12-2026 23:59', status: 'Venter' }],
     grades: [{ hold: '1x MA', fag: 'Matematik A', grade: '7' }],
+    schoolYear: 2026,
   };
 });
 
@@ -470,5 +482,82 @@ describe('runCycle', () => {
     expect(result.notifications.map((n) => [n.title, n.message])).toEqual([
       ['Ny karakter', 'Du har fået en karakter i Dansk A (1. standpunkt)'],
     ]);
+  });
+
+  test('another school year selected → cycle discarded, paused, resumes when switched back', async () => {
+    await enable();
+    await visitLectio();
+    clock += 2 * MIN;
+    await runCycle(deps()); // baseline in 2026/27
+    const snapshotBefore = structuredClone(kv.data[STORAGE_KEYS.snapshot]);
+
+    // Student picks 2025/26: every page now shows last year's (different) data.
+    world.schoolYear = 2025;
+    const saved = world.lessons;
+    world.lessons = [{ id: '777', date: '2026-12-15', hold: '1x GAMMEL' }];
+    await advanceToNextRun();
+    requested = [];
+    const paused = await runCycle(deps());
+    expect(paused.schoolYearPaused).toBe(true);
+    expect(paused.notifications).toEqual([]);
+    expect(paused.changes).toEqual([]);
+    expect(requested).toHaveLength(1); // stops at the first page that shows the other year
+    const state = kv.data[STORAGE_KEYS.state] as PollState;
+    expect(state.status).toBe('paused-school-year');
+    expect(state.schoolYearPause).toMatchObject({ selected: 2025, current: 2026 });
+    expect(kv.data[STORAGE_KEYS.snapshot]).toEqual(snapshotBefore);
+    expect(kv.data[STORAGE_KEYS.feed]).toBeUndefined();
+
+    // Still paused on the next cycle.
+    await advanceToNextRun();
+    expect((await runCycle(deps())).schoolYearPaused).toBe(true);
+
+    // Back to the current year with the original lessons: nothing bogus to announce.
+    world.schoolYear = 2026;
+    world.lessons = saved;
+    await advanceToNextRun();
+    const resumed = await runCycle(deps());
+    expect(resumed.schoolYearPaused).toBeUndefined();
+    expect(resumed.notifications).toEqual([]);
+    const after = kv.data[STORAGE_KEYS.state] as PollState;
+    expect(after.status).toBe('ok');
+    expect(after.schoolYearPause).toBeUndefined();
+
+    // ...and real changes notify again.
+    world.lessons[0].cancelled = true;
+    await advanceToNextRun();
+    expect((await runCycle(deps())).notifications.map((n) => n.title)).toEqual(['Aflyst: 1x MA']);
+  });
+
+  test('a paused cycle via OpgaverElev (schedule off) also discards message diffs', async () => {
+    await enable({ types: { schedule: false, messages: true, assignments: true, grades: false } });
+    await visitLectio();
+    clock += 2 * MIN;
+    await runCycle(deps());
+    world.schoolYear = 2025;
+    world.messages.unshift({ id: '901', subject: 'Ny', sender: 'Lærer B', date: '09:05', unread: true });
+    clock += TIMING.sourceIntervalMs.assignments;
+    await visitLectio();
+    clock += 2 * MIN;
+    const result = await runCycle(deps());
+    expect(result.schoolYearPaused).toBe(true);
+    expect(result.notifications).toEqual([]);
+  });
+
+  test('a SkemaNy answer for another week than requested is rejected, baseline kept', async () => {
+    await enable({ types: { schedule: true, messages: false, assignments: false, grades: false } });
+    await visitLectio();
+    clock += 2 * MIN;
+    await runCycle(deps());
+    const before = structuredClone(kv.data[STORAGE_KEYS.snapshot]);
+    // Lectio returns an empty week 31 for weeks outside the selected year.
+    world.override = (url) => url.includes('SkemaNy')
+      ? { kind: 'ok', html: scheduleHtml(world.elevId, '2026-07-27', []) }
+      : undefined;
+    await advanceToNextRun();
+    const result = await runCycle(deps());
+    expect(result.notifications).toEqual([]);
+    expect((kv.data[STORAGE_KEYS.state] as PollState).lastError).toBe('schedule_week_mismatch');
+    expect(kv.data[STORAGE_KEYS.snapshot]).toEqual(before);
   });
 });

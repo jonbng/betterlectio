@@ -48,6 +48,7 @@ export const da = {
       statusOk: 'Sidst tjekket kl. {time}',
       statusWaiting: 'På pause. Åbn eller genindlæs Lectio for at fortsætte.',
       statusError: 'Sidste tjek fejlede ({error}). Vi prøver igen.',
+      statusSchoolYear: 'På pause: du har valgt skoleåret {year} i Lectio. Skift tilbage til {current}, så fortsætter vi af os selv.',
       privacyNote: 'Alt foregår i din browser, og intet sendes til BetterLectio. Vi læser kun lister og åbner aldrig dine beskeder, så de forbliver ulæste.',
     },
     appearance: {

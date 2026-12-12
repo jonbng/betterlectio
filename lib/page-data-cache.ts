@@ -1,4 +1,5 @@
 import { lectioFetch } from '@/lib/lectio-fetch';
+import { isOtherSchoolYearSelected } from '@/lib/school-year';
 const CACHE_TTL = 7 * 24 * 60 * 60 * 1000; // 1 week
 
 interface CachedResult {
@@ -40,6 +41,8 @@ async function fetchPageHasData(schoolId: string, path: string, page: string): P
     // Lectio shows "Der er ingen data..." / "Eleven har ingen..." inside .noRecord when empty
     const noRecord = doc.querySelector('.noRecord');
     const hasData = !noRecord;
+    // A past school year may be empty; don't hide the link for a week over it.
+    if (isOtherSchoolYearSelected(doc)) return true;
 
     try {
       const data: CachedResult = { hasData, fetchedAt: Date.now() };

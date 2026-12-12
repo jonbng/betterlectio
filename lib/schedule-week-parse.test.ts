@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { parseHTML } from 'linkedom';
 import {
+  parseFetchedWeek,
   parseLessonTooltip,
   parseScheduleWeek,
   resolveLessonKey,
@@ -139,5 +140,35 @@ describe('parseScheduleWeek', () => {
         + brick({ brikid: 'ABS5', tooltip: 'Hold: 1x MA' }),
     ])), '123');
     expect(lessons.map((l) => l.lesson_key)).toEqual(['ABS1']);
+  });
+});
+
+describe('parseFetchedWeek (calendar sync school-year guard)', () => {
+  const withYear = (html: string, selected: number) => html.replace(
+    '<body>',
+    `<body><select name="s$m$ChooseTerm$term" id="s_m_ChooseTerm_term" class="yearselect"><option${selected === 2026 ? ' selected="selected"' : ''} value="2026">2026/27</option><option${selected === 2025 ? ' selected="selected"' : ''} value="2025">2025/26</option></select>`,
+  );
+  const lesson = brick({ brikid: 'ABS1', tooltip: '14/12-2026 08:10 til 09:40\nHold: 1x MA' });
+  const now = new Date(2026, 11, 12);
+  const requested = new Date(2026, 11, 16); // inside W51 (14–18 Dec)
+
+  test('current year + requested week → ok', async () => {
+    const result = await parseFetchedWeek(doc(withYear(week([lesson]), 2026)), '123', requested, now);
+    expect(result.kind).toBe('ok');
+    expect(result.kind === 'ok' && result.lessons).toHaveLength(1);
+  });
+
+  test('another school year selected → other-year, never lessons (even an empty week)', async () => {
+    expect(await parseFetchedWeek(doc(withYear(week([]), 2025)), '123', requested, now))
+      .toEqual({ kind: 'other-year', selected: 2025, current: 2026 });
+  });
+
+  test('Lectio answered with a different week → wrong-week', async () => {
+    expect(await parseFetchedWeek(doc(withYear(week([lesson]), 2026)), '123', new Date(2027, 0, 5), now))
+      .toEqual({ kind: 'wrong-week' });
+  });
+
+  test('identity guard still throws', async () => {
+    await expect(parseFetchedWeek(doc(withYear(week([]), 2026)), '999', requested, now)).rejects.toBeInstanceOf(ScheduleParseError);
   });
 });

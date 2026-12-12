@@ -21,6 +21,7 @@ import { getSettings, updateSetting } from '@/lib/settings-storage';
 import { getHoldHue, getHoldDisplayName, getSubjectIdentityKey } from '@/lib/hold-mapping';
 import { getExerciseIdFromUrl, loadIgnoredMissingIds } from '@/lib/opgaver-ignored';
 import { saveCachedOpgaver } from '@/lib/opgaver-deadlines-cache';
+import { isOtherSchoolYearSelected } from '@/lib/school-year';
 import {
   enrichTeacherReturns,
   teacherReturnFromListFields,
@@ -443,6 +444,9 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
   // can render deadline bricks without re-fetching.
   useEffect(() => {
     if (entriesProp.length === 0) return;
+    // Another school year selected in the Lectio session: that list must not
+    // replace the current year's cache (deadline bricks, calendar feed).
+    if (isOtherSchoolYearSelected(document)) return;
     // A filtered (Lectio default) list is merged over the cache so it doesn't
     // wipe older assignments loaded earlier with "Vis alle opgaver".
     saveCachedOpgaver(schoolId, entriesProp, { partial: !!lectioFilter && !lectioFilter.showAll });

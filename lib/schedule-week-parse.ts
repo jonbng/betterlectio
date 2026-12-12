@@ -10,6 +10,8 @@
  */
 
 import { parseBrickTimesOnDay } from '@/lib/brick-time';
+import { getIsoWeekKey } from '@/lib/iso-week';
+import { readSchoolYear, schoolYearStatus } from '@/lib/school-year';
 
 export type SyncLessonStatus = 'normal' | 'cancelled' | 'changed';
 
@@ -227,4 +229,36 @@ export async function parseScheduleWeek(doc: Document, expectedStudentId: string
 
   if (lessons.size > 250) throw new ScheduleParseError('schedule_event_shape_invalid');
   return Array.from(lessons.values());
+}
+
+// ── Background-fetch guards ─────────────────────────────────────────────
+
+export type WeekFetchResult =
+  | { kind: 'ok'; lessons: SyncLesson[] }
+  /** Lectio answered with another week (outside the selected school year). */
+  | { kind: 'wrong-week' }
+  /** Another school year is selected in the Lectio session. */
+  | { kind: 'other-year'; selected: number; current: number }
+  | { kind: 'logged-out' };
+
+/**
+ * Validate a fetched SkemaNy document for `date`'s week. Throws
+ * `ScheduleParseError` on identity/shape problems (see parseScheduleWeek).
+ */
+export async function parseFetchedWeek(
+  doc: Document,
+  studentId: string,
+  date: Date,
+  now = new Date(),
+): Promise<WeekFetchResult> {
+  const year = schoolYearStatus(readSchoolYear(doc), now);
+  if (year.kind === 'other') return { kind: 'other-year', selected: year.selected, current: year.current };
+  const lessons = await parseScheduleWeek(doc, studentId);
+  const wanted = getIsoWeekKey(date);
+  const days = Array.from(doc.querySelectorAll('table.s2skema td[data-date]'), (cell) => cell.getAttribute('data-date') ?? '');
+  const inWeek = days.some((day) => {
+    const [y, m, d] = day.split('-').map(Number);
+    return !!y && getIsoWeekKey(new Date(y, m - 1, d)) === wanted;
+  });
+  return inWeek ? { kind: 'ok', lessons } : { kind: 'wrong-week' };
 }

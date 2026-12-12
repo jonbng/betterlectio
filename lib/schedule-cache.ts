@@ -1,6 +1,7 @@
 import { getHoldDisplayName, hasHoldMapping } from '@/lib/hold-mapping';
 import { parseBrickTimesOnDay } from '@/lib/brick-time';
 import { lectioFetch } from '@/lib/lectio-fetch';
+import { isOtherSchoolYearSelected } from '@/lib/school-year';
 
 const CACHE_KEY = 'bl-schedule-today';
 const LEGACY_CACHE_KEY = 'il-schedule-today';
@@ -144,7 +145,9 @@ export async function fetchTodaySchedule(schoolId: string): Promise<ScheduleBloc
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const blocks = parseScheduleFromDoc(doc);
 
-  saveCachedSchedule(schoolId, blocks);
+  // Another school year selected in Lectio: show what Lectio shows, but don't
+  // cache a wrong-year day for 45 minutes.
+  if (!isOtherSchoolYearSelected(doc)) saveCachedSchedule(schoolId, blocks);
   return blocks;
 }
 
