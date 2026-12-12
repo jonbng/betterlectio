@@ -11,6 +11,7 @@ import {
   Eye,
   EyeOff,
   CornerDownLeft,
+  Hourglass,
   MessageSquareText,
   FileText,
   Loader2,
@@ -164,6 +165,18 @@ function hasAssignmentFravaer(entry: Pick<OpgaveEntry, 'status' | 'absence' | 's
 // not proof that the teacher responded.
 function hasTeacherReturn(entry: Pick<OpgaveEntry, 'teacherReturn'>): boolean {
   return entry.teacherReturn?.state === 'returned';
+}
+
+/**
+ * Handed in and Lectio routes it to the teacher ("Afventer: Lærer"), with no
+ * grade or teacher return yet. `Afventer` is routing, so this only says
+ * "waiting", never that feedback exists.
+ */
+export function isAwaitingReply(entry: Pick<OpgaveEntry, 'status' | 'awaiting' | 'grade' | 'teacherReturn'>): boolean {
+  return entry.status === 'afleveret'
+    && /l[æa]rer/i.test(entry.awaiting || '')
+    && !isMeaningfulAssignmentGrade(entry.grade)
+    && !hasTeacherReturn(entry);
 }
 
 function getAssignmentFravaerLabel(entry: Pick<OpgaveEntry, 'absence'>): string {
@@ -365,7 +378,8 @@ interface OpgaverPageProps {
   lectioFilter?: LectioFilterControl;
 }
 
-type StatusFilter = 'venter' | 'mangler' | 'afleveret';
+/** `svar` = handed in, waiting on the teacher (see isAwaitingReply). */
+type StatusFilter = 'venter' | 'mangler' | 'afleveret' | 'svar';
 
 export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: OpgaverPageProps) {
   const { t } = useTranslation();
@@ -398,6 +412,7 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
   const [submittedOverrides, setSubmittedOverrides] = useState<Set<string>>(new Set());
   const currentWeekRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const focusRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const subjectPillsRef = useRef<HTMLDivElement>(null);
 
@@ -472,8 +487,15 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
   // synchronously before paint so the user never sees it jump.
   // Offset matches the compact content padding so the current week lands just
   // below the top fade instead of leaving a large empty runway.
+  // With missing work, the page opens on the "Kræver opmærksomhed" groups
+  // (Mangler first) instead of the current week.
   useLayoutEffect(() => {
-    if (!scrollRef.current || !currentWeekRef.current || entries.length === 0) return;
+    if (!scrollRef.current || entries.length === 0) return;
+    if (focusRef.current?.dataset.hasMissing === 'true') {
+      scrollRef.current.scrollTop = 0;
+      return;
+    }
+    if (!currentWeekRef.current) return;
     scrollRef.current.scrollTop = currentWeekRef.current.offsetTop - 32;
   }, [entries.length]);
 
@@ -638,7 +660,9 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
   const filtered = visibleEntries.filter(e => {
     if (!matchesNonStatusFilters(e)) return false;
     if (teacherReturnOnly && !hasTeacherReturn(e)) return false;
-    if (statusFilter) {
+    if (statusFilter === 'svar') {
+      if (!isAwaitingReply(e)) return false;
+    } else if (statusFilter) {
       if (e.status !== statusFilter) return false;
       // When filtering to "mangler", exclude ignored so the list matches the count.
       if (statusFilter === 'mangler') {
@@ -681,6 +705,18 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
   }).length;
 
   const submittedCount = countScope.filter(e => e.status === 'afleveret').length;
+  const awaitingReply = countScope.filter(isAwaitingReply).sort((a, b) => b.deadline.getTime() - a.deadline.getTime());
+  const awaitingReplyCount = awaitingReply.length;
+  const missingFocus = countScope
+    .filter(e => {
+      if (e.status !== 'mangler') return false;
+      const eid = getExerciseIdFromUrl(e.url);
+      return !eid || !ignoredMissingIds.has(eid);
+    })
+    .sort((a, b) => b.deadline.getTime() - a.deadline.getTime());
+  // The "Kræver opmærksomhed" groups sit above the timeline in the plain view.
+  const showFocusGroups = !statusFilter && !teacherReturnOnly && !queryLower
+    && (missingFocus.length > 0 || awaitingReplyCount > 0);
   const waitingCount = countScope.filter(e => e.status === 'venter').length;
   const returnedCount = countScope.filter(hasTeacherReturn).length;
 
@@ -713,6 +749,20 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
                 <span className="px-0.5">
                   <span className="tabular-nums">{filtered.length === 1 ? t('opgaverPage.assignmentSingular', { n: String(filtered.length) }) : t('opgaverPage.assignmentPlural', { n: String(filtered.length) })}</span>
                 </span>
+                {missingCount > 0 && (
+                  <>
+                    <span aria-hidden className="text-muted-foreground/30">&middot;</span>
+                    <StatusPill
+                      tone="missing"
+                      active={statusFilter === 'mangler'}
+                      onToggle={() => toggleStatusFilter('mangler')}
+                      removeFilterLabel={t('opgaverPage.removeFilter')}
+                      showOnlyLabel={t('opgaverPage.showOnly')}
+                    >
+                      <span className="tabular-nums">{missingCount}</span> {t('opgaverPage.missing')}
+                    </StatusPill>
+                  </>
+                )}
                 {waitingCount > 0 && (
                   <>
                     <span aria-hidden className="text-muted-foreground/30">&middot;</span>
@@ -727,17 +777,18 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
                     </StatusPill>
                   </>
                 )}
-                {missingCount > 0 && (
+                {awaitingReplyCount > 0 && (
                   <>
                     <span aria-hidden className="text-muted-foreground/30">&middot;</span>
                     <StatusPill
-                      tone="missing"
-                      active={statusFilter === 'mangler'}
-                      onToggle={() => toggleStatusFilter('mangler')}
+                      tone="waiting"
+                      active={statusFilter === 'svar'}
+                      onToggle={() => toggleStatusFilter('svar')}
                       removeFilterLabel={t('opgaverPage.removeFilter')}
                       showOnlyLabel={t('opgaverPage.showOnly')}
                     >
-                      <span className="tabular-nums">{missingCount}</span> {t('opgaverPage.missing')}
+                      <Hourglass size={13} aria-hidden />
+                      <span className="tabular-nums">{awaitingReplyCount}</span> {t('opgaverPage.awaitingReply')}
                     </StatusPill>
                   </>
                 )}
@@ -997,6 +1048,46 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
             ) : (
               /* ── Week groups ──────────────── */
               <div className="space-y-10">
+                {showFocusGroups && (
+                  <div ref={focusRef} data-has-missing={missingFocus.length > 0 ? 'true' : 'false'} className="space-y-6">
+                    {missingFocus.length > 0 && (
+                      <FocusGroup
+                        tone="missing"
+                        title={t('opgaverPage.missingGroup')}
+                        entries={missingFocus}
+                        onShowAll={() => toggleStatusFilter('mangler')}
+                        renderRow={(entry, i) => (
+                          <AssignmentRow
+                            key={`missing-${entry.url || i}`}
+                            entry={entry}
+                            ignoredIds={ignoredMissingIds}
+                            onToggleIgnore={toggleIgnoreMissing}
+                            onClick={openDetail}
+                            index={i}
+                          />
+                        )}
+                      />
+                    )}
+                    {awaitingReplyCount > 0 && (
+                      <FocusGroup
+                        tone="waiting"
+                        title={t('opgaverPage.awaitingReplyGroup')}
+                        entries={awaitingReply}
+                        onShowAll={() => toggleStatusFilter('svar')}
+                        renderRow={(entry, i) => (
+                          <AssignmentRow
+                            key={`reply-${entry.url || i}`}
+                            entry={entry}
+                            ignoredIds={ignoredMissingIds}
+                            onToggleIgnore={toggleIgnoreMissing}
+                            onClick={openDetail}
+                            index={i}
+                          />
+                        )}
+                      />
+                    )}
+                  </div>
+                )}
                 {weekGroups.map((group) => {
                   const isCurrentWeek = group.key === currentWeekKey;
                   return (
@@ -1038,6 +1129,65 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
         onSwapViewMode={swapOpgaveViewMode}
       />
     </div>
+  );
+}
+
+// ── Focus groups ("Mangler", "Venter på svar") ──────────────────────────
+
+const FOCUS_PREVIEW = 3;
+
+function FocusGroup({
+  tone,
+  title,
+  entries,
+  onShowAll,
+  renderRow,
+}: {
+  tone: 'missing' | 'waiting';
+  title: string;
+  entries: OpgaveEntry[];
+  onShowAll: () => void;
+  renderRow: (entry: OpgaveEntry, index: number) => any;
+}) {
+  const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(false);
+  const shown = expanded ? entries : entries.slice(0, FOCUS_PREVIEW);
+  const Icon = tone === 'missing' ? AlertTriangle : Hourglass;
+  return (
+    <section aria-label={title}>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <Icon
+            size={14}
+            aria-hidden
+            className={tone === 'missing'
+              ? 'text-[oklch(0.55_0.18_25)] dark:text-[oklch(0.72_0.16_25)]'
+              : 'text-[oklch(0.55_0.14_80)] dark:text-[oklch(0.78_0.13_80)]'}
+          />
+          {title}
+          <span className="tabular-nums">{entries.length}</span>
+        </h2>
+        <button
+          type="button"
+          onClick={onShowAll}
+          className="rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground"
+        >
+          {t('opgaverPage.showOnly')}
+        </button>
+      </div>
+      <div className="mt-3 space-y-2.5">{shown.map(renderRow)}</div>
+      {entries.length > FOCUS_PREVIEW && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+          className="mt-2 inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground"
+        >
+          <ChevronUp size={14} className={cn(!expanded && 'rotate-180')} />
+          {expanded ? t('opgaverPage.showFewerSubjects') : t('opgaverPage.showAllCount', { n: String(entries.length) })}
+        </button>
+      )}
+    </section>
   );
 }
 

@@ -2,7 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import {
   STALE_BASELINE_MS,
   addDaysISO,
+  changeCategory,
   changeSignature,
+  deadlineReminders,
   diffAssignments,
   diffGrades,
   diffMessages,
@@ -260,6 +262,43 @@ describe('diffAssignments', () => {
     expect(changes.map((c) => [c.assignment.id, c.kind])).toEqual([['1', 'graded'], ['2', 'graded']]);
   });
 
+  test('teacher note appearing on a hand-in → returned; v1 snapshot without the field → nothing', () => {
+    const changes = diffAssignments(
+      sec([a('1', { status: 'afleveret', hasTeacherNote: false }), a('2', { status: 'afleveret' })]),
+      sec([a('1', { status: 'afleveret', hasTeacherNote: true }), a('2', { status: 'afleveret', hasTeacherNote: true })]),
+      now,
+    );
+    expect(changes.map((c) => [c.assignment.id, c.kind])).toEqual([['1', 'returned']]);
+  });
+
+  test('handed in and no longer awaiting the teacher → processed; unknown awaiting → nothing', () => {
+    const changes = diffAssignments(
+      sec([
+        a('1', { status: 'afleveret', awaiting: 'Lærer' }),
+        a('2', { status: 'afleveret', awaiting: 'Lærer' }),
+        a('3', { status: 'afleveret' }),
+        a('4', { status: 'venter', awaiting: 'Lærer' }),
+      ]),
+      sec([
+        a('1', { status: 'afleveret', awaiting: '' }),
+        a('2', { status: 'afleveret', awaiting: 'Lærer' }),
+        a('3', { status: 'afleveret', awaiting: '' }),
+        a('4', { status: 'venter', awaiting: 'Elev' }),
+      ]),
+      now,
+    );
+    expect(changes.map((c) => [c.assignment.id, c.kind])).toEqual([['1', 'processed']]);
+  });
+
+  test('a grade wins over the other answered signals (one notification per hand-in)', () => {
+    const changes = diffAssignments(
+      sec([a('1', { status: 'afleveret', awaiting: 'Lærer', hasTeacherNote: false, grade: '' })]),
+      sec([a('1', { status: 'afleveret', awaiting: '', hasTeacherNote: true, grade: '10' })]),
+      now,
+    );
+    expect(changes.map((c) => c.kind)).toEqual(['graded']);
+  });
+
   test('isMeaningfulGrade', () => {
     expect(['', ' ', '-', '--', '–', '—'].map(isMeaningfulGrade)).toEqual([false, false, false, false, false, false]);
     expect(['-3', '00', '02', '12', 'B'].map(isMeaningfulGrade)).toEqual([true, true, true, true, true]);
@@ -302,5 +341,42 @@ describe('changeSignature', () => {
     const room = diffSchedule(prev, section([lesson('A', '2026-12-14', { room: '1' })], ['2026-W51', '2026-W52']), MON)[0];
     expect(changeSignature(cancelled)).toBe(changeSignature(again));
     expect(changeSignature(cancelled)).not.toBe(changeSignature(room));
+  });
+});
+
+describe('deadlineReminders', () => {
+  const now = MON.getTime();
+  const a = (id: string, hoursLeft: number, overrides: Partial<AssignmentItem> = {}): AssignmentItem => ({
+    id, title: `Opgave ${id}`, hold: '1x DA', deadlineText: `d${hoursLeft}`, status: 'venter', grade: '', url: '',
+    deadlineAt: now + hoursLeft * HOUR, ...overrides,
+  });
+
+  test('24 h window, 2 h window, nothing outside, nothing handed in or past', () => {
+    const changes = deadlineReminders([
+      a('far', 30), a('day', 20), a('soon', 1.5), a('past', -1),
+      a('done', 3, { status: 'afleveret' }), a('unknown', 5, { deadlineAt: undefined }),
+    ], now);
+    expect(changes.map((c) => [c.assignment.id, c.hoursBefore])).toEqual([['day', 24], ['soon', 2]]);
+    expect(changes.every((c) => changeCategory(c) === 'deadlines')).toBe(true);
+  });
+
+  test('each reminder has its own signature; a moved deadline gets a new one', () => {
+    const [day] = deadlineReminders([a('1', 20)], now);
+    const [two] = deadlineReminders([a('1', 1)], now);
+    const [moved] = deadlineReminders([a('1', 20, { deadlineText: 'other' })], now);
+    expect(new Set([changeSignature(day), changeSignature(two), changeSignature(moved)]).size).toBe(3);
+  });
+});
+
+describe('changeCategory', () => {
+  test('maps every change kind to a toggle', () => {
+    const l = lesson('A', '2026-12-15');
+    expect((['cancelled', 'room', 'moved', 'teacher', 'added', 'reinstated'] as const)
+      .map((kind) => changeCategory({ type: 'schedule', kind, lesson: l })))
+      .toEqual(['cancelled', 'room', 'changed', 'changed', 'changed', 'changed']);
+    const item: AssignmentItem = { id: '1', title: 't', hold: 'h', deadlineText: '', status: 'venter', grade: '', url: '' };
+    expect((['new', 'deadline', 'graded', 'returned', 'processed', 'reminder'] as const)
+      .map((kind) => changeCategory({ type: 'assignments', kind, assignment: item })))
+      .toEqual(['assignments', 'assignments', 'answered', 'answered', 'answered', 'deadlines']);
   });
 });

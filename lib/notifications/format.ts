@@ -1,16 +1,19 @@
 // Changes → at most a handful of OS notifications, with bursts collapsed.
 
-import { addDaysISO, localISODate, type Change, type LessonChange } from './diff';
-import type { NotifyLocale, NotifyType } from './types';
+import { addDaysISO, changeCategory, HOUR_MS, localISODate, type AssignmentChange, type Change, type LessonChange } from './diff';
+import type { ChangeRow, NotifyCategory, NotifyLocale, NotifyType } from './types';
 
 export interface NotificationSpec {
   /** Unique per notification; also the key for the click → URL map. */
   id: string;
   type: NotifyType;
+  category: NotifyCategory;
   title: string;
   message: string;
+  /** Structured "before → after" lines for the notification center. */
+  rows?: ChangeRow[];
   url: string;
-  /** 2 = today/tomorrow schedule change; 1 = normal; 0 = summary of later things. */
+  /** 2 = today/tomorrow schedule change or a 2 h reminder; 1 = normal; 0 = summary of later things. */
   priority: 0 | 1 | 2;
 }
 
@@ -45,6 +48,11 @@ const STRINGS = {
     added: 'Ny lektion',
     lesson: 'Lektion',
     roomLabel: 'lokale',
+    rowRoom: 'Lokale',
+    rowTime: 'Tid',
+    rowTeacher: 'Lærer',
+    rowDeadline: 'Frist',
+    rowAwaiting: 'Afventer',
     scheduleSummary: (n: number) => `${n} ændringer i dit skema`,
     soonSummary: (n: number) => `${n} ændringer i dag og i morgen`,
     newMessage: (sender: string) => (sender ? `Ny besked fra ${sender}` : 'Ny besked'),
@@ -52,7 +60,13 @@ const STRINGS = {
     newAssignment: 'Ny opgave',
     deadlineChanged: 'Ny afleveringsfrist',
     graded: 'Opgave bedømt',
+    returned: 'Svar fra læreren',
+    processed: 'Venter ikke længere på læreren',
     deadline: 'Frist',
+    at: 'kl.',
+    dueIn: (hours: number) => (hours <= 1 ? 'Frist om under en time' : `Frist om ${hours} timer`),
+    reminderSummary: (n: number) => `${n} frister inden for et døgn`,
+    answeredSummary: (n: number) => `${n} svar på dine afleveringer`,
     assignmentSummary: (n: number) => `${n} opdateringer i dine opgaver`,
     newGrade: 'Ny karakter',
     gradeIn: (fag: string, column: string) => `Du har fået en karakter i ${fag}${column ? ` (${column})` : ''}`,
@@ -61,6 +75,7 @@ const STRINGS = {
     burst: 'Der er sket meget i Lectio',
     burstBody: (n: number) => `${n} ændringer siden sidst. Åbn Lectio for at se dem.`,
     more: (n: number) => `+${n} mere`,
+    none: '–',
   },
   en: {
     today: 'Today',
@@ -73,6 +88,11 @@ const STRINGS = {
     added: 'New lesson',
     lesson: 'Lesson',
     roomLabel: 'room',
+    rowRoom: 'Room',
+    rowTime: 'Time',
+    rowTeacher: 'Teacher',
+    rowDeadline: 'Due',
+    rowAwaiting: 'Waiting on',
     scheduleSummary: (n: number) => `${n} changes to your schedule`,
     soonSummary: (n: number) => `${n} changes today and tomorrow`,
     newMessage: (sender: string) => (sender ? `New message from ${sender}` : 'New message'),
@@ -80,7 +100,13 @@ const STRINGS = {
     newAssignment: 'New assignment',
     deadlineChanged: 'Deadline changed',
     graded: 'Assignment graded',
+    returned: 'Reply from your teacher',
+    processed: 'No longer waiting on your teacher',
     deadline: 'Due',
+    at: 'at',
+    dueIn: (hours: number) => (hours <= 1 ? 'Due in less than an hour' : `Due in ${hours} hours`),
+    reminderSummary: (n: number) => `${n} deadlines within a day`,
+    answeredSummary: (n: number) => `${n} replies to your hand-ins`,
     assignmentSummary: (n: number) => `${n} assignment updates`,
     newGrade: 'New grade',
     gradeIn: (fag: string, column: string) => `You received a grade in ${fag}${column ? ` (${column})` : ''}`,
@@ -89,6 +115,7 @@ const STRINGS = {
     burst: 'Lots happened in Lectio',
     burstBody: (n: number) => `${n} changes since last time. Open Lectio to see them.`,
     more: (n: number) => `+${n} more`,
+    none: '–',
   },
 } as const;
 
@@ -96,22 +123,33 @@ type Strings = (typeof STRINGS)[NotifyLocale];
 
 /** More changes than this in one poll is almost certainly a Lectio/parser glitch. */
 export const BURST_LIMIT = 15;
-const MAX_INDIVIDUAL = { soon: 3, later: 1, messages: 2, assignments: 2, grades: 1 } as const;
+const MAX_INDIVIDUAL = { soon: 3, later: 1, messages: 2, assignments: 2, reminders: 2, answered: 2, grades: 1 } as const;
 
 function lessonLabel(change: LessonChange, s: Strings): string {
   const l = change.lesson;
   return l.hold || l.title || s.lesson;
 }
 
+function parseISO(iso: string): Date {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+
 function dayLabel(iso: string, today: string, s: Strings, locale: NotifyLocale): string {
   if (iso === today) return s.today;
   if (iso === addDaysISO(today, 1)) return s.tomorrow;
-  const [y, m, d] = iso.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString(locale === 'da' ? 'da-DK' : 'en-GB', {
+  return parseISO(iso).toLocaleDateString(locale === 'da' ? 'da-DK' : 'en-GB', {
     weekday: 'short',
     day: 'numeric',
     month: 'numeric',
   });
+}
+
+/** "tirsdag 15/12" / "Tuesday 15/12" — the date students asked to see in the title. */
+export function titleDate(iso: string, locale: NotifyLocale): string {
+  const date = parseISO(iso);
+  const weekday = date.toLocaleDateString(locale === 'da' ? 'da-DK' : 'en-GB', { weekday: 'long' });
+  return `${weekday} ${date.getDate()}/${date.getMonth() + 1}`;
 }
 
 function describeLesson(change: LessonChange, today: string, s: Strings, locale: NotifyLocale): string {
@@ -132,18 +170,56 @@ function describeLesson(change: LessonChange, today: string, s: Strings, locale:
   }
 }
 
+function lessonRows(change: LessonChange, s: Strings, locale: NotifyLocale): ChangeRow[] {
+  const b = change.before;
+  const l = change.lesson;
+  if (!b) return [];
+  const time = (x: typeof l) => [x.start, x.end].filter(Boolean).join('–') || s.none;
+  switch (change.kind) {
+    case 'room':
+      return [{ label: s.rowRoom, before: b.room || s.none, after: l.room || s.none }];
+    case 'teacher':
+      return [{ label: s.rowTeacher, before: b.teachers.join(', ') || s.none, after: l.teachers.join(', ') || s.none }];
+    case 'moved': {
+      if (b.date === l.date) return [{ label: s.rowTime, before: time(b), after: time(l) }];
+      return [{
+        label: s.rowTime,
+        before: `${titleDate(b.date, locale)} ${b.start}`.trim(),
+        after: `${titleDate(l.date, locale)} ${l.start}`.trim(),
+      }];
+    }
+    default:
+      return [];
+  }
+}
+
 function summaryBody(lines: string[], s: Strings, max = 3): string {
   const shown = lines.slice(0, max);
   if (lines.length > max) shown.push(s.more(lines.length - max));
   return shown.join('\n');
 }
 
+function formatDeadline(at: number, s: Strings, locale: NotifyLocale): string {
+  const date = new Date(at);
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  return `${titleDate(localISODate(date), locale)} ${s.at} ${hh}:${mm}`;
+}
+
+/** One category for a group; a mixed schedule summary counts as 'changed'. */
+function groupCategory(changes: Change[], fallback: NotifyCategory): NotifyCategory {
+  const categories = new Set(changes.map(changeCategory));
+  return categories.size === 1 ? [...categories][0] : fallback;
+}
+
 export function buildNotifications(
   changes: Change[],
   opts: { now: Date; locale: NotifyLocale; urls: LectioUrls; weekParamFor: (iso: string) => string; idPrefix: string },
 ): NotificationSpec[] {
-  const s = STRINGS[opts.locale] ?? STRINGS.da;
+  const locale = opts.locale in STRINGS ? opts.locale : 'da';
+  const s = STRINGS[locale];
   const { urls, idPrefix } = opts;
+  const now = opts.now.getTime();
   const today = localISODate(opts.now);
   const tomorrow = addDaysISO(today, 1);
   const specs: NotificationSpec[] = [];
@@ -152,40 +228,56 @@ export function buildNotifications(
 
   if (changes.length === 0) return specs;
   if (changes.length > BURST_LIMIT) {
-    return [{ type: 'schedule', id: id('burst'), title: s.burst, message: s.burstBody(changes.length), url: urls.schedule(), priority: 1 }];
+    return [{
+      type: 'schedule', category: 'changed', id: id('burst'), title: s.burst, message: s.burstBody(changes.length), url: urls.schedule(), priority: 1,
+    }];
   }
 
   // ── Schedule: today/tomorrow individually, later ones summarised.
   const lessons = changes.filter((c): c is LessonChange => c.type === 'schedule');
   const isSoon = (c: LessonChange) => [c.lesson.date, c.before?.date].some((d) => d === today || d === tomorrow);
-  const soon = lessons.filter(isSoon).sort((a, b) => (a.lesson.date + a.lesson.start).localeCompare(b.lesson.date + b.lesson.start));
-  const later = lessons.filter((c) => !isSoon(c)).sort((a, b) => (a.lesson.date + a.lesson.start).localeCompare(b.lesson.date + b.lesson.start));
-  const lessonTitle = (c: LessonChange) => `${s[c.kind]}: ${lessonLabel(c, s)}`;
+  const byTime = (a: LessonChange, b: LessonChange) => (a.lesson.date + a.lesson.start).localeCompare(b.lesson.date + b.lesson.start);
+  const soon = lessons.filter(isSoon).sort(byTime);
+  const later = lessons.filter((c) => !isSoon(c)).sort(byTime);
+  const lessonLine = (c: LessonChange) => `${s[c.kind]}: ${lessonLabel(c, s)}`;
+  const lessonTitle = (c: LessonChange) => `${lessonLine(c)} · ${titleDate(c.lesson.date, locale)}`;
   const lessonUrl = (c: LessonChange) => c.lesson.url || urls.schedule(opts.weekParamFor(c.lesson.date));
+  const lessonSpec = (c: LessonChange, priority: 0 | 1 | 2): NotificationSpec => {
+    const rows = lessonRows(c, s, locale);
+    return {
+      type: 'schedule',
+      category: changeCategory(c),
+      id: id('lesson'),
+      title: lessonTitle(c),
+      message: describeLesson(c, today, s, locale),
+      ...(rows.length ? { rows } : {}),
+      url: lessonUrl(c),
+      priority,
+    };
+  };
 
   if (soon.length <= MAX_INDIVIDUAL.soon) {
-    for (const c of soon) {
-      specs.push({ type: 'schedule', id: id('lesson'), title: lessonTitle(c), message: describeLesson(c, today, s, opts.locale), url: lessonUrl(c), priority: 2 });
-    }
+    for (const c of soon) specs.push(lessonSpec(c, 2));
   } else {
     specs.push({
       type: 'schedule',
+      category: groupCategory(soon, 'changed'),
       id: id('lessons-soon'),
       title: s.soonSummary(soon.length),
-      message: summaryBody(soon.map((c) => `${lessonTitle(c)} · ${describeLesson(c, today, s, opts.locale)}`), s),
+      message: summaryBody(soon.map((c) => `${lessonLine(c)} · ${describeLesson(c, today, s, locale)}`), s),
       url: urls.schedule(),
       priority: 2,
     });
   }
   if (later.length > 0 && later.length <= MAX_INDIVIDUAL.later) {
-    const c = later[0];
-    specs.push({ type: 'schedule', id: id('lesson'), title: lessonTitle(c), message: describeLesson(c, today, s, opts.locale), url: lessonUrl(c), priority: 1 });
+    specs.push(lessonSpec(later[0], 1));
   } else if (later.length > 0) {
     specs.push({
       type: 'schedule',
+      category: groupCategory(later, 'changed'),
       id: id('lessons-later'),
       title: s.scheduleSummary(later.length),
-      message: summaryBody(later.map((c) => `${lessonTitle(c)} · ${describeLesson(c, today, s, opts.locale)}`), s),
+      message: summaryBody(later.map((c) => `${lessonLine(c)} · ${describeLesson(c, today, s, locale)}`), s),
       url: urls.schedule(opts.weekParamFor(later[0].lesson.date)),
       priority: 0,
     });
@@ -195,11 +287,14 @@ export function buildNotifications(
   const messages = changes.filter((c) => c.type === 'messages');
   if (messages.length <= MAX_INDIVIDUAL.messages) {
     for (const c of messages) {
-      specs.push({ type: 'messages', id: id('message'), title: s.newMessage(c.message.sender), message: c.message.subject, url: urls.message(c.message.id), priority: 1 });
+      specs.push({
+        type: 'messages', category: 'messages', id: id('message'), title: s.newMessage(c.message.sender), message: c.message.subject, url: urls.message(c.message.id), priority: 1,
+      });
     }
   } else {
     specs.push({
       type: 'messages',
+      category: 'messages',
       id: id('messages'),
       title: s.messageSummary(messages.length),
       message: summaryBody(messages.map((c) => `${c.message.sender}: ${c.message.subject}`), s),
@@ -208,25 +303,101 @@ export function buildNotifications(
     });
   }
 
-  // ── Assignments
-  const assignments = changes.filter((c) => c.type === 'assignments');
-  const assignmentTitle = (c: (typeof assignments)[number]) =>
-    c.kind === 'new' ? s.newAssignment : c.kind === 'deadline' ? s.deadlineChanged : s.graded;
-  const assignmentBody = (c: (typeof assignments)[number]) => {
-    const a = c.assignment;
-    const name = [a.hold, a.title].filter(Boolean).join(' · ');
-    return c.kind === 'graded' ? name : `${name}${a.deadlineText ? `\n${s.deadline}: ${a.deadlineText}` : ''}`;
-  };
+  const assignmentName = (c: AssignmentChange) => [c.assignment.hold, c.assignment.title].filter(Boolean).join(' · ');
+  const allAssignments = changes.filter((c): c is AssignmentChange => c.type === 'assignments');
+
+  // ── Assignments: new work and changed deadlines.
+  const assignments = allAssignments.filter((c) => changeCategory(c) === 'assignments');
+  const assignmentTitle = (c: AssignmentChange) => (c.kind === 'new' ? s.newAssignment : s.deadlineChanged);
+  const assignmentBody = (c: AssignmentChange) =>
+    `${assignmentName(c)}${c.assignment.deadlineText ? `\n${s.deadline}: ${c.assignment.deadlineText}` : ''}`;
   if (assignments.length <= MAX_INDIVIDUAL.assignments) {
     for (const c of assignments) {
-      specs.push({ type: 'assignments', id: id('assignment'), title: assignmentTitle(c), message: assignmentBody(c), url: c.assignment.url || urls.assignments, priority: 1 });
+      const rows = c.kind === 'deadline' && c.before
+        ? [{ label: s.rowDeadline, before: c.before.deadlineText, after: c.assignment.deadlineText }]
+        : [];
+      specs.push({
+        type: 'assignments',
+        category: 'assignments',
+        id: id('assignment'),
+        title: assignmentTitle(c),
+        message: assignmentBody(c),
+        ...(rows.length ? { rows } : {}),
+        url: c.assignment.url || urls.assignments,
+        priority: 1,
+      });
     }
   } else {
     specs.push({
       type: 'assignments',
+      category: 'assignments',
       id: id('assignments'),
       title: s.assignmentSummary(assignments.length),
       message: summaryBody(assignments.map((c) => `${assignmentTitle(c)}: ${c.assignment.title}`), s),
+      url: urls.assignments,
+      priority: 1,
+    });
+  }
+
+  // ── Deadline reminders (24 h and 2 h before).
+  const reminders = allAssignments
+    .filter((c) => c.kind === 'reminder')
+    .sort((a, b) => (a.assignment.deadlineAt ?? 0) - (b.assignment.deadlineAt ?? 0));
+  const reminderTitle = (c: AssignmentChange) =>
+    s.dueIn(Math.max(1, Math.ceil(((c.assignment.deadlineAt ?? now) - now) / HOUR_MS)));
+  const reminderBody = (c: AssignmentChange) =>
+    `${assignmentName(c)}\n${s.deadline}: ${formatDeadline(c.assignment.deadlineAt ?? now, s, locale)}`;
+  if (reminders.length <= MAX_INDIVIDUAL.reminders) {
+    for (const c of reminders) {
+      specs.push({
+        type: 'assignments',
+        category: 'deadlines',
+        id: id('reminder'),
+        title: reminderTitle(c),
+        message: reminderBody(c),
+        url: c.assignment.url || urls.assignments,
+        priority: c.hoursBefore === 2 ? 2 : 1,
+      });
+    }
+  } else {
+    specs.push({
+      type: 'assignments',
+      category: 'deadlines',
+      id: id('reminders'),
+      title: s.reminderSummary(reminders.length),
+      message: summaryBody(reminders.map((c) => `${assignmentName(c)} · ${formatDeadline(c.assignment.deadlineAt ?? now, s, locale)}`), s),
+      url: urls.assignments,
+      priority: reminders.some((c) => c.hoursBefore === 2) ? 2 : 1,
+    });
+  }
+
+  // ── Answered hand-ins: graded, teacher note, no longer waiting on the teacher.
+  //    Never the grade itself (shoulder-surfing in class).
+  const answered = allAssignments.filter((c) => changeCategory(c) === 'answered');
+  const answeredTitle = (c: AssignmentChange) => (c.kind === 'graded' ? s.graded : c.kind === 'returned' ? s.returned : s.processed);
+  if (answered.length <= MAX_INDIVIDUAL.answered) {
+    for (const c of answered) {
+      const rows = c.kind === 'processed'
+        ? [{ label: s.rowAwaiting, before: c.before?.awaiting || s.none, after: c.assignment.awaiting || s.none }]
+        : [];
+      specs.push({
+        type: 'assignments',
+        category: 'answered',
+        id: id('answered'),
+        title: answeredTitle(c),
+        message: assignmentName(c),
+        ...(rows.length ? { rows } : {}),
+        url: c.assignment.url || urls.assignments,
+        priority: 1,
+      });
+    }
+  } else {
+    specs.push({
+      type: 'assignments',
+      category: 'answered',
+      id: id('answered-summary'),
+      title: s.answeredSummary(answered.length),
+      message: summaryBody(answered.map((c) => `${answeredTitle(c)}: ${c.assignment.title}`), s),
       url: urls.assignments,
       priority: 1,
     });
@@ -236,10 +407,12 @@ export function buildNotifications(
   const grades = changes.filter((c) => c.type === 'grades');
   if (grades.length <= MAX_INDIVIDUAL.grades) {
     for (const c of grades) {
-      specs.push({ type: 'grades', id: id('grade'), title: s.newGrade, message: s.gradeIn(c.grade.fag || c.grade.hold, c.grade.column), url: urls.grades, priority: 1 });
+      specs.push({
+        type: 'grades', category: 'grades', id: id('grade'), title: s.newGrade, message: s.gradeIn(c.grade.fag || c.grade.hold, c.grade.column), url: urls.grades, priority: 1,
+      });
     }
   } else {
-    specs.push({ type: 'grades', id: id('grades'), title: s.gradeSummary(grades.length), message: s.gradeSummaryBody, url: urls.grades, priority: 1 });
+    specs.push({ type: 'grades', category: 'grades', id: id('grades'), title: s.gradeSummary(grades.length), message: s.gradeSummaryBody, url: urls.grades, priority: 1 });
   }
 
   return specs;

@@ -118,6 +118,14 @@ export function extractMessages(doc: Document): ExtractResult<MessageItem[]> {
 
 // ── Assignments ────────────────────────────────────────────────────────
 
+const DEADLINE_RE = /^\d{1,2}\/\d{1,2}-\d{4}\s+\d{2}:\d{2}$/;
+
+/** Non-empty and not one of Lectio's dash placeholders. */
+function isMeaningfulText(value: string): boolean {
+  const text = value.trim();
+  return text.length > 0 && !/^(?:-{1,2}|[–—])$/.test(text);
+}
+
 export function extractAssignments(doc: Document, origin: string): ExtractResult<AssignmentItem[]> {
   const hasGrid = !!doc.getElementById('s_m_Content_Content_ExerciseGV');
   const hasFilter = !!doc.getElementById('s_m_Content_Content_CurrentExerciseFilterCB');
@@ -132,6 +140,12 @@ export function extractAssignments(doc: Document, origin: string): ExtractResult
       status: row.status,
       grade: row.grade,
       url: absolute(origin, row.url),
+      // parseDeadline falls back to "now" for odd text; only trust the real format.
+      ...(DEADLINE_RE.test(row.deadlineText) && !Number.isNaN(row.deadline.getTime())
+        ? { deadlineAt: row.deadline.getTime() }
+        : {}),
+      awaiting: row.awaiting.trim(),
+      hasTeacherNote: isMeaningfulText(row.studentNote),
     };
   });
   return { ok: true, items };

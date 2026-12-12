@@ -3,29 +3,102 @@
 // All state lives in `browser.storage.local` (the existing `storage`
 // permission), shared by every Lectio tab. No manifest changes are needed.
 
+/** A page source the engine fetches (each has its own refetch interval). */
 export type NotifyType = 'schedule' | 'messages' | 'assignments' | 'grades';
 
 export const NOTIFY_TYPES: readonly NotifyType[] = ['schedule', 'messages', 'assignments', 'grades'];
 
+/**
+ * What the student switches on and off: the categories students think in.
+ * Each belongs to one fetch source; a source is fetched while any of its
+ * categories is on.
+ */
+export type NotifyCategory =
+  | 'cancelled'
+  | 'changed'
+  | 'room'
+  | 'messages'
+  | 'assignments'
+  | 'deadlines'
+  | 'answered'
+  | 'grades';
+
+export const NOTIFY_CATEGORIES: readonly NotifyCategory[] = [
+  'cancelled', 'changed', 'room', 'messages', 'assignments', 'deadlines', 'answered', 'grades',
+];
+
+export const CATEGORY_SOURCE: Record<NotifyCategory, NotifyType> = {
+  cancelled: 'schedule',
+  changed: 'schedule',
+  room: 'schedule',
+  messages: 'messages',
+  assignments: 'assignments',
+  deadlines: 'assignments',
+  answered: 'assignments',
+  grades: 'grades',
+};
+
 export type NotifyLocale = 'da' | 'en';
+
+export interface QuietHours {
+  enabled: boolean;
+  /** Local hour 0–23 when quiet starts (inclusive). */
+  start: number;
+  /** Local hour 0–23 when quiet ends (exclusive). Start > end wraps midnight. */
+  end: number;
+}
 
 export interface NotifySettings {
   /** Master switch. OFF by default; only turned on by an explicit user action. */
   enabled: boolean;
+  /**
+   * Legacy per-source switches (v1). Still read once to seed `categories` for
+   * users who turned a whole source off; never written by new code.
+   */
   types: Record<NotifyType, boolean>;
+  categories: Record<NotifyCategory, boolean>;
   /**
    * Also show OS notifications through the Web Notifications API on the
    * lectio.dk origin (asked on click; no extension permission). In-app
    * toasts and the notification center work without it.
    */
   desktop: boolean;
+  /** Toasts and desktop notifications are held back; the bell still fills. */
+  quietHours: QuietHours;
 }
+
+export const DEFAULT_QUIET_HOURS: QuietHours = { enabled: true, start: 22, end: 7 };
 
 export const DEFAULT_NOTIFY_SETTINGS: NotifySettings = {
   enabled: false,
   types: { schedule: true, messages: true, assignments: true, grades: true },
+  categories: {
+    cancelled: true,
+    changed: true,
+    room: true,
+    messages: true,
+    assignments: true,
+    deadlines: true,
+    answered: true,
+    grades: true,
+  },
   desktop: false,
+  quietHours: DEFAULT_QUIET_HOURS,
 };
+
+/** True while `now` (local time) is inside the quiet window. */
+export function isQuietTime(quiet: QuietHours | undefined, now: Date): boolean {
+  if (!quiet?.enabled || quiet.start === quiet.end) return false;
+  const hour = now.getHours();
+  return quiet.start < quiet.end
+    ? hour >= quiet.start && hour < quiet.end
+    : hour >= quiet.start || hour < quiet.end;
+}
+
+/** Is any category of this fetch source switched on? */
+export function sourceEnabled(settings: Pick<NotifySettings, 'categories'>, source: NotifyType): boolean {
+  return NOTIFY_CATEGORIES.some((category) => CATEGORY_SOURCE[category] === source && settings.categories[category]);
+}
 
 /**
  * Who/where to poll, plus the freshness signal that gates every poll. Written
@@ -118,6 +191,15 @@ export interface AssignmentItem {
   grade: string;
   /** Absolute URL of the assignment page. */
   url: string;
+  /** Deadline as epoch ms (local time), when parseable. */
+  deadlineAt?: number;
+  /**
+   * Lectio's "Afventer" column ("Elev"/"Lærer"/blank). Workflow routing only:
+   * never proof of feedback on its own. Missing in v1 snapshots → unknown.
+   */
+  awaiting?: string;
+  /** Whether the teacher's "Elevnote" is non-empty (text itself not stored). */
+  hasTeacherNote?: boolean;
 }
 
 export interface GradeItem {
@@ -168,11 +250,21 @@ export const STORAGE_KEYS = {
 export interface FeedEntry {
   id: string;
   type: NotifyType;
+  /** Finer category (missing on entries written before v2). */
+  category?: NotifyCategory;
   at: number;
   title: string;
   message: string;
+  /** Structured "before → after" lines, e.g. Lokale 204 → 112. */
+  rows?: ChangeRow[];
   url: string;
   read: boolean;
+}
+
+export interface ChangeRow {
+  label: string;
+  before: string;
+  after: string;
 }
 
 export const FEED_LIMIT = 50;

@@ -27,8 +27,8 @@ describe('buildNotifications', () => {
   test('today/tomorrow schedule changes are individual and high priority', () => {
     const specs = buildNotifications([lessonChange('MA', '2026-12-14'), lessonChange('DA', '2026-12-15', 'room')], opts());
     expect(specs.map((s) => [s.title, s.priority, s.type])).toEqual([
-      ['Aflyst: 1x MA', 2, 'schedule'],
-      ['Nyt lokale: 1x DA', 2, 'schedule'],
+      ['Aflyst: 1x MA · mandag 14/12', 2, 'schedule'],
+      ['Nyt lokale: 1x DA · tirsdag 15/12', 2, 'schedule'],
     ]);
     expect(specs[0].message).toBe('I dag 10:00');
     expect(specs[1].message).toBe('I morgen 10:00: lokale 11 → 21');
@@ -46,7 +46,7 @@ describe('buildNotifications', () => {
 
   test('later changes: one is individual, several are one low-priority summary', () => {
     const one = buildNotifications([lessonChange('A', '2026-12-22')], opts());
-    expect(one.map((s) => [s.title, s.priority])).toEqual([['Aflyst: 1x A', 1]]);
+    expect(one.map((s) => [s.title, s.priority])).toEqual([['Aflyst: 1x A · tirsdag 22/12', 1]]);
     const many = buildNotifications(['A', 'B', 'C'].map((k) => lessonChange(k, '2026-12-22')), opts());
     expect(many.map((s) => [s.title, s.priority, s.url])).toEqual([
       ['3 ændringer i dit skema', 0, 'https://www.lectio.dk/lectio/94/SkemaNy.aspx?week=512026'],
@@ -99,12 +99,75 @@ describe('buildNotifications', () => {
 
   test('English locale', () => {
     const [spec] = buildNotifications([lessonChange('MA', '2026-12-14')], opts('en'));
-    expect(spec.title).toBe('Cancelled: 1x MA');
+    expect(spec.title).toBe('Cancelled: 1x MA · Monday 14/12');
     expect(spec.message).toBe('Today 10:00');
   });
 
   test('ids are unique within a batch', () => {
     const specs = buildNotifications([lessonChange('A', '2026-12-14'), message('1'), message('2')], opts());
     expect(new Set(specs.map((s) => s.id)).size).toBe(specs.length);
+  });
+
+  test('before → after rows for room, time and teacher changes', () => {
+    const room = buildNotifications([lessonChange('DA', '2026-12-15', 'room')], opts())[0];
+    expect(room.rows).toEqual([{ label: 'Lokale', before: '11', after: '21' }]);
+    expect(room.category).toBe('room');
+    const moved = lessonChange('MA', '2026-12-15', 'moved');
+    moved.before = { ...moved.lesson, start: '08:10', end: '09:40' };
+    expect(buildNotifications([moved], opts())[0].rows).toEqual([{ label: 'Tid', before: '08:10–09:40', after: '10:00–11:30' }]);
+    const teacher = lessonChange('EN', '2026-12-15', 'teacher', { teachers: ['XYZ'] });
+    expect(buildNotifications([teacher], opts())[0].rows).toEqual([{ label: 'Lærer', before: 'XYZ', after: 'XYZ' }]);
+    expect(buildNotifications([lessonChange('X', '2026-12-15', 'cancelled')], opts())[0].rows).toBeUndefined();
+  });
+
+  test('deadline change carries a Frist row', () => {
+    const [spec] = buildNotifications([{
+      type: 'assignments', kind: 'deadline',
+      assignment: { id: 'ex1', title: 'Essay', hold: '1x DA', deadlineText: '20/12-2026 23:59', status: 'venter', grade: '', url: '' },
+      before: { id: 'ex1', title: 'Essay', hold: '1x DA', deadlineText: '18/12-2026 23:59', status: 'venter', grade: '', url: '' },
+    }], opts());
+    expect(spec.rows).toEqual([{ label: 'Frist', before: '18/12-2026 23:59', after: '20/12-2026 23:59' }]);
+  });
+
+  test('deadline reminders state the real time left and the deadline', () => {
+    const item = (hours: number) => ({
+      id: `ex${hours}`, title: 'Essay', hold: '1x DA', deadlineText: 'x', status: 'venter' as const, grade: '', url: '',
+      deadlineAt: MON.getTime() + hours * 3_600_000,
+    });
+    const specs = buildNotifications([
+      { type: 'assignments', kind: 'reminder', hoursBefore: 24, assignment: item(23) },
+      { type: 'assignments', kind: 'reminder', hoursBefore: 2, assignment: item(0.5) },
+    ], opts());
+    expect(specs.map((s) => [s.title, s.category, s.priority])).toEqual([
+      ['Frist om under en time', 'deadlines', 2],
+      ['Frist om 23 timer', 'deadlines', 1],
+    ]);
+    expect(specs[1].message).toBe('1x DA · Essay\nFrist: tirsdag 15/12 kl. 08:00');
+  });
+
+  test('answered hand-ins never show the grade', () => {
+    const base = { id: 'ex1', title: 'Essay', hold: '1x DA', deadlineText: '', status: 'afleveret' as const, grade: '12', url: '' };
+    const specs = buildNotifications([
+      { type: 'assignments', kind: 'graded', assignment: base },
+      { type: 'assignments', kind: 'processed', assignment: { ...base, id: 'ex2', grade: '', awaiting: '' }, before: { ...base, awaiting: 'Lærer' } },
+    ], opts());
+    expect(specs.map((s) => [s.title, s.message, s.category])).toEqual([
+      ['Opgave bedømt', '1x DA · Essay', 'answered'],
+      ['Venter ikke længere på læreren', '1x DA · Essay', 'answered'],
+    ]);
+    expect(specs[1].rows).toEqual([{ label: 'Afventer', before: 'Lærer', after: '–' }]);
+    expect(specs.some((s) => s.message.includes('12') || s.title.includes('12'))).toBe(false);
+  });
+});
+
+describe('isQuietTime', () => {
+  test('default 22–07 wraps midnight', async () => {
+    const { isQuietTime, DEFAULT_QUIET_HOURS } = await import('./types');
+    const at = (h: number) => new Date(2026, 11, 14, h, 30);
+    expect([21, 22, 23, 0, 6, 7, 12].map((h) => isQuietTime(DEFAULT_QUIET_HOURS, at(h))))
+      .toEqual([false, true, true, true, true, false, false]);
+    expect(isQuietTime({ enabled: false, start: 22, end: 7 }, at(23))).toBe(false);
+    expect(isQuietTime({ enabled: true, start: 12, end: 14 }, at(13))).toBe(true);
+    expect(isQuietTime({ enabled: true, start: 12, end: 14 }, at(14))).toBe(false);
   });
 });

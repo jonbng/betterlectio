@@ -33,7 +33,9 @@ import { isLectioBackgroundPaused, lectioFetch } from '@/lib/lectio-fetch';
 import { readSchoolYear, schoolYearStatus } from '@/lib/school-year';
 import {
   addDaysISO,
+  changeCategory,
   changeSignature,
+  deadlineReminders,
   diffAssignments,
   diffGrades,
   diffMessages,
@@ -54,7 +56,11 @@ import {
   type ExtractResult,
 } from './parse';
 import {
+  CATEGORY_SOURCE,
   DEFAULT_NOTIFY_SETTINGS,
+  DEFAULT_QUIET_HOURS,
+  NOTIFY_CATEGORIES,
+  sourceEnabled,
   FEED_LIMIT,
   type FeedEntry,
   type PollDriver,
@@ -92,6 +98,8 @@ export const TIMING = {
   leaseMs: 2 * MINUTE,
   recentTtlMs: 3 * 24 * 60 * MINUTE,
   fetchTimeoutMs: 20_000,
+  /** Reminders are only computed from an assignment list at most this old. */
+  reminderMaxListAgeMs: 70 * MINUTE,
 };
 
 // ── Storage + fetch abstractions ───────────────────────────────────────
@@ -178,11 +186,19 @@ export interface StoredState {
 export async function loadState(kv: KeyValueStore): Promise<StoredState> {
   const raw = await kv.get([STORAGE_KEYS.settings, STORAGE_KEYS.context, STORAGE_KEYS.state, STORAGE_KEYS.snapshot]);
   const settings = raw[STORAGE_KEYS.settings] as Partial<NotifySettings> | undefined;
+  const types = { ...DEFAULT_NOTIFY_SETTINGS.types, ...settings?.types };
+  // v1 stored only per-source switches: a source turned off seeds all of its
+  // categories off, so upgrading never turns anything back on.
+  const seeded = Object.fromEntries(
+    NOTIFY_CATEGORIES.map((category) => [category, types[CATEGORY_SOURCE[category]] !== false]),
+  ) as NotifySettings['categories'];
   return {
     settings: {
       ...DEFAULT_NOTIFY_SETTINGS,
       ...settings,
-      types: { ...DEFAULT_NOTIFY_SETTINGS.types, ...settings?.types },
+      types,
+      categories: { ...seeded, ...settings?.categories },
+      quietHours: { ...DEFAULT_QUIET_HOURS, ...settings?.quietHours },
     },
     context: (raw[STORAGE_KEYS.context] as LectioContext | undefined) ?? null,
     state: { ...DEFAULT_POLL_STATE, ...(raw[STORAGE_KEYS.state] as Partial<PollState> | undefined) },
@@ -301,9 +317,14 @@ export async function runCycle(deps: EngineDeps, opts: { force?: boolean } = {})
     let permanentError: string | undefined;
     let requests = 0;
 
+    // Recently announced change signatures (de-duplication across polls).
+    const recentRaw = (await deps.kv.get([STORAGE_KEYS.recent]))[STORAGE_KEYS.recent] as Record<string, number> | undefined;
+    const recent: Record<string, number> = {};
+    for (const [sig, at] of Object.entries(recentRaw ?? {})) if (now - at < TIMING.recentTtlMs) recent[sig] = at;
+
     const sourceBackoff = { ...state.sourceBackoffUntil };
     const due = (type: NotifyType) =>
-      settings.types[type]
+      sourceEnabled(settings, type)
       && now >= (sourceBackoff[type] ?? 0)
       && now - (lastFetched[type] ?? 0) >= TIMING.sourceIntervalMs[type] - MINUTE;
     /**
@@ -408,7 +429,12 @@ export async function runCycle(deps: EngineDeps, opts: { force?: boolean } = {})
         failSource('messages');
       }
     }
-    if (due('assignments')) {
+    // A deadline reminder is about to fire: refetch the list first, so work
+    // handed in since the last fetch is never reminded about.
+    const reminderPending = settings.categories.deadlines && !!previous.assignments
+      && now >= (sourceBackoff.assignments ?? 0)
+      && deadlineReminders(previous.assignments.items, now).some((change) => !recent[changeSignature(change)]);
+    if (due('assignments') || reminderPending) {
       const doc = await getDoc(`${base}/OpgaverElev.aspx`);
       const items = doc ? record(extractAssignments(doc, context.origin)) : null;
       if (items) {
@@ -457,11 +483,15 @@ export async function runCycle(deps: EngineDeps, opts: { force?: boolean } = {})
       return { ran: true, notifications: [], changes: [], schoolYearPaused: true };
     }
 
-    // De-duplicate against what we already announced recently.
-    const recentRaw = (await deps.kv.get([STORAGE_KEYS.recent]))[STORAGE_KEYS.recent] as Record<string, number> | undefined;
-    const recent: Record<string, number> = {};
-    for (const [sig, at] of Object.entries(recentRaw ?? {})) if (now - at < TIMING.recentTtlMs) recent[sig] = at;
-    const fresh = changes.filter((change) => !recent[changeSignature(change)]);
+    // Deadline reminders come from the (recent) assignment list, not a diff.
+    if (settings.categories.deadlines && next.assignments && now - next.assignments.takenAt <= TIMING.reminderMaxListAgeMs) {
+      changes.push(...deadlineReminders(next.assignments.items, now));
+    }
+
+    // Only the categories the student wants, minus what we already announced.
+    const fresh = changes
+      .filter((change) => settings.categories[changeCategory(change)] !== false)
+      .filter((change) => !recent[changeSignature(change)]);
     for (const change of fresh) recent[changeSignature(change)] = now;
 
     const notifications = buildNotifications(fresh, {
@@ -498,9 +528,11 @@ export async function runCycle(deps: EngineDeps, opts: { force?: boolean } = {})
       ...notifications.map((spec) => ({
         id: spec.id,
         type: spec.type,
+        category: spec.category,
         at: finishedAt,
         title: spec.title,
         message: spec.message,
+        ...(spec.rows?.length ? { rows: spec.rows } : {}),
         url: spec.url,
         read: false,
       })),
