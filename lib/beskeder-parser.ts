@@ -1,3 +1,4 @@
+import { submitPostBack } from './aspnet-postback';
 // ── Types ──────────────────────────────────────────────────────────────
 
 export interface PersonRef {
@@ -381,34 +382,9 @@ export function parseBeskederFromDOM(doc: Document = document): BeskederPageData
 
 // ── Postback Helpers ───────────────────────────────────────────────────
 
-/** Trigger a Lectio __doPostBack from our component.
- *  Sets the hidden ASP.NET form fields directly and submits the form.
- *  This avoids inline script injection which is blocked by Chrome MV3 CSP. */
+/** Trigger a Lectio __doPostBack from our component (see lib/aspnet-postback.ts). */
 export function doPostBack(eventTarget: string, eventArgument: string): void {
-  const form = document.getElementById('aspnetForm') as HTMLFormElement | null;
-  if (!form) return;
-
-  let target = form.querySelector<HTMLInputElement>('input[name="__EVENTTARGET"]');
-  if (!target) {
-    target = document.createElement('input');
-    target.type = 'hidden';
-    target.name = '__EVENTTARGET';
-    target.id = '__EVENTTARGET';
-    form.appendChild(target);
-  }
-
-  let arg = form.querySelector<HTMLInputElement>('input[name="__EVENTARGUMENT"]');
-  if (!arg) {
-    arg = document.createElement('input');
-    arg.type = 'hidden';
-    arg.name = '__EVENTARGUMENT';
-    arg.id = '__EVENTARGUMENT';
-    form.appendChild(arg);
-  }
-
-  target.value = eventTarget;
-  arg.value = eventArgument;
-  form.submit();
+  submitPostBack(eventTarget, eventArgument);
 }
 
 /** Open a message thread. */

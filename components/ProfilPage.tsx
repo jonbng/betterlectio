@@ -45,12 +45,14 @@ import {
 } from '@/lib/supabase/resources/profile-pictures';
 import { buildReferralUrl } from '@/lib/supabase/resources/referrals';
 import { keyEventRoot } from '@/lib/key-events';
+import { submitPostBack } from '@/lib/aspnet-postback';
 
 type Student = Tables<'students'>;
 
 // ── Helpers ─────────────────────────────────────────────────────────────
 
-function triggerNativeSave(phone: string, email: string, altContact: string) {
+/** Returns false if the postback could not be submitted. */
+function triggerNativeSave(phone: string, email: string, altContact: string): boolean {
   const phoneInput = document.getElementById(
     's_m_Content_Content_phoneno3txt_tb',
   ) as HTMLInputElement | null;
@@ -65,10 +67,8 @@ function triggerNativeSave(phone: string, email: string, altContact: string) {
   if (emailInput) emailInput.value = email;
   if (altContactInput) altContactInput.value = altContact;
 
-  const win = window as unknown as { __doPostBack?: (target: string, arg: string) => void };
-  if (win.__doPostBack) {
-    win.__doPostBack('s$m$Content$Content$stamdataSaveBtn', '');
-  }
+  // window.__doPostBack is not reachable from the content-script world.
+  return submitPostBack('s$m$Content$Content$stamdataSaveBtn', '');
 }
 
 function Skeleton({ className }: { className?: string }) {
@@ -822,7 +822,13 @@ function LectioInfoSection({ data }: { data: ProfilData }) {
                 type="button"
                 onClick={() => {
                   setSaving(true);
-                  triggerNativeSave(phone, email, altContact);
+                  if (!triggerNativeSave(phone, email, altContact)) {
+                    setSaving(false);
+                    return;
+                  }
+                  // The postback reloads the page. If it doesn't navigate
+                  // (blocked, validation), don't leave the button stuck.
+                  window.setTimeout(() => setSaving(false), 15000);
                 }}
                 disabled={saving}
                 className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90 transition-all duration-150 disabled:opacity-50 cursor-pointer active:scale-[0.97]"

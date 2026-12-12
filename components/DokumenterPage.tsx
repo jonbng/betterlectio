@@ -61,6 +61,7 @@ import { useSchoolStudents } from '@/lib/supabase/student-lookup';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { keyEventRoot } from '@/lib/key-events';
+import { submitPostBack } from '@/lib/aspnet-postback';
 
 // ── File icon mapping ───────────────────────────────────────────────────
 
@@ -1336,10 +1337,8 @@ function SortHeader({
     // Trigger sort via ASP.NET postback
     const target = `s$m$Content$Content$DocumentGridView`;
     const arg = `Sort$${column}`;
-    // Use Lectio's native __doPostBack
-    if (typeof (window as any).__doPostBack === 'function') {
-      (window as any).__doPostBack(target, arg);
-    }
+    // window.__doPostBack is not reachable from the content-script world.
+    submitPostBack(target, arg);
   };
 
   return (
