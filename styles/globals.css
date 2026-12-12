@@ -5928,11 +5928,25 @@ html {
     line-height: 1.25;
   }
 
+  /* Words never break mid-word ("Nationa/lisme"): with overflow-wrap:break-word
+     the table's min-content width shrank to a few letters per column, so the
+     width:100% table squeezed every hold column to fit the viewport. With
+     overflow-wrap:normal each column is at least as wide as its longest word;
+     when that no longer fits, #contenttable scrolls sideways (see above). */
   html.il-studieplan-page #il-original-content .yeartable :is(td, th, a, span, div) {
     hyphens: manual;
     -webkit-hyphens: manual;
     word-break: normal;
-    overflow-wrap: break-word;
+    overflow-wrap: normal;
+  }
+
+  /* The floating "Hjælp & Feedback" button sits bottom-right over the content
+     scroller. Give these long native pages room at the end so their last rows
+     (studieplan's Elevtid totals in the right-hand columns) can scroll clear
+     of it. border-box keeps short pages from gaining a scrollbar. */
+  html:is(.il-studieplan-page, .il-modulregnskab-native-page, .il-aktivitet-native-page) #il-original-content {
+    box-sizing: border-box;
+    padding-bottom: 5rem;
   }
 
   html.il-studieplan-page #il-original-content .yeartable thead th,
