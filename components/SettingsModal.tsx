@@ -26,6 +26,7 @@ import { FeatureToggle } from "@/components/settings/FeatureToggle";
 import { SettingsSection } from "@/components/settings/SettingsSection";
 import { HoldMappingEditor } from "@/components/settings/HoldMappingEditor";
 import { CalendarFeedCard } from "@/components/settings/CalendarFeedCard";
+import { NotificationSettings } from "@/components/settings/NotificationSettings";
 import {
   getSettings,
   saveSettings,
@@ -89,6 +90,7 @@ import {
   Loader2,
   UserPlus,
   CalendarSync,
+  Bell,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DesignPlayground } from "@/components/DesignPlayground";
@@ -236,6 +238,7 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
     { id: "sidebar", name: t('settings.nav.sidebar'), icon: PanelLeft },
     { id: "subjects", name: t('settings.nav.subjects'), icon: GraduationCap },
     { id: "calendar", name: t('settings.nav.calendar'), icon: CalendarSync },
+    { id: "notifications", name: t('settings.nav.notifications'), icon: Bell },
     { id: "invite", name: "Inviter", icon: UserPlus },
     { id: "sessions", name: t('settings.nav.sessions'), icon: Shield },
     { id: "advanced", name: t('settings.nav.advanced'), icon: Wrench },
@@ -1167,6 +1170,9 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
             </SettingsSection>
           </div>
         );
+
+      case "notifications":
+        return <NotificationSettings />;
 
       case "invite":
         return (

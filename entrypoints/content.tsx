@@ -43,6 +43,7 @@ import { parseForsideOpgaver } from "@/components/ForsideOpgaverCard";
 import { ForsideDashboard, parseAktuelInfo, parseLektier, parseBeskeder, parseGenericIslands } from "@/components/ForsideDashboard";
 import { ForsideSchedulePanel, fetchScheduleWeek } from "@/components/ForsideScheduleCard";
 import { Toaster } from "@/components/ui/sonner";
+import { maybeShowNotificationPrompt, reportLectioPage, startNotificationDriver } from "@/lib/notifications/tab-driver";
 import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar";
 import { initPreloading } from "@/lib/preload";
 import {
@@ -926,6 +927,25 @@ function initLayoutUnsafe() {
       path: window.location.pathname,
       timestamp: Date.now(),
     });
+  }
+
+  // Lectio change notifications (in-tab only, no extension permissions). Every
+  // authenticated page load re-arms the poller's session-freshness gate; the
+  // poller itself does nothing unless the user turned the feature on.
+  if (currentProfile?.schoolId && currentProfile.studentId) {
+    try {
+      reportLectioPage({
+        schoolId: String(currentProfile.schoolId),
+        elevId: String(currentProfile.studentId),
+        locale: getLocale() === 'en' ? 'en' : 'da',
+      });
+      startNotificationDriver();
+      const welcomeSeen = localStorage.getItem('bl-welcome-popup-seen-v1') === 'true'
+        || localStorage.getItem('il-welcome-popup-seen-v1') === 'true';
+      if (welcomeSeen) void maybeShowNotificationPrompt().catch(() => {});
+    } catch {
+      // Notifications are optional; never let them affect page boot.
+    }
   }
 
   // Website "Log ind med BetterLectio" broker — capture ?bl_login= and

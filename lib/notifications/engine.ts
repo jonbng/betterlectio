@@ -1,0 +1,466 @@
+// Environment-agnostic poll cycle. Triggers:
+//   * tab driver (the only one today; zero manifest changes): runs inside the Lectio
+//     content script while a Lectio tab is open; same-origin fetches and Web
+//     Notifications on lectio.dk.
+//   * (future) a background trigger, e.g. chrome.alarms behind a flag. It is
+//     deliberately NOT implemented: it would need new manifest permissions,
+//     and any required-permission change disables the extension for existing
+//     users until they re-approve. Such a trigger only has to supply an
+//     EngineDeps (storage, fetch, clock) and call runCycle().
+//
+// Safety rules enforced here, for every trigger:
+//   * GET only, a small fixed page set, strictly one request at a time.
+//   * Never follow redirects (`redirect: 'manual'`): a redirect or login page
+//     means "session not usable" → pause until the user visits Lectio again.
+//     We never submit credentials, never mint QR codes, never POST.
+//   * Session freshness gate: only poll if Lectio answered with an
+//     authenticated page within FRESHNESS_MS. Requests replaying an old
+//     autologinkeyV2 against an expired session (possibly racing a tab that
+//     is doing the same) can make Lectio log the user out everywhere, so a
+//     stale session is never touched in the background — the user's next
+//     Lectio page load re-arms polling.
+//   * A storage lease makes concurrent cycles (two tabs, tab + background)
+//     run one at a time.
+
+import { formatLectioWeekParam } from '@/lib/iso-week';
+import {
+  addDaysISO,
+  changeSignature,
+  diffAssignments,
+  diffGrades,
+  diffMessages,
+  diffSchedule,
+  isoWeekKeyOf,
+  localISODate,
+  type Change,
+} from './diff';
+import { buildNotifications, lectioUrls, type NotificationSpec } from './format';
+import {
+  extractAssignments,
+  extractGrades,
+  extractMessages,
+  extractScheduleWeek,
+  isLoginHtml,
+  pageElevId,
+  parseHtml,
+  type ExtractResult,
+} from './parse';
+import {
+  DEFAULT_NOTIFY_SETTINGS,
+  FEED_LIMIT,
+  type FeedEntry,
+  type PollDriver,
+  DEFAULT_POLL_STATE,
+  STORAGE_KEYS,
+  type LectioContext,
+  type LessonItem,
+  type NotifySettings,
+  type NotifyType,
+  type PollState,
+  type Snapshot,
+} from './types';
+
+const MINUTE = 60_000;
+
+export const TIMING = {
+  /** Base time between cycles; each cycle adds ±jitter. */
+  intervalMs: 12 * MINUTE,
+  jitterMs: 2 * MINUTE,
+  /** Must stay below Lectio's idle session timeout (see report: unverified). */
+  freshnessMs: 18 * MINUTE,
+  /** Retry delay after a transient (5xx/network) failure, while still fresh. */
+  retryMs: 3 * MINUTE,
+  /** Minimum age before a source is refetched. */
+  sourceIntervalMs: {
+    schedule: 0,
+    messages: 0,
+    assignments: 55 * MINUTE,
+    grades: 175 * MINUTE,
+  } satisfies Record<NotifyType, number>,
+  /** Pause between consecutive requests in one cycle. */
+  requestGapMs: [700, 1800] as const,
+  /** Retry delay for a source whose page stopped parsing. */
+  brokenSourceRetryMs: 60 * MINUTE,
+  leaseMs: 2 * MINUTE,
+  recentTtlMs: 3 * 24 * 60 * MINUTE,
+  fetchTimeoutMs: 20_000,
+};
+
+// ── Storage + fetch abstractions ───────────────────────────────────────
+
+export interface KeyValueStore {
+  get(keys: string[]): Promise<Record<string, unknown>>;
+  set(items: Record<string, unknown>): Promise<void>;
+}
+
+export type FetchOutcome =
+  | { kind: 'ok'; html: string }
+  | { kind: 'logged-out' }
+  | { kind: 'error'; reason: string; transient: boolean };
+
+export type FetchPage = (url: string) => Promise<FetchOutcome>;
+
+/** GET a Lectio page with the browser's cookies, never following redirects. */
+export async function fetchLectioPage(url: string, timeoutMs = TIMING.fetchTimeoutMs): Promise<FetchOutcome> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, {
+      method: 'GET',
+      credentials: 'include',
+      redirect: 'manual',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
+      return { kind: 'logged-out' };
+    }
+    if (response.status === 429 || response.status >= 500) {
+      return { kind: 'error', reason: `http_${response.status}`, transient: true };
+    }
+    if (!response.ok) return { kind: 'error', reason: `http_${response.status}`, transient: false };
+    const html = await response.text();
+    if (isLoginHtml(html)) return { kind: 'logged-out' };
+    return { kind: 'ok', html };
+  } catch (error) {
+    const aborted = error instanceof Error && error.name === 'AbortError';
+    return { kind: 'error', reason: aborted ? 'timeout' : 'network', transient: true };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export interface EngineDeps {
+  kv: KeyValueStore;
+  fetchPage: FetchPage;
+  now: () => number;
+  sleep: (ms: number) => Promise<void>;
+  random: () => number;
+  driver: PollDriver;
+}
+
+export function defaultEngineDeps(kv: KeyValueStore, driver: EngineDeps['driver']): EngineDeps {
+  return {
+    kv,
+    fetchPage: (url) => fetchLectioPage(url),
+    now: () => Date.now(),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    random: Math.random,
+    driver,
+  };
+}
+
+// ── State helpers ──────────────────────────────────────────────────────
+
+export interface StoredState {
+  settings: NotifySettings;
+  context: LectioContext | null;
+  state: PollState;
+  snapshot: Snapshot | null;
+}
+
+export async function loadState(kv: KeyValueStore): Promise<StoredState> {
+  const raw = await kv.get([STORAGE_KEYS.settings, STORAGE_KEYS.context, STORAGE_KEYS.state, STORAGE_KEYS.snapshot]);
+  const settings = raw[STORAGE_KEYS.settings] as Partial<NotifySettings> | undefined;
+  return {
+    settings: {
+      ...DEFAULT_NOTIFY_SETTINGS,
+      ...settings,
+      types: { ...DEFAULT_NOTIFY_SETTINGS.types, ...settings?.types },
+    },
+    context: (raw[STORAGE_KEYS.context] as LectioContext | undefined) ?? null,
+    state: { ...DEFAULT_POLL_STATE, ...(raw[STORAGE_KEYS.state] as Partial<PollState> | undefined) },
+    snapshot: (raw[STORAGE_KEYS.snapshot] as Snapshot | undefined) ?? null,
+  };
+}
+
+export function isSessionFresh(context: LectioContext | null, now: number): boolean {
+  return !!context && context.lastAuthAt > 0 && now - context.lastAuthAt <= TIMING.freshnessMs;
+}
+
+/**
+ * Called by the content script on every authenticated Lectio page load. This
+ * is the only thing that re-arms polling after a pause, and an owner change
+ * (other student / school) makes the next cycle a silent baseline.
+ */
+export async function recordLectioPage(
+  kv: KeyValueStore,
+  page: Omit<LectioContext, 'lastAuthAt'>,
+  now: number,
+  random: () => number = Math.random,
+): Promise<void> {
+  const { state } = await loadState(kv);
+  const context: LectioContext = { ...page, lastAuthAt: now };
+  const updates: Record<string, unknown> = { [STORAGE_KEYS.context]: context };
+  if (state.status === 'waiting-for-lectio' || state.nextRunAt === undefined) {
+    // Give the page's own bootstrap requests a head start before we poll.
+    updates[STORAGE_KEYS.state] = {
+      ...state,
+      status: 'idle',
+      nextRunAt: now + MINUTE + Math.round(random() * MINUTE),
+    } satisfies PollState;
+  }
+  await kv.set(updates);
+}
+
+async function acquireLease(deps: EngineDeps, owner: string): Promise<boolean> {
+  const now = deps.now();
+  const raw = await deps.kv.get([STORAGE_KEYS.lock]);
+  const lease = raw[STORAGE_KEYS.lock] as { owner: string; until: number } | undefined;
+  if (lease && lease.until > now && lease.owner !== owner) return false;
+  await deps.kv.set({ [STORAGE_KEYS.lock]: { owner, until: now + TIMING.leaseMs } });
+  // Read back after a beat: if another context wrote in between, it wins.
+  await deps.sleep(60);
+  const check = (await deps.kv.get([STORAGE_KEYS.lock]))[STORAGE_KEYS.lock] as { owner: string } | undefined;
+  return check?.owner === owner;
+}
+
+async function releaseLease(deps: EngineDeps, owner: string): Promise<void> {
+  const raw = await deps.kv.get([STORAGE_KEYS.lock]);
+  const lease = raw[STORAGE_KEYS.lock] as { owner: string } | undefined;
+  if (lease?.owner === owner) await deps.kv.set({ [STORAGE_KEYS.lock]: { owner: '', until: 0 } });
+}
+
+// ── The cycle ──────────────────────────────────────────────────────────
+
+export type CycleSkip = 'disabled' | 'no-context' | 'stale-session' | 'not-due' | 'locked';
+
+export interface CycleResult {
+  ran: boolean;
+  skipped?: CycleSkip;
+  notifications: NotificationSpec[];
+  changes: Change[];
+  /** Set when the cycle stopped because Lectio wanted a login. */
+  loggedOut?: boolean;
+}
+
+export function scheduleUrl(context: LectioContext, isoDate: string): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const week = formatLectioWeekParam(new Date(y, m - 1, d));
+  return `${context.origin}/lectio/${context.schoolId}/SkemaNy.aspx?type=elev&elevid=${encodeURIComponent(context.elevId)}&week=${week}`;
+}
+
+function weekParamFor(isoDate: string): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  return formatLectioWeekParam(new Date(y, m - 1, d));
+}
+
+export async function runCycle(deps: EngineDeps, opts: { force?: boolean } = {}): Promise<CycleResult> {
+  const skipped = (reason: CycleSkip): CycleResult => ({ ran: false, skipped: reason, notifications: [], changes: [] });
+  const startedAt = deps.now();
+  const initial = await loadState(deps.kv);
+  if (!initial.settings.enabled) return skipped('disabled');
+  if (!initial.context) return skipped('no-context');
+  if (!isSessionFresh(initial.context, startedAt)) {
+    if (initial.state.status !== 'waiting-for-lectio') {
+      await deps.kv.set({ [STORAGE_KEYS.state]: { ...initial.state, status: 'waiting-for-lectio' } satisfies PollState });
+    }
+    return skipped('stale-session');
+  }
+  if (!opts.force && initial.state.nextRunAt !== undefined && initial.state.nextRunAt > startedAt) return skipped('not-due');
+
+  const leaseOwner = `${deps.driver}:${Math.round(deps.random() * 1e9)}`;
+  if (!(await acquireLease(deps, leaseOwner))) return skipped('locked');
+
+  try {
+    // Re-read under the lease: another context may have just finished a cycle.
+    const current = await loadState(deps.kv);
+    const { settings, state, snapshot: storedSnapshot } = current;
+    if (!current.context || !isSessionFresh(current.context, deps.now())) return skipped('stale-session');
+    let context: LectioContext = current.context;
+    if (!opts.force && state.nextRunAt !== undefined && state.nextRunAt > deps.now()) return skipped('not-due');
+
+    const now = deps.now();
+    const nowDate = new Date(now);
+    const owner = `${context.schoolId}:${context.elevId}`;
+    const previous: Snapshot = storedSnapshot?.owner === owner ? storedSnapshot : { version: 1, owner };
+    const next: Snapshot = { ...previous };
+    const changes: Change[] = [];
+    const lastFetched = { ...state.lastFetched };
+    let loggedOut = false;
+    let transientError: string | undefined;
+    let permanentError: string | undefined;
+    let requests = 0;
+
+    const sourceBackoff = { ...state.sourceBackoffUntil };
+    const due = (type: NotifyType) =>
+      settings.types[type]
+      && now >= (sourceBackoff[type] ?? 0)
+      && now - (lastFetched[type] ?? 0) >= TIMING.sourceIntervalMs[type] - MINUTE;
+    /**
+     * A page that loads but no longer parses (Lectio markup change) is retried
+     * hourly instead of every cycle; other sources keep polling normally so
+     * the session stays fresh. Its old baseline is kept untouched.
+     */
+    const failSource = (type: NotifyType) => {
+      if (permanentError && !loggedOut && !transientError) sourceBackoff[type] = now + TIMING.brokenSourceRetryMs;
+    };
+    const succeedSource = (type: NotifyType) => {
+      lastFetched[type] = now;
+      delete sourceBackoff[type];
+    };
+
+    /** Fetch + identity check. Returns a Document, or null after recording why. */
+    const getDoc = async (url: string): Promise<Document | null> => {
+      if (loggedOut || transientError) return null;
+      if (requests > 0) {
+        const [min, max] = TIMING.requestGapMs;
+        await deps.sleep(min + Math.round(deps.random() * (max - min)));
+      }
+      requests++;
+      const outcome = await deps.fetchPage(url);
+      if (outcome.kind === 'logged-out') {
+        loggedOut = true;
+        return null;
+      }
+      if (outcome.kind === 'error') {
+        if (outcome.transient) transientError = outcome.reason;
+        else permanentError = outcome.reason;
+        return null;
+      }
+      const doc = parseHtml(outcome.html);
+      const elevId = pageElevId(doc);
+      if (elevId && elevId !== context.elevId) {
+        // Someone else is logged in to Lectio in this browser now. Treat like a
+        // logout: stop, and let the next page load set the new owner.
+        loggedOut = true;
+        return null;
+      }
+      if (!elevId) {
+        permanentError = 'identity_missing';
+        return null;
+      }
+      context = { ...context, lastAuthAt: deps.now() };
+      return doc;
+    };
+
+    const record = <T,>(result: ExtractResult<T>): T | null => {
+      if (result.ok) return result.items;
+      permanentError = result.reason;
+      return null;
+    };
+
+    // Schedule: current + next ISO week, both required for a valid section.
+    if (due('schedule')) {
+      const today = localISODate(nowDate);
+      const dates = [today, addDaysISO(today, 7)];
+      const lessons: LessonItem[] = [];
+      let complete = true;
+      for (const date of dates) {
+        const doc = await getDoc(scheduleUrl(context, date));
+        const week = doc ? record(extractScheduleWeek(doc, context.origin)) : null;
+        if (!week) {
+          complete = false;
+          break;
+        }
+        lessons.push(...week.lessons);
+      }
+      if (complete) {
+        const section = { takenAt: now, weeks: dates.map(isoWeekKeyOf), lessons };
+        changes.push(...diffSchedule(previous.schedule, section, nowDate));
+        next.schedule = section;
+        succeedSource('schedule');
+      } else {
+        failSource('schedule');
+      }
+    }
+
+    const base = `${context.origin}/lectio/${context.schoolId}`;
+    if (due('messages')) {
+      const doc = await getDoc(`${base}/beskeder2.aspx?mappeid=-70`);
+      const items = doc ? record(extractMessages(doc)) : null;
+      if (items) {
+        const section = { takenAt: now, items };
+        changes.push(...diffMessages(previous.messages, section, now));
+        next.messages = section;
+        succeedSource('messages');
+      } else {
+        failSource('messages');
+      }
+    }
+    if (due('assignments')) {
+      const doc = await getDoc(`${base}/OpgaverElev.aspx`);
+      const items = doc ? record(extractAssignments(doc, context.origin)) : null;
+      if (items) {
+        const section = { takenAt: now, items };
+        changes.push(...diffAssignments(previous.assignments, section, now));
+        next.assignments = section;
+        succeedSource('assignments');
+      } else {
+        failSource('assignments');
+      }
+    }
+    if (due('grades')) {
+      const doc = await getDoc(`${base}/grades/grade_report.aspx`);
+      const items = doc ? record(extractGrades(doc)) : null;
+      if (items) {
+        const section = { takenAt: now, items };
+        changes.push(...diffGrades(previous.grades, section, now));
+        next.grades = section;
+        succeedSource('grades');
+      } else {
+        failSource('grades');
+      }
+    }
+
+    // De-duplicate against what we already announced recently.
+    const recentRaw = (await deps.kv.get([STORAGE_KEYS.recent]))[STORAGE_KEYS.recent] as Record<string, number> | undefined;
+    const recent: Record<string, number> = {};
+    for (const [sig, at] of Object.entries(recentRaw ?? {})) if (now - at < TIMING.recentTtlMs) recent[sig] = at;
+    const fresh = changes.filter((change) => !recent[changeSignature(change)]);
+    for (const change of fresh) recent[changeSignature(change)] = now;
+
+    const notifications = buildNotifications(fresh, {
+      now: nowDate,
+      locale: context.locale,
+      urls: lectioUrls(context.origin, context.schoolId),
+      weekParamFor,
+      idPrefix: `bl-n-${now.toString(36)}`,
+    });
+
+    const finishedAt = deps.now();
+    const jitter = Math.round((deps.random() * 2 - 1) * TIMING.jitterMs);
+    const failed = loggedOut || !!transientError || !!permanentError;
+    const nextState: PollState = {
+      ...state,
+      status: loggedOut ? 'waiting-for-lectio' : failed ? 'error' : 'ok',
+      consecutiveFailures: failed ? state.consecutiveFailures + 1 : 0,
+      lastRunAt: finishedAt,
+      lastOkAt: failed ? state.lastOkAt : finishedAt,
+      lastFetched,
+      sourceBackoffUntil: sourceBackoff,
+      lastError: loggedOut ? 'logged_out' : transientError ?? permanentError,
+      lastDriver: deps.driver,
+      // Transient (5xx/network): quick retry while the session is still fresh.
+      // The cycle interval itself never grows beyond the freshness window,
+      // otherwise polling would silently stop.
+      nextRunAt: transientError ? finishedAt + TIMING.retryMs : finishedAt + TIMING.intervalMs + jitter,
+    };
+    if (loggedOut) context = { ...context, lastAuthAt: 0 };
+
+    const feedRaw = (await deps.kv.get([STORAGE_KEYS.feed]))[STORAGE_KEYS.feed] as FeedEntry[] | undefined;
+    const feed: FeedEntry[] = [
+      ...notifications.map((spec) => ({
+        id: spec.id,
+        type: spec.type,
+        at: finishedAt,
+        title: spec.title,
+        message: spec.message,
+        url: spec.url,
+        read: false,
+      })),
+      ...(feedRaw ?? []),
+    ].slice(0, FEED_LIMIT);
+
+    await deps.kv.set({
+      ...(notifications.length > 0 ? { [STORAGE_KEYS.feed]: feed } : {}),
+      [STORAGE_KEYS.snapshot]: next,
+      [STORAGE_KEYS.state]: nextState,
+      [STORAGE_KEYS.context]: context,
+      [STORAGE_KEYS.recent]: recent,
+    });
+    return { ran: true, notifications, changes: fresh, loggedOut };
+  } finally {
+    await releaseLease(deps, leaseOwner);
+  }
+}
