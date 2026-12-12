@@ -2458,14 +2458,16 @@ function layoutOverlappingBricksInContainer(container: HTMLElement) {
     }
 
     const numCols = Math.max(...columns) + 1;
+    // Share the column's inner width (0.55em margin each side) with a thin
+    // 0.3em gutter between side-by-side bricks instead of a full 1.1em each,
+    // so overlapping bricks keep as much room as possible.
+    const gutterEm = 0.3;
+    const slot = `((100% - 1.1em - ${(numCols - 1) * gutterEm}em) / ${numCols})`;
     for (let i = 0; i < group.length; i++) {
       const { brick } = group[i];
-      const widthPct = 100 / numCols;
-      const leftPct = widthPct * columns[i];
-
-      brick.style.width = `calc(${widthPct}% - 1.1em)`;
-      brick.style.maxWidth = `calc(${widthPct}% - 1.1em)`;
-      brick.style.left = `calc(${leftPct}% + 0.55em)`;
+      brick.style.width = `calc(${slot})`;
+      brick.style.maxWidth = `calc(${slot})`;
+      brick.style.left = `calc(0.55em + ${columns[i]} * (${slot} + ${gutterEm}em))`;
       brick.classList.add("il-narrow");
     }
   }

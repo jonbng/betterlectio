@@ -5954,4 +5954,43 @@ html {
     color: var(--muted-foreground) !important;
   }
 
+  /* ── Schedule: Lectio's end-of-day label ("20:00") ──
+     Lectio prints the last hour mark in every day column when a week runs
+     late; in the day columns it is noise (and was drawn huge). Keep it only
+     in the time column, sized like the module times. */
+  #il-original-content .s2skema td[data-date] .s2time {
+    display: none !important;
+  }
+
+  #il-original-content .s2skema .s2time {
+    font-size: 0.85rem;
+    line-height: 1;
+  }
+
+  /* The "<name>'s hold og grupper:" label is a div in current Lectio. */
+  #il-original-content .ls-label-block:has(+ #s_m_Content_Content_holdElementLinkList) {
+    display: none !important;
+  }
+
+  /* Overlapping (side-by-side) bricks: let the subject wrap to two lines and
+     the header wrap under it instead of truncating to "Julesange i …". */
+  #il-original-content .s2skemabrik.il-narrow .s2skemabrikInnerContainer.il-enhanced {
+    padding: 0.25rem 0.3rem;
+  }
+
+  #il-original-content .s2skemabrik.il-narrow .il-brick-header {
+    flex-wrap: wrap;
+    row-gap: 0.125rem;
+  }
+
+  #il-original-content .s2skemabrik.il-narrow .il-brick-subject {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    flex: 1 1 0%;
+    min-width: 0;
+  }
+
 }
