@@ -26,6 +26,7 @@ import {
   type TeacherReturnSummary,
 } from '@/lib/opgave-return';
 import { cn } from '@/lib/utils';
+import { getIsoWeekKey } from '@/lib/iso-week';
 import { useTranslation, formatMonth, formatWeekday } from '@/lib/i18n';
 
 // ── Types ──────────────────────────────────────────────────────────────
@@ -50,25 +51,9 @@ export interface OpgaveEntry {
 
 // ── Week helpers ──────────────────────────────────────────────────────
 
-function getISOWeekNumber(date: Date): number {
-  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
-  d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
-  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
-  return Math.ceil(((d.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
-}
-
-function getWeekStart(date: Date): Date {
-  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  const day = d.getDay();
-  const diff = day === 0 ? -6 : 1 - day;
-  d.setDate(d.getDate() + diff);
-  return d;
-}
-
 function getWeekKey(date: Date): string {
-  const ws = getWeekStart(date);
-  const week = getISOWeekNumber(date);
-  return `${ws.getFullYear()}-W${String(week).padStart(2, '0')}`;
+  // ISO week-year, not the Monday's calendar year: 2024-12-30 is 2025-W01.
+  return getIsoWeekKey(date);
 }
 
 function getWeekLabel(weekKey: string, now: Date, labels: { thisWeek: string; nextWeek: string; lastWeek: string; weekNumber: (n: number) => string }): string {

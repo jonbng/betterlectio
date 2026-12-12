@@ -1,5 +1,6 @@
 import { render } from "@/lib/i18n/render";
 import { PageErrorBoundary } from "@/components/PageErrorBoundary";
+import { getIsoWeek, parseLectioWeekParam } from "@/lib/iso-week";
 import type { ComponentChildren } from "preact";
 import { AppSidebar } from "@/components/AppSidebar";
 import { HorizontalNavbar } from "@/components/HorizontalNavbar";
@@ -1845,25 +1846,12 @@ function injectTodayButton() {
   const url = new URL(window.location.href);
   url.searchParams.delete("week");
 
-  // Compute current ISO week param (WWYYYY) to compare against URL
-  const now = new Date();
-  const tmp = new Date(now.getTime());
-  tmp.setHours(0, 0, 0, 0);
-  tmp.setDate(tmp.getDate() + 3 - ((tmp.getDay() + 6) % 7));
-  const week1 = new Date(tmp.getFullYear(), 0, 4);
-  const weekNum =
-    1 +
-    Math.round(
-      ((tmp.getTime() - week1.getTime()) / 86400000 -
-        3 +
-        ((week1.getDay() + 6) % 7)) /
-        7,
-    );
-  const currentWeekParam = `${weekNum}${tmp.getFullYear()}`;
-
-  // Current week if no ?week= param, or if it matches the computed current week
-  const urlWeek = new URLSearchParams(window.location.search).get("week");
-  const isCurrentWeek = !urlWeek || urlWeek === currentWeekParam;
+  // Current week if no ?week= param, or if it matches the current ISO week.
+  // Lectio zero-pads the week (e.g. 012027), so compare parsed values.
+  const current = getIsoWeek(new Date());
+  const urlWeek = parseLectioWeekParam(new URLSearchParams(window.location.search).get("week"));
+  const isCurrentWeek =
+    !urlWeek || (urlWeek.week === current.week && urlWeek.year === current.year);
 
   // Create a .buttonlink wrapper to match Lectio's view buttons
   const wrapper = document.createElement("span");
