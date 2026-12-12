@@ -10,6 +10,7 @@ describe('classifyInstantUrl', () => {
   test('recognises the four swap targets case-insensitively', () => {
     expect(cls('/lectio/94/material_lektieoversigt.aspx')?.page).toBe('lektier');
     expect(cls('/lectio/94/grade_report.aspx?elevid=111')?.page).toBe('karakterer');
+    expect(cls('/lectio/94/grades/grade_report.aspx')?.page).toBe('karakterer');
     expect(cls('/lectio/94/OpgaverElev.aspx')?.page).toBe('opgaver');
     expect(cls('/lectio/94/subnav/fravaerelev.aspx')?.page).toBe('fravaer');
     expect(cls('/lectio/94/subnav/FravaerElev_Fravaersaarsager.aspx')?.page).toBe('fravaer');
@@ -70,6 +71,7 @@ describe('classifyInstantUrl', () => {
     for (const p of [
       '/lectio/94/material_lektieoversigt.aspx',
       '/lectio/94/grade_report.aspx?elevid=111',
+      '/lectio/94/grades/grade_report.aspx',
       '/lectio/94/OpgaverElev.aspx',
       '/lectio/94/subnav/fravaerelev.aspx',
       '/lectio/94/subnav/fravaerelev_fravaersaarsager.aspx',

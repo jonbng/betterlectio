@@ -51,7 +51,7 @@ interface RouteRule {
 
 const RULES: RouteRule[] = [
   { pattern: /^material_lektieoversigt\.aspx$/i, page: 'lektier', target: true, allowedParams: ['prevurl'] },
-  { pattern: /^grade_report\.aspx$/i, page: 'karakterer', target: true, allowedParams: ['prevurl'] },
+  { pattern: /^(?:grades\/)?grade_report\.aspx$/i, page: 'karakterer', target: true, allowedParams: ['prevurl'] },
   { pattern: /^opgaverelev\.aspx$/i, page: 'opgaver', target: true, allowedParams: ['prevurl'] },
   {
     pattern: /^subnav\/fravaerelev(?:_fravaersaarsager)?\.aspx$/i,
