@@ -119,6 +119,21 @@ export function classifyRedirect(location: string, base: URL, schoolId: string |
   }
 }
 
+// ── Grant pinning ─────────────────────────────────────────────────────────
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * The single consented grant the canary may use (Edge secret
+ * LECTIO_CANARY_GRANT_ID), or null when unset/malformed. Null means the
+ * canary must fail closed: record config_missing and send no Lectio request.
+ * There is deliberately no fallback to "some other grant".
+ */
+export function canaryGrantId(raw: string | undefined | null): string | null {
+  const value = (raw ?? "").trim()
+  return UUID_RE.test(value) ? value.toLowerCase() : null
+}
+
 // ── Cookies ───────────────────────────────────────────────────────────────
 
 export function isAutologinCookieName(name: string): boolean {

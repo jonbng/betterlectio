@@ -2,6 +2,9 @@
 //
 // Safety model (the donor is a real student; see the migration header too):
 // - Off unless LECTIO_CANARY_ENABLED=true. Bearer cron secret required.
+// - Pinned to exactly one consented grant (LECTIO_CANARY_GRANT_ID). If it is
+//   unset, malformed, or not an enabled grant, the run is recorded as
+//   skipped/config_missing and no Lectio request is made. No fallback.
 // - Takes the SAME database lease (claimed_until/claim_token) as
 //   lectio-session-keepalive through claim_lectio_session_for_canary, which
 //   refuses while any lease is live or ended < 10 min ago, and refuses when
@@ -30,7 +33,7 @@ import {
   pageStatus,
   type SkeletonDiff,
 } from "../_shared/lectio-canary-analyze.ts"
-import { isAutologinCookieName } from "../_shared/lectio-canary-guard.ts"
+import { canaryGrantId, isAutologinCookieName } from "../_shared/lectio-canary-guard.ts"
 import { type CanaryRunResult, runCanaryFetches } from "../_shared/lectio-canary-runner.ts"
 import type { PageSkeleton } from "../_shared/lectio-skeleton.ts"
 import {
@@ -296,6 +299,23 @@ Deno.serve(async (req: Request) => {
 
   const admin = createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "")
 
+  // Fail closed before anything else touches the donor credential.
+  const grantIdSetting = canaryGrantId(Deno.env.get("LECTIO_CANARY_GRANT_ID"))
+  if (!grantIdSetting) {
+    const { data: cfgRow } = await admin
+      .from("lectio_canary_runs")
+      .insert({ trigger: source, status: "skipped", skip_reason: "config_missing", finished_at: new Date().toISOString() })
+      .select("id")
+      .single()
+    if (cfgRow) {
+      await recordAlerts(admin, Number(cfgRow.id), [{
+        severity: "warn", kind: "canary_config_missing", title: "Canary sprunget over: LECTIO_CANARY_GRANT_ID mangler/ugyldig",
+        pages: [], details: { reason: "config_missing" },
+      }])
+    }
+    return json({ ok: true, skipped: "config_missing" })
+  }
+
   const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString()
   const { count, error: countError } = await admin
     .from("lectio_canary_runs")
@@ -314,7 +334,7 @@ Deno.serve(async (req: Request) => {
   const runId = Number(runRow.id)
 
   const { data: claimData, error: claimError } = await admin.rpc("claim_lectio_session_for_canary", {
-    p_grant_id: Deno.env.get("LECTIO_CANARY_GRANT_ID") || null,
+    p_grant_id: grantIdSetting,
     p_lease_seconds: LEASE_SECONDS,
   })
   const claim = (claimData ?? { status: "claim_failed" }) as Claim
@@ -336,6 +356,12 @@ Deno.serve(async (req: Request) => {
   }
 
   const grantId = claim.grant_id!
+  if (String(grantId).toLowerCase() !== grantIdSetting) {
+    // Cannot happen with the RPC's exact-match filter; refuse anyway, release, and stop.
+    await admin.rpc("release_lectio_session_canary_claim", { p_grant_id: grantId, p_claim_token: claim.claim_token })
+    await finishRun(admin, runId, { status: "skipped", skip_reason: "config_missing" })
+    return json({ ok: false, runId, skipped: "config_missing" }, 500)
+  }
   const claimToken = claim.claim_token!
   const studentId = String(claim.student_id)
   const schoolId = String(claim.school_id)

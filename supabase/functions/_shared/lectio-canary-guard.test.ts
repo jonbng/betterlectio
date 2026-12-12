@@ -3,6 +3,7 @@ import {
   assertCanaryUrlAllowed,
   CANARY_PAGES,
   CanaryGuardError,
+  canaryGrantId,
   canaryCookieHeader,
   canaryPageUrl,
   classifyRedirect,
@@ -211,4 +212,28 @@ Deno.test("runner: 503 / maintenance stops without hammering", async () => {
   const run = await runCanaryFetches({ schoolId: SCHOOL, jar: donorJar(), deadline: 1e9, gapMs: 0, timeoutMs: 15000 }, deps)
   assertEquals(calls.length, 1)
   assertEquals(run.stopReason, "lectio_unavailable")
+})
+
+Deno.test("canaryGrantId fails closed unless an exact UUID is configured", () => {
+  assertEquals(canaryGrantId(undefined), null)
+  assertEquals(canaryGrantId(null), null)
+  assertEquals(canaryGrantId(""), null)
+  assertEquals(canaryGrantId("   "), null)
+  assertEquals(canaryGrantId("true"), null)
+  assertEquals(canaryGrantId("0db505a6-79ac-4d09-b219-a7a8b6fd470d,08c26d66-b27c-4e2a-ae6d-7c11c1e85c02"), null)
+  assertEquals(canaryGrantId("0db505a6-79ac-4d09-b219-a7a8b6fd470"), null)
+  assertEquals(canaryGrantId("' or 1=1 --"), null)
+  assertEquals(canaryGrantId("0db505a6-79ac-4d09-b219-a7a8b6fd470d"), "0db505a6-79ac-4d09-b219-a7a8b6fd470d")
+  assertEquals(canaryGrantId(" 0DB505A6-79AC-4D09-B219-A7A8B6FD470D\n"), "0db505a6-79ac-4d09-b219-a7a8b6fd470d")
+})
+
+Deno.test("lectio-canary passes only the pinned grant id to the claim RPC (no fallback)", async () => {
+  const source = await Deno.readTextFile(new URL("../lectio-canary/index.ts", import.meta.url))
+  assert(source.includes("p_grant_id: grantIdSetting,"))
+  assert(!/LECTIO_CANARY_GRANT_ID"\)\s*\|\|\s*null/.test(source))
+  // The config_missing exit sits before the run cap, the claim and any fetch.
+  const exit = source.indexOf('skipped: "config_missing"')
+  assert(exit > 0)
+  assert(exit < source.indexOf("claim_lectio_session_for_canary\""))
+  assert(exit < source.indexOf("runCanaryFetches({"))
 })
