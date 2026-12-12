@@ -20,6 +20,7 @@ import {
   educationFromDiplomas,
   EXCLUDE,
   hypotheticalWeight,
+  reconcileWithOfficial,
   requiredOnOpenGrades,
   sanitizeWhatIf,
   summarize,
@@ -28,7 +29,9 @@ import {
   type InsightDiplomaLine,
   type InsightGradeRow,
   type ItemSlot,
+  type OfficialExamResult,
   type ProjectionItem,
+  type ResultView,
   type WhatIfState,
 } from '@/lib/grade-insights';
 
@@ -41,6 +44,8 @@ export interface GradeInsightsProps {
     diplomaTypes: { name: string; lines: InsightDiplomaLine[] }[];
   };
   schoolId: string;
+  /** Lectio's own Eksamensresultat, when the page reports one. Always wins. */
+  official?: OfficialExamResult | null;
 }
 
 const WHAT_IF_KEY = 'bl-grade-whatif-v1';
@@ -97,7 +102,7 @@ const SCALE_LABELS = SEVEN_STEP_SCALE.map(formatScaleGrade);
 
 // ── Component ──────────────────────────────────────────────────────────
 
-export function GradeInsights({ data, schoolId }: GradeInsightsProps) {
+export function GradeInsights({ data, schoolId, official = null }: GradeInsightsProps) {
   const { t } = useTranslation();
   const fmt = useNumberFormat();
 
@@ -136,6 +141,7 @@ export function GradeInsights({ data, schoolId }: GradeInsightsProps) {
   const items = useMemo(() => applyWhatIf(projection, whatIf), [projection, whatIf]);
   const base = useMemo(() => summarize(projection, education), [projection, education]);
   const current = useMemo(() => summarize(items, education), [items, education]);
+  const view = useMemo(() => reconcileWithOfficial(current, official, whatIfActive), [current, official, whatIfActive]);
 
   if (projection.length === 0 && whatIf.added.length === 0) return null;
 
@@ -187,13 +193,14 @@ export function GradeInsights({ data, schoolId }: GradeInsightsProps) {
       </div>
 
       {/* Stats */}
-      {current.overall ? (
+      {current.overall && view ? (
         <div className="grid gap-px overflow-hidden px-5 pb-4 pt-4 sm:grid-cols-[1.15fr_1fr_1fr] sm:gap-5">
-          <ExpectedBlock summary={current} base={base} whatIfActive={whatIfActive} fmt={fmt} />
+          <ExpectedBlock summary={current} base={base} view={view} whatIfActive={whatIfActive} fmt={fmt} />
           <LevelsBlock byLevel={current.byLevel} fmt={fmt} />
           <KvotientBlock
             summary={current}
             base={base}
+            view={view}
             whatIfActive={whatIfActive}
             education={education}
             detected={detected}
@@ -279,13 +286,33 @@ function Delta({ from, to, fmt }: { from: number; to: number; fmt: Fmt }) {
   );
 }
 
-function ExpectedBlock({ summary, base, whatIfActive, fmt }: { summary: Summary; base: Summary; whatIfActive: boolean; fmt: Fmt }) {
+function ExpectedBlock({
+  summary,
+  base,
+  view,
+  whatIfActive,
+  fmt,
+}: {
+  summary: Summary;
+  base: Summary;
+  view: ResultView;
+  whatIfActive: boolean;
+  fmt: Fmt;
+}) {
   const { t } = useTranslation();
+  const fromLectio = view.headlineSource === 'lectio';
   const avg = summary.overall!;
-  const hue = averageHue(avg.raw);
+  const hue = averageHue(view.headline);
   return (
     <div className="flex flex-col">
-      <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('gradeInsights.expected')}</span>
+      <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        {fromLectio ? t('gradeInsights.official') : t('gradeInsights.expected')}
+        {fromLectio && (
+          <span className="rounded bg-primary/10 px-1.5 py-px text-[10px] font-semibold normal-case tracking-normal text-primary">
+            {t('gradeInsights.fromLectio')}
+          </span>
+        )}
+      </span>
       <div className="mt-1 flex items-baseline gap-2">
         <span
           className="il-grade-pill text-4xl font-black leading-none tracking-tight tabular-nums"
@@ -294,23 +321,41 @@ function ExpectedBlock({ summary, base, whatIfActive, fmt }: { summary: Summary;
             '--bl-grade-fg-dark': `oklch(0.84 0.1 ${hue})`,
             '--bl-grade-bg-dark': 'transparent',
           } as any}
-          title={fmt(avg.raw, 2)}
+          title={fromLectio ? undefined : fmt(avg.raw, 2)}
         >
-          {fmt(avg.raw)}
+          {fmt(view.headline)}
         </span>
-        <span className="text-sm tabular-nums text-muted-foreground">({fmt(avg.raw, 2)})</span>
-        {whatIfActive && base.overall && <Delta from={base.overall.raw} to={avg.raw} fmt={fmt} />}
+        {!fromLectio && <span className="text-sm tabular-nums text-muted-foreground">({fmt(avg.raw, 2)})</span>}
+        {!fromLectio && whatIfActive && base.overall && <Delta from={base.overall.raw} to={avg.raw} fmt={fmt} />}
       </div>
-      <span className="mt-1.5 text-xs text-muted-foreground">
-        {summary.estimatedItems > 0
-          ? summary.estimatedItems === 1
-            ? t('gradeInsights.includesEstimatesOne')
-            : t('gradeInsights.includesEstimates', { n: summary.estimatedItems })
-          : t('gradeInsights.allFinal')}
-        {summary.estimatedItems > 0 && summary.finalOnly && (
-          <> · {t('gradeInsights.finalOnly', { avg: fmt(summary.finalOnly.raw) })}</>
-        )}
-      </span>
+      {fromLectio ? (
+        view.estimate != null && (
+          <>
+            <span className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs font-medium text-foreground/80">
+              {view.estimateReason === 'whatif'
+                ? t('gradeInsights.estimateWhatIf', { avg: fmt(avg.raw) })
+                : summary.estimatedItems === 1
+                  ? t('gradeInsights.estimateStandpunktOne', { avg: fmt(avg.raw) })
+                  : t('gradeInsights.estimateStandpunkt', { n: summary.estimatedItems, avg: fmt(avg.raw) })}
+              {whatIfActive && base.overall && <Delta from={base.overall.raw} to={avg.raw} fmt={fmt} />}
+            </span>
+            {summary.estimatedItems > 0 && (
+              <span className="mt-0.5 text-xs leading-snug text-muted-foreground">{t('gradeInsights.estimateStandpunktHint')}</span>
+            )}
+          </>
+        )
+      ) : (
+        <span className="mt-1.5 text-xs text-muted-foreground">
+          {summary.estimatedItems > 0
+            ? summary.estimatedItems === 1
+              ? t('gradeInsights.includesEstimatesOne')
+              : t('gradeInsights.includesEstimates', { n: summary.estimatedItems })
+            : t('gradeInsights.allFinal')}
+          {summary.estimatedItems > 0 && summary.finalOnly && (
+            <> · {t('gradeInsights.finalOnly', { avg: fmt(summary.finalOnly.raw) })}</>
+          )}
+        </span>
+      )}
       {summary.passes === false && (
         <span className="mt-1 text-xs font-medium text-[oklch(0.5_0.16_25)] dark:text-[oklch(0.75_0.13_25)]">
           {t('gradeInsights.belowPass')}
@@ -364,6 +409,7 @@ function LevelsBlock({ byLevel, fmt }: { byLevel: Summary['byLevel']; fmt: Fmt }
 function KvotientBlock({
   summary,
   base,
+  view,
   whatIfActive,
   education,
   detected,
@@ -372,6 +418,7 @@ function KvotientBlock({
 }: {
   summary: Summary;
   base: Summary;
+  view: ResultView;
   whatIfActive: boolean;
   education: Education;
   detected: Education;
@@ -399,9 +446,11 @@ function KvotientBlock({
       </div>
       <div className="mt-1 flex items-baseline gap-2">
         <span className="text-3xl font-extrabold leading-none tracking-tight tabular-nums text-foreground">
-          {summary.kvotient != null ? fmt(summary.kvotient) : '–'}
+          {view.kvotient != null ? fmt(view.kvotient) : '–'}
         </span>
-        <span className="text-xs text-muted-foreground">{t('gradeInsights.kvotientHint')}</span>
+        <span className="text-xs text-muted-foreground">
+          {view.kvotientIsEstimate ? t('gradeInsights.kvotientHint') : t('gradeInsights.kvotientFromLectio')}
+        </span>
         {whatIfActive && base.kvotient != null && summary.kvotient != null && (
           <Delta from={base.kvotient} to={summary.kvotient} fmt={fmt} />
         )}

@@ -440,3 +440,96 @@ export function educationFromDiplomas(names: readonly string[]): Education {
   }
   return 'unknown';
 }
+
+// ── Lectio's official number wins ──────────────────────────────────────
+
+/** Lectio's own "Eksamensresultat" line, parsed to numbers. */
+export interface OfficialExamResult {
+  /** "Eksamensresultat ekskl. bonus". */
+  ekskl: number;
+  /** "inkl. evt. bonus", when Lectio shows a different number. */
+  inkl: number | null;
+}
+
+/** Why our own figure differs from Lectio's (what it adds on top). */
+export type EstimateReason = 'standpunkt' | 'whatif';
+
+export interface ResultView {
+  /** The big number. Lectio's official result whenever it reports one. */
+  headline: number;
+  headlineSource: 'lectio' | 'estimate';
+  /**
+   * Our projection shown underneath an official headline, only when it
+   * actually includes something Lectio doesn't (standpunkt guesses or what-if
+   * changes). Null when it would merely restate (or contradict) Lectio.
+   */
+  estimate: number | null;
+  estimateReason: EstimateReason | null;
+  /** Kvote-1 kvotient; `kvotientIsEstimate` when it includes guesses. */
+  kvotient: number | null;
+  kvotientIsEstimate: boolean;
+}
+
+/**
+ * Reconcile our projection with Lectio's official Eksamensresultat. Lectio's
+ * number only counts grades that are already final (the "Linjer på bevis");
+ * ours also counts the latest standpunkt for unfinished subjects. So:
+ * - Lectio reports a result → it is the headline. Our figure is shown only as
+ *   a labelled estimate when it adds standpunkt guesses or what-if changes;
+ *   with everything final it would just duplicate Lectio (or, if our rule
+ *   weights differ, contradict it), so it is hidden.
+ * - No official result → our projection is the headline (an estimate).
+ * - Kvotient: with no guesses we derive it from Lectio's number (Lectio's own
+ *   "inkl. bonus" when shown), otherwise it's our estimate.
+ */
+export function reconcileWithOfficial(
+  summary: GradeSummary,
+  official: OfficialExamResult | null,
+  whatIfActive: boolean,
+): ResultView | null {
+  const ours = summary.overall ? summary.overall.rounded : null;
+  const reason: EstimateReason | null = whatIfActive
+    ? 'whatif'
+    : summary.estimatedItems > 0
+      ? 'standpunkt'
+      : null;
+
+  if (official && Number.isFinite(official.ekskl)) {
+    const estimate = reason && ours != null ? ours : null;
+    const kvotientFromLectio = reason == null;
+    return {
+      headline: official.ekskl,
+      headlineSource: 'lectio',
+      estimate,
+      estimateReason: estimate != null ? reason : null,
+      kvotient: kvotientFromLectio
+        ? official.inkl ?? examResultWithBonus(official.ekskl, summary.bonusFactor)
+        : summary.kvotient,
+      kvotientIsEstimate: !kvotientFromLectio,
+    };
+  }
+
+  if (ours == null) return null;
+  return {
+    headline: ours,
+    headlineSource: 'estimate',
+    estimate: null,
+    estimateReason: null,
+    kvotient: summary.kvotient,
+    kvotientIsEstimate: reason != null,
+  };
+}
+
+/** Parse Lectio's "Eksamensresultat ekskl. bonus: 6,9 … inkl. evt. bonus: 7,2". */
+export function parseOfficialExamResult(text: string | null | undefined): OfficialExamResult | null {
+  if (!text) return null;
+  const num = (s: string | undefined) => (s ? parseDanishNumber(s.replace(/[,.]$/, '')) : null);
+  const ekskl = num(text.match(/ekskl[^:]*:\s*(-?[\d,.]+)/i)?.[1]);
+  const inkl = num(text.match(/inkl[^:]*:\s*(-?[\d,.]+)/i)?.[1]);
+  if (ekskl == null && inkl == null) {
+    const only = num(text.match(/(-?\d+(?:[,.]\d+)?)/)?.[1]);
+    return only != null ? { ekskl: only, inkl: null } : null;
+  }
+  const base = (ekskl ?? inkl)!;
+  return { ekskl: base, inkl: inkl != null && inkl !== base ? inkl : null };
+}

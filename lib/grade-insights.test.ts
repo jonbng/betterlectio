@@ -5,6 +5,8 @@ import {
   countALevels,
   educationFromDiplomas,
   EXCLUDE,
+  parseOfficialExamResult,
+  reconcileWithOfficial,
   requiredOnOpenGrades,
   sanitizeWhatIf,
   splitSubject,
@@ -333,5 +335,93 @@ describe('educationFromDiplomas', () => {
   test('first recognised name wins', () => {
     expect(educationFromDiplomas(['', 'STX v2'])).toBe('stx');
     expect(educationFromDiplomas([])).toBe('unknown');
+  });
+});
+
+describe("reconcileWithOfficial (Lectio's Eksamensresultat wins)", () => {
+  // Mirrors the real case: Lectio counts only the final bevis lines (6,6),
+  // our projection also counts standpunkt guesses for unfinished subjects (6,8).
+  const final = [
+    item({ id: 'bk', subject: 'Billedkunst', level: 'C', value: 7, weight: 1, source: 'diploma' }),
+    item({ id: 'sa', subject: 'Samfundsfag', level: 'C', value: 7, weight: 1, source: 'diploma' }),
+    item({ id: 'sae', subject: 'Samfundsfag', level: 'C', slot: 'eksamen', value: 7, weight: 1, source: 'diploma' }),
+    item({ id: 'asf', subject: 'Almen sprogforståelse', level: null, value: 4, weight: 0.25, source: 'diploma' }),
+    item({ id: 'nv', subject: 'Naturvidenskabeligt grundforløb', level: null, value: 4, weight: 0.25, source: 'diploma' }),
+  ];
+  const guesses = [
+    item({ id: 'fy', subject: 'Fysik', level: 'C', value: 10, weight: 1, source: 'standpunkt' }),
+    item({ id: 'ke', subject: 'Kemi', level: 'B', value: 10, weight: 1.5, source: 'standpunkt' }),
+  ];
+  const official = { ekskl: 6.6, inkl: null };
+
+  test('our final-only average matches Lectio (sanity check of the weights)', () => {
+    expect(summarize(final, 'stx').overall!.rounded).toBe(6.6);
+  });
+
+  test('official result is the headline; ours is a labelled standpunkt estimate', () => {
+    const s = summarize([...final, ...guesses], 'stx');
+    const v = reconcileWithOfficial(s, official, false)!;
+    expect(v.headline).toBe(6.6);
+    expect(v.headlineSource).toBe('lectio');
+    expect(v.estimate).toBe(s.overall!.rounded);
+    expect(v.estimate).not.toBe(6.6);
+    expect(v.estimateReason).toBe('standpunkt');
+    expect(v.kvotientIsEstimate).toBe(true);
+    expect(v.kvotient).toBe(s.kvotient);
+  });
+
+  test('everything final: no second number, kvotient from Lectio', () => {
+    const s = summarize(final, 'stx');
+    const v = reconcileWithOfficial(s, official, false)!;
+    expect(v.headline).toBe(6.6);
+    expect(v.estimate).toBeNull();
+    expect(v.estimateReason).toBeNull();
+    expect(v.kvotient).toBe(6.6);
+    expect(v.kvotientIsEstimate).toBe(false);
+  });
+
+  test('everything final but our rule weights disagree: Lectio still wins, ours hidden', () => {
+    const s = summarize([item({ value: 12, weight: 2 }), item({ value: 2, weight: 1 })], 'stx');
+    const v = reconcileWithOfficial(s, { ekskl: 7.0, inkl: null }, false)!;
+    expect(v.headline).toBe(7.0);
+    expect(v.estimate).toBeNull();
+  });
+
+  test("Lectio's own inkl. bonus is used for the kvotient when shown", () => {
+    const s = summarize(final, 'stx');
+    expect(reconcileWithOfficial(s, { ekskl: 6.6, inkl: 6.8 }, false)!.kvotient).toBe(6.8);
+  });
+
+  test('what-if changes show as an estimate under the official headline', () => {
+    const s = summarize(final, 'stx');
+    const v = reconcileWithOfficial(s, official, true)!;
+    expect(v.headline).toBe(6.6);
+    expect(v.estimateReason).toBe('whatif');
+    expect(v.estimate).toBe(6.6);
+  });
+
+  test('no official result: our projection is the headline, flagged as estimate', () => {
+    const s = summarize([...final, ...guesses], 'stx');
+    const v = reconcileWithOfficial(s, null, false)!;
+    expect(v.headlineSource).toBe('estimate');
+    expect(v.headline).toBe(s.overall!.rounded);
+    expect(v.estimate).toBeNull();
+    expect(v.kvotientIsEstimate).toBe(true);
+  });
+
+  test('nothing to show → null', () => {
+    expect(reconcileWithOfficial(summarize([], 'stx'), null, false)).toBeNull();
+  });
+});
+
+describe('parseOfficialExamResult', () => {
+  test('plain and ekskl/inkl forms', () => {
+    expect(parseOfficialExamResult('Eksamensresultat: 6,6')).toEqual({ ekskl: 6.6, inkl: null });
+    expect(parseOfficialExamResult('Eksamensresultat ekskl. bonus: 6,9 Eksamensresultat inkl. evt. bonus: 7,2')).toEqual({ ekskl: 6.9, inkl: 7.2 });
+    expect(parseOfficialExamResult('ekskl. bonus: 6,9 inkl. evt. bonus: 6,9')).toEqual({ ekskl: 6.9, inkl: null });
+  });
+  test('empty / no number → null', () => {
+    expect(parseOfficialExamResult('')).toBeNull();
+    expect(parseOfficialExamResult('Eksamensresultat')).toBeNull();
   });
 });

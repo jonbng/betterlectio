@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/collapsible';
 import { getHoldHue, getHoldDisplayName } from '@/lib/hold-mapping';
 import { GradeInsights } from '@/components/GradeInsights';
+import { parseOfficialExamResult } from '@/lib/grade-insights';
 import { cn } from '@/lib/utils';
 
 import type {
@@ -721,6 +722,9 @@ export function KaraktererPage({ data, schoolId = '' }: { data: KaraktererData; 
   };
   const groups = groupBySubject(data.grades, data.notes);
   const columnAverages = computeColumnAverages(data.grades, columns);
+  // Lectio's official Eksamensresultat (first Bevistype that reports one).
+  const officialExamResult =
+    data.diplomaTypes.map((d) => parseOfficialExamResult(d.average)).find((r) => r != null) ?? null;
 
   // Check if weighted differs from unweighted (i.e. weights aren't all equal)
   const hasWeightDiff = columns.some((col) => {
@@ -746,7 +750,7 @@ export function KaraktererPage({ data, schoolId = '' }: { data: KaraktererData; 
       />
 
       {/* Computed averages, kvotient and what-if (client-side only) */}
-      <GradeInsights data={data} schoolId={schoolId} />
+      <GradeInsights data={data} schoolId={schoolId} official={officialExamResult} />
 
       {/* Alert banners */}
       {data.alerts.length > 0 && (
