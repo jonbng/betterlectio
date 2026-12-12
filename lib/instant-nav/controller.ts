@@ -319,6 +319,8 @@ export class InstantNavigation {
       const wrapper = this.wrapper();
       if (!container || !wrapper) throw new Error('instant-nav: shell missing');
       const { title } = swapOriginalContent(wrapper, doc);
+      // content.tsx's failsafe reloads instead of revealing this inert DOM.
+      document.documentElement.dataset.blInstantSwapped = '1';
       wrapper.classList.remove('il-activity-rich-text');
       wrapper.hidden = false;
       (window as { __IL_CUSTOM_PAGE_TITLE__?: string | null }).__IL_CUSTOM_PAGE_TITLE__ = null;

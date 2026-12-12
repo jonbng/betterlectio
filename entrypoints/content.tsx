@@ -664,6 +664,12 @@ function safeStep(name: string, fn: () => unknown) {
  * so the native Lectio page underneath becomes visible again.
  */
 function restoreNativePage(addedNodes: Element[]) {
+  // After an instant-navigation swap the native DOM is inert (Lectio's page
+  // scripts never ran for it), so "show native Lectio" means a real reload.
+  if (document.documentElement.dataset.blInstantSwapped === '1') {
+    window.location.reload();
+    return;
+  }
   for (const el of addedNodes) {
     try { render(null, el); } catch { /* ignore */ }
     el.remove();
@@ -1567,9 +1573,8 @@ function reportInstantNavigation(metric: InstantNavMetric, schoolId: string) {
       snapshot_hit: metric.snapshotHit,
       prefetch_hit: metric.prefetchHit,
       extension_version: safeGetManifest()?.version,
-      // Page path only: never the query string (elevid etc.).
-      $current_url: window.location.origin + pathname,
-      $pathname: pathname,
+      // $current_url/$pathname come from posthog.ts auto properties, which
+      // are pathname-only (no query string, no elevid).
     },
   );
 }
