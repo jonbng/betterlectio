@@ -144,6 +144,8 @@ export const en = {
       error: 'Something went wrong. Try again shortly.',
       unavailable: 'Calendar subscription is not available yet.',
       notSignedIn: 'Sign in to Lectio to use calendar subscriptions.',
+      noConnection: "Can't reach BetterLectio right now. Try again later.",
+      retry: 'Try again',
     },
     sessions: {
       title: 'Active sessions',
@@ -224,7 +226,7 @@ export const en = {
       dbName: 'BetterLectio Database',
       dbLoading: 'Loading...',
       dbLoggedIn: 'Logged in',
-      dbNotLoggedIn: 'Not logged in',
+      dbNotLoggedIn: 'Not connected right now',
       dbDescription: 'Backend for upcoming features. Authentication happens automatically in the background.',
       sessionExpires: ' Session expires {date}.',
       developedBy: 'Developed by',

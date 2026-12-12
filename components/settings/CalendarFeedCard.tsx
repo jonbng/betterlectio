@@ -18,7 +18,10 @@ import {
   type CalendarFeedStatus,
 } from '@/lib/calendar-feed';
 
-type LoadState = 'loading' | 'ready' | 'unavailable' | 'signed-out' | 'error';
+// 'no-connection': we know who the student is (they're on a Lectio page), but
+// no BetterLectio session could be made right now — backend unreachable, auth
+// backoff or the daily QR cap. Never tell a logged-in student to log in.
+type LoadState = 'loading' | 'ready' | 'unavailable' | 'no-connection' | 'error';
 type Confirming = null | 'regenerate' | 'disable';
 
 interface CalendarFeedCardProps {
@@ -41,13 +44,11 @@ export function CalendarFeedCard({ schoolId, studentId }: CalendarFeedCardProps)
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState<Confirming>(null);
   const [copied, setCopied] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    if (!schoolId || !studentId) {
-      setLoadState('signed-out');
-      return;
-    }
+    if (!schoolId || !studentId) return;
     setLoadState('loading');
     Promise.all([
       getCalendarFeedStatus(schoolId, studentId),
@@ -62,16 +63,28 @@ export function CalendarFeedCard({ schoolId, studentId }: CalendarFeedCardProps)
       .catch((error) => {
         if (cancelled) return;
         if (error instanceof CalendarFeedUnavailableError) setLoadState('unavailable');
-        else if (error instanceof Error && error.message === 'not_authenticated') setLoadState('signed-out');
+        else if (error instanceof Error && error.message === 'not_authenticated') setLoadState('no-connection');
         else setLoadState('error');
       });
     return () => {
       cancelled = true;
     };
-  }, [schoolId, studentId]);
+  }, [schoolId, studentId, attempt]);
 
-  if (!schoolId || !studentId || loadState === 'signed-out') {
+  // Only when we genuinely don't know the student (no Lectio identity).
+  if (!schoolId || !studentId) {
     return <p className="px-4 py-4 text-sm text-muted-foreground">{t('settings.calendar.notSignedIn')}</p>;
+  }
+  if (loadState === 'no-connection') {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
+        <p className="text-sm text-muted-foreground">{t('settings.calendar.noConnection')}</p>
+        <Button variant="outline" size="sm" onClick={() => setAttempt((n) => n + 1)}>
+          <RefreshCw className="size-3.5" />
+          {t('settings.calendar.retry')}
+        </Button>
+      </div>
+    );
   }
   if (loadState === 'loading') {
     return (

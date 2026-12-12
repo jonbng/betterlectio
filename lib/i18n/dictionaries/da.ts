@@ -142,6 +142,8 @@ export const da = {
       error: 'Noget gik galt. Prøv igen om lidt.',
       unavailable: 'Kalender-abonnement er ikke tilgængeligt endnu.',
       notSignedIn: 'Log ind i Lectio for at bruge kalender-abonnement.',
+      noConnection: 'Kan ikke forbinde til BetterLectio lige nu. Prøv igen senere.',
+      retry: 'Prøv igen',
     },
     sessions: {
       title: 'Aktive sessioner',
@@ -222,7 +224,7 @@ export const da = {
       dbName: 'BetterLectio Database',
       dbLoading: 'Indlæser...',
       dbLoggedIn: 'Logget ind',
-      dbNotLoggedIn: 'Ikke logget ind',
+      dbNotLoggedIn: 'Ikke forbundet lige nu',
       dbDescription: 'Backend til kommende funktioner. Autentificering sker automatisk i baggrunden.',
       sessionExpires: ' Session udløber {date}.',
       developedBy: 'Udviklet af',
