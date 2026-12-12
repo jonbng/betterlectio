@@ -1,0 +1,148 @@
+{
+  "page": "fravaer-overview",
+  "fixture": "fixtures/fravaer-overview/24.092-synthetic-4cell.html",
+  "lectioVersion": "24.092",
+  "corrections": [],
+  "model": {
+    "period": {
+      "start": "1/8-2026",
+      "end": "16/12-2026"
+    },
+    "holds": [
+      {
+        "hold": "1a Ma",
+        "holdElementId": "20000000001",
+        "regular": {
+          "period": {
+            "pct": "25,0%",
+            "fraction": "2/8"
+          },
+          "assessed": {
+            "pct": "12,5%",
+            "fraction": "5/40"
+          },
+          "year": {
+            "pct": "6,3%",
+            "fraction": "5/80"
+          }
+        },
+        "written": {
+          "period": {
+            "pct": "0,0%",
+            "fraction": "0/2"
+          },
+          "assessed": {
+            "pct": "10,0%",
+            "fraction": "1/10"
+          },
+          "year": {
+            "pct": "5,0%",
+            "fraction": "1/20"
+          }
+        }
+      },
+      {
+        "hold": "1a En",
+        "holdElementId": "20000000002",
+        "regular": {
+          "period": {
+            "pct": "0,0%",
+            "fraction": "0/6"
+          },
+          "assessed": {
+            "pct": "0,0%",
+            "fraction": "0/30"
+          },
+          "year": {
+            "pct": "0,0%",
+            "fraction": "0/60"
+          }
+        },
+        "written": {
+          "period": {
+            "pct": null,
+            "fraction": null
+          },
+          "assessed": {
+            "pct": null,
+            "fraction": null
+          },
+          "year": {
+            "pct": null,
+            "fraction": null
+          }
+        }
+      },
+      {
+        "hold": "1a Fy",
+        "holdElementId": "20000000003",
+        "regular": {
+          "period": {
+            "pct": null,
+            "fraction": "1/8"
+          },
+          "assessed": {
+            "pct": "2,9%",
+            "fraction": null
+          },
+          "year": {
+            "pct": null,
+            "fraction": null
+          }
+        },
+        "written": {
+          "period": {
+            "pct": null,
+            "fraction": null
+          },
+          "assessed": {
+            "pct": null,
+            "fraction": "1,5/15"
+          },
+          "year": {
+            "pct": null,
+            "fraction": null
+          }
+        }
+      }
+    ],
+    "totals": {
+      "regular": {
+        "period": {
+          "pct": "9,1%",
+          "fraction": "2/22"
+        },
+        "assessed": {
+          "pct": "5,7%",
+          "fraction": "6/105"
+        },
+        "year": {
+          "pct": "2,9%",
+          "fraction": "6/210"
+        }
+      },
+      "written": {
+        "period": {
+          "pct": "0,0%",
+          "fraction": "0/5"
+        },
+        "assessed": {
+          "pct": "4,0%",
+          "fraction": "1/25"
+        },
+        "year": {
+          "pct": "2,0%",
+          "fraction": "1/50"
+        }
+      }
+    },
+    "warnings": [
+      {
+        "date": "2-12-2026",
+        "initials": "TL",
+        "type": "Andet",
+        "note": "Samtale om fravær"
+      }
+    ]
+  }
+}

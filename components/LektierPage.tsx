@@ -13,14 +13,14 @@ import { inferYearForDayMonth, toLocalISODate } from '@/lib/local-date';
 
 // ── Types ──────────────────────────────────────────────────────────────
 
-interface HomeworkItem {
+export interface HomeworkItem {
   text: string;
   fileUrl: string | null;
   activityUrl: string | null;
   note: string | null;
 }
 
-interface LektierEntry {
+export interface LektierEntry {
   entryId: string | null;
   dateText: string;
   date: Date;
@@ -253,6 +253,11 @@ function parseContextCardMeta(activityLink: HTMLAnchorElement) {
 
 // ── Homework cell parser ───────────────────────────────────────────────
 
+// Numeric node types instead of the `Node` global so the parser also runs
+// outside a browser (corpus tests use linkedom).
+const ELEMENT_NODE = 1;
+const TEXT_NODE = 3;
+
 function parseHomeworkCell(cell: HTMLTableCellElement) {
   const items: HomeworkItem[] = [];
   const noteTexts: string[] = [];
@@ -262,7 +267,7 @@ function parseHomeworkCell(cell: HTMLTableCellElement) {
   while (i < children.length) {
     const node = children[i];
 
-    if (node.nodeType === Node.ELEMENT_NODE) {
+    if (node.nodeType === ELEMENT_NODE) {
       const el = node as HTMLElement;
 
       if (el.tagName === 'A') {
@@ -281,7 +286,7 @@ function parseHomeworkCell(cell: HTMLTableCellElement) {
         let j = i + 1;
         while (j < children.length) {
           const next = children[j];
-          if (next.nodeType === Node.TEXT_NODE) {
+          if (next.nodeType === TEXT_NODE) {
             text += next.textContent || '';
             j++;
           } else {
@@ -307,7 +312,7 @@ function parseHomeworkCell(cell: HTMLTableCellElement) {
         }
       }
       // Skip <br>, other elements
-    } else if (node.nodeType === Node.TEXT_NODE) {
+    } else if (node.nodeType === TEXT_NODE) {
       const text = node.textContent?.trim();
       if (text && text.length > 3) {
         noteTexts.push(text);
@@ -343,12 +348,12 @@ function groupByDay(entries: LektierEntry[]): LektierDay[] {
 
 // ── DOM parser (exported) ──────────────────────────────────────────────
 
-export function parseLektierFromDOM(): LektierEntry[] {
-  const explicitTable = document.querySelector<HTMLTableElement>(
+export function parseLektierFromDOM(root: ParentNode = document): LektierEntry[] {
+  const explicitTable = root.querySelector<HTMLTableElement>(
     '#s_m_Content_Content_MaterialLektieOverblikGV'
   );
   const fallbackTables = Array.from(
-    document.querySelectorAll<HTMLTableElement>('table')
+    root.querySelectorAll<HTMLTableElement>('table')
   );
   const table =
     explicitTable ||

@@ -1,0 +1,187 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "page": "beskeder-list",
+      "fixture": "fixtures/beskeder-list/24.031-real-ulaeste.html",
+      "golden": "goldens/beskeder-list/24.031-real-ulaeste.json",
+      "lectioVersion": "24.031",
+      "variant": "real-ulaeste",
+      "kind": "real",
+      "capturedAt": "2026-09-15T13:40"
+    },
+    {
+      "page": "beskeder-list",
+      "fixture": "fixtures/beskeder-list/24.092-real.html",
+      "golden": "goldens/beskeder-list/24.092-real.json",
+      "lectioVersion": "24.092",
+      "variant": "real",
+      "kind": "real",
+      "capturedAt": "2026-12-12T18:25"
+    },
+    {
+      "page": "forside",
+      "fixture": "fixtures/forside/24.031-real.html",
+      "golden": "goldens/forside/24.031-real.json",
+      "lectioVersion": "24.031",
+      "variant": "real",
+      "kind": "real",
+      "capturedAt": "2026-09-15T13:40"
+    },
+    {
+      "page": "forside",
+      "fixture": "fixtures/forside/24.092-real.html",
+      "golden": "goldens/forside/24.092-real.json",
+      "lectioVersion": "24.092",
+      "variant": "real",
+      "kind": "real",
+      "capturedAt": "2026-12-12T18:21"
+    },
+    {
+      "page": "fravaer-aarsager",
+      "fixture": "fixtures/fravaer-aarsager/24.031-real.html",
+      "golden": "goldens/fravaer-aarsager/24.031-real.json",
+      "lectioVersion": "24.031",
+      "variant": "real",
+      "kind": "real",
+      "capturedAt": "2026-09-15T13:40"
+    },
+    {
+      "page": "fravaer-aarsager",
+      "fixture": "fixtures/fravaer-aarsager/24.092-real.html",
+      "golden": "goldens/fravaer-aarsager/24.092-real.json",
+      "lectioVersion": "24.092",
+      "variant": "real",
+      "kind": "real",
+      "capturedAt": "2026-12-12T18:25"
+    },
+    {
+      "page": "fravaer-overview",
+      "fixture": "fixtures/fravaer-overview/24.031-real.html",
+      "golden": "goldens/fravaer-overview/24.031-real.json",
+      "lectioVersion": "24.031",
+      "variant": "real",
+      "kind": "real",
+      "capturedAt": "2026-09-15T13:40"
+    },
+    {
+      "page": "fravaer-overview",
+      "fixture": "fixtures/fravaer-overview/24.092-real.html",
+      "golden": "goldens/fravaer-overview/24.092-real.json",
+      "lectioVersion": "24.092",
+      "variant": "real",
+      "kind": "real",
+      "capturedAt": "2026-12-12T18:25"
+    },
+    {
+      "page": "fravaer-overview",
+      "fixture": "fixtures/fravaer-overview/24.092-synthetic-4cell.html",
+      "golden": "goldens/fravaer-overview/24.092-synthetic-4cell.json",
+      "lectioVersion": "24.092",
+      "variant": "synthetic-4cell",
+      "kind": "synthetic",
+      "capturedAt": "2026-12-16T12:00",
+      "description": "Lectio 24.092 4-cell rows: written group has a single Opgjort column; one row without written value, one row without tooltips, an Ej hold row and a bold Samlet row."
+    },
+    {
+      "page": "grades-report",
+      "fixture": "fixtures/grades-report/24.031-real.html",
+      "golden": "goldens/grades-report/24.031-real.json",
+      "lectioVersion": "24.031",
+      "variant": "real",
+      "kind": "real",
+      "capturedAt": "2026-09-15T13:40"
+    },
+    {
+      "page": "grades-report",
+      "fixture": "fixtures/grades-report/24.092-real.html",
+      "golden": "goldens/grades-report/24.092-real.json",
+      "lectioVersion": "24.092",
+      "variant": "real",
+      "kind": "real",
+      "capturedAt": "2026-12-12T18:25"
+    },
+    {
+      "page": "lektier",
+      "fixture": "fixtures/lektier/24.031-real.html",
+      "golden": "goldens/lektier/24.031-real.json",
+      "lectioVersion": "24.031",
+      "variant": "real",
+      "kind": "real",
+      "capturedAt": "2026-09-15T13:40"
+    },
+    {
+      "page": "lektier",
+      "fixture": "fixtures/lektier/24.092-real.html",
+      "golden": "goldens/lektier/24.092-real.json",
+      "lectioVersion": "24.092",
+      "variant": "real",
+      "kind": "real",
+      "capturedAt": "2026-12-12T18:24"
+    },
+    {
+      "page": "opgaver-list",
+      "fixture": "fixtures/opgaver-list/24.031-real.html",
+      "golden": "goldens/opgaver-list/24.031-real.json",
+      "lectioVersion": "24.031",
+      "variant": "real",
+      "kind": "real",
+      "capturedAt": "2026-09-15T13:40"
+    },
+    {
+      "page": "opgaver-list",
+      "fixture": "fixtures/opgaver-list/24.092-real.html",
+      "golden": "goldens/opgaver-list/24.092-real.json",
+      "lectioVersion": "24.092",
+      "variant": "real",
+      "kind": "real",
+      "capturedAt": "2026-12-12T18:24"
+    },
+    {
+      "page": "schedule-week",
+      "fixture": "fixtures/schedule-week/24.031-real-7day.html",
+      "golden": "goldens/schedule-week/24.031-real-7day.json",
+      "lectioVersion": "24.031",
+      "variant": "real-7day",
+      "kind": "real",
+      "capturedAt": "2026-09-15T13:40"
+    },
+    {
+      "page": "schedule-week",
+      "fixture": "fixtures/schedule-week/24.031-real-multiday.html",
+      "golden": "goldens/schedule-week/24.031-real-multiday.json",
+      "lectioVersion": "24.031",
+      "variant": "real-multiday",
+      "kind": "real",
+      "capturedAt": "2026-09-15T13:40"
+    },
+    {
+      "page": "schedule-week",
+      "fixture": "fixtures/schedule-week/24.092-real-7day.html",
+      "golden": "goldens/schedule-week/24.092-real-7day.json",
+      "lectioVersion": "24.092",
+      "variant": "real-7day",
+      "kind": "real",
+      "capturedAt": "2026-12-12T18:24"
+    },
+    {
+      "page": "schedule-week",
+      "fixture": "fixtures/schedule-week/24.092-real-w51.html",
+      "golden": "goldens/schedule-week/24.092-real-w51.json",
+      "lectioVersion": "24.092",
+      "variant": "real-w51",
+      "kind": "real",
+      "capturedAt": "2026-12-12T18:24"
+    },
+    {
+      "page": "schedule-week",
+      "fixture": "fixtures/schedule-week/24.092-synthetic-edge.html",
+      "golden": "goldens/schedule-week/24.092-synthetic-edge.json",
+      "lectioVersion": "24.092",
+      "variant": "synthetic-edge",
+      "kind": "synthetic",
+      "capturedAt": "2026-12-16T12:00",
+      "description": "7-day week (Mon-Sun) with a weekend lesson, a changed and a cancelled lesson, an exam brick (s2bgboxeksamen, PRH id), a 3-day multi-day brick (Thu-Sat), a day remark (s2dagsbemaerkning, no id) and an all-day info chip with an id."
+    }
+  ]
+}

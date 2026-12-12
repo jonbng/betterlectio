@@ -1,0 +1,30 @@
+{
+  "page": "lektier",
+  "fixture": "fixtures/lektier/24.031-real.html",
+  "lectioVersion": "24.031",
+  "corrections": [],
+  "model": [
+    {
+      "id": "47594534439",
+      "dateText": "ti 22/9",
+      "date": "2026-09-22",
+      "activityUrl": "/lectio/999/aktivitet/aktivitetforside2.aspx?absid=47594534439&prevurl=material_lektieoversigt.aspx&elevid=61616129685",
+      "hold": "2v Ma",
+      "teacherName": "Akan Zemunupef Kevufi",
+      "teacherInitials": "UF",
+      "room": "20",
+      "timeRange": "12:25-14:05",
+      "module": "3. modul",
+      "activityTitle": "Apamalumiduzo",
+      "items": [
+        {
+          "text": "Gevoveko ofugetipo",
+          "fileUrl": null,
+          "activityUrl": "/lectio/999/aktivitet/aktivitetforside2.aspx?id=90980108789&prevurl=material_lektieoversigt.aspx&elevid=61616129685#hw45344552079",
+          "note": null
+        }
+      ],
+      "note": "- sugogozo\n\n- vifamafol og furedikuru"
+    }
+  ]
+}

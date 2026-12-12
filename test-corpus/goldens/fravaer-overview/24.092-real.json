@@ -1,0 +1,436 @@
+{
+  "page": "fravaer-overview",
+  "fixture": "fixtures/fravaer-overview/24.092-real.html",
+  "lectioVersion": "24.092",
+  "corrections": [],
+  "model": {
+    "period": {
+      "start": "12/11-2026",
+      "end": "12/12-2026"
+    },
+    "holds": [
+      {
+        "hold": "2g SP 2",
+        "holdElementId": "43356612588",
+        "regular": {
+          "period": {
+            "pct": "0,0%",
+            "fraction": "0/8"
+          },
+          "assessed": {
+            "pct": "6,4%",
+            "fraction": "10/24"
+          },
+          "year": {
+            "pct": "28,9%",
+            "fraction": "20/60"
+          }
+        },
+        "written": {
+          "period": {
+            "pct": "24,1%",
+            "fraction": "4/6"
+          },
+          "assessed": {
+            "pct": "11,2%",
+            "fraction": "1/15"
+          },
+          "year": {
+            "pct": "12,4%",
+            "fraction": "20/25"
+          }
+        }
+      },
+      {
+        "hold": "2g3g la",
+        "holdElementId": "50694941231",
+        "regular": {
+          "period": {
+            "pct": "0,0%",
+            "fraction": "0/5"
+          },
+          "assessed": {
+            "pct": "24,1%",
+            "fraction": "18/20"
+          },
+          "year": {
+            "pct": "15,3%",
+            "fraction": "10/40"
+          }
+        },
+        "written": {
+          "period": {
+            "pct": null,
+            "fraction": null
+          },
+          "assessed": {
+            "pct": null,
+            "fraction": null
+          },
+          "year": {
+            "pct": null,
+            "fraction": null
+          }
+        }
+      },
+      {
+        "hold": "2v BI",
+        "holdElementId": "81042864530",
+        "regular": {
+          "period": {
+            "pct": "0,0%",
+            "fraction": "0/8"
+          },
+          "assessed": {
+            "pct": "6,4%",
+            "fraction": "10/24"
+          },
+          "year": {
+            "pct": "28,9%",
+            "fraction": "41/58"
+          }
+        },
+        "written": {
+          "period": {
+            "pct": "0,0%",
+            "fraction": "0/5"
+          },
+          "assessed": {
+            "pct": "0,0%",
+            "fraction": "0/15"
+          },
+          "year": {
+            "pct": "0,0%",
+            "fraction": "0/35"
+          }
+        }
+      },
+      {
+        "hold": "2v DA",
+        "holdElementId": "30108267778",
+        "regular": {
+          "period": {
+            "pct": "15,9%",
+            "fraction": "1/3"
+          },
+          "assessed": {
+            "pct": "10,8%",
+            "fraction": "3/16"
+          },
+          "year": {
+            "pct": "3,5%",
+            "fraction": "32/37"
+          }
+        },
+        "written": {
+          "period": {
+            "pct": null,
+            "fraction": null
+          },
+          "assessed": {
+            "pct": "0,0%",
+            "fraction": "0/5"
+          },
+          "year": {
+            "pct": "0,0%",
+            "fraction": "0/30"
+          }
+        }
+      },
+      {
+        "hold": "2v En",
+        "holdElementId": "83285462447",
+        "regular": {
+          "period": {
+            "pct": "0,0%",
+            "fraction": "0/5"
+          },
+          "assessed": {
+            "pct": "6,1%",
+            "fraction": "14/23"
+          },
+          "year": {
+            "pct": "28,9%",
+            "fraction": "7/59"
+          }
+        },
+        "written": {
+          "period": {
+            "pct": "0,0%",
+            "fraction": "0/3"
+          },
+          "assessed": {
+            "pct": "0,0%",
+            "fraction": "0/13"
+          },
+          "year": {
+            "pct": "0,0%",
+            "fraction": "0/31"
+          }
+        }
+      },
+      {
+        "hold": "2v UN",
+        "holdElementId": "85499205257",
+        "regular": {
+          "period": {
+            "pct": null,
+            "fraction": null
+          },
+          "assessed": {
+            "pct": "21,2%",
+            "fraction": "3/11"
+          },
+          "year": {
+            "pct": "33,8%",
+            "fraction": "1/17"
+          }
+        },
+        "written": {
+          "period": {
+            "pct": null,
+            "fraction": null
+          },
+          "assessed": {
+            "pct": null,
+            "fraction": null
+          },
+          "year": {
+            "pct": null,
+            "fraction": null
+          }
+        }
+      },
+      {
+        "hold": "2v fy",
+        "holdElementId": "45961005283",
+        "regular": {
+          "period": {
+            "pct": "0,0%",
+            "fraction": "0/5"
+          },
+          "assessed": {
+            "pct": "11,4%",
+            "fraction": "8,9/15"
+          },
+          "year": {
+            "pct": "0,6%",
+            "fraction": "2,7/38"
+          }
+        },
+        "written": {
+          "period": {
+            "pct": null,
+            "fraction": null
+          },
+          "assessed": {
+            "pct": "0,0%",
+            "fraction": "0/1,5"
+          },
+          "year": {
+            "pct": "0,0%",
+            "fraction": "0/10"
+          }
+        }
+      },
+      {
+        "hold": "2v HI",
+        "holdElementId": "39816805532",
+        "regular": {
+          "period": {
+            "pct": "14,5%",
+            "fraction": "1/4"
+          },
+          "assessed": {
+            "pct": "29,9%",
+            "fraction": "7/15"
+          },
+          "year": {
+            "pct": "31,3%",
+            "fraction": "24/31"
+          }
+        },
+        "written": {
+          "period": {
+            "pct": null,
+            "fraction": null
+          },
+          "assessed": {
+            "pct": null,
+            "fraction": null
+          },
+          "year": {
+            "pct": null,
+            "fraction": null
+          }
+        }
+      },
+      {
+        "hold": "2v id",
+        "holdElementId": "69911270879",
+        "regular": {
+          "period": {
+            "pct": "0,0%",
+            "fraction": "0/4"
+          },
+          "assessed": {
+            "pct": "3,3%",
+            "fraction": "9/13"
+          },
+          "year": {
+            "pct": "21,6%",
+            "fraction": "27/29"
+          }
+        },
+        "written": {
+          "period": {
+            "pct": null,
+            "fraction": null
+          },
+          "assessed": {
+            "pct": null,
+            "fraction": null
+          },
+          "year": {
+            "pct": null,
+            "fraction": null
+          }
+        }
+      },
+      {
+        "hold": "2v Ke",
+        "holdElementId": "83988978962",
+        "regular": {
+          "period": {
+            "pct": "15,5%",
+            "fraction": "1,82/8"
+          },
+          "assessed": {
+            "pct": "33,5%",
+            "fraction": "17,20/29"
+          },
+          "year": {
+            "pct": "11,4%",
+            "fraction": "52,78/68"
+          }
+        },
+        "written": {
+          "period": {
+            "pct": "0,0%",
+            "fraction": "0/2,5"
+          },
+          "assessed": {
+            "pct": "0,0%",
+            "fraction": "0/11"
+          },
+          "year": {
+            "pct": "0,0%",
+            "fraction": "0/33,5"
+          }
+        }
+      },
+      {
+        "hold": "2v ar",
+        "holdElementId": "73159174748",
+        "regular": {
+          "period": {
+            "pct": "14,5%",
+            "fraction": "0,53/1"
+          },
+          "assessed": {
+            "pct": "10,8%",
+            "fraction": "1,35/2"
+          },
+          "year": {
+            "pct": "10,8%",
+            "fraction": "1,35/2"
+          }
+        },
+        "written": {
+          "period": {
+            "pct": null,
+            "fraction": null
+          },
+          "assessed": {
+            "pct": null,
+            "fraction": null
+          },
+          "year": {
+            "pct": null,
+            "fraction": null
+          }
+        }
+      },
+      {
+        "hold": "2v Ma",
+        "holdElementId": "17840054937",
+        "regular": {
+          "period": {
+            "pct": "26,5%",
+            "fraction": "0,6/8"
+          },
+          "assessed": {
+            "pct": "28,1%",
+            "fraction": "8/35"
+          },
+          "year": {
+            "pct": "29,9%",
+            "fraction": "71/75"
+          }
+        },
+        "written": {
+          "period": {
+            "pct": "0,0%",
+            "fraction": "0/8"
+          },
+          "assessed": {
+            "pct": "0,0%",
+            "fraction": "0/28"
+          },
+          "year": {
+            "pct": "0,0%",
+            "fraction": "0/50"
+          }
+        }
+      }
+    ],
+    "totals": {
+      "regular": {
+        "period": {
+          "pct": "31,9%",
+          "fraction": "26/59"
+        },
+        "assessed": {
+          "pct": "10,2%",
+          "fraction": "164/227"
+        },
+        "year": {
+          "pct": "5,0%",
+          "fraction": "341/514"
+        }
+      },
+      "written": {
+        "period": {
+          "pct": "26,4%",
+          "fraction": "24/24,5"
+        },
+        "assessed": {
+          "pct": "23,4%",
+          "fraction": "61/88,5"
+        },
+        "year": {
+          "pct": "0,6%",
+          "fraction": "201/224,5"
+        }
+      }
+    },
+    "warnings": [
+      {
+        "date": "21-10-2026",
+        "initials": "EF",
+        "type": "Andet",
+        "note": "Noz edumoku ot ugu lerirer tut ogaz dobif egorev raru mel gosudizuzog me osatufiz pus. lalugano (ep asenarapu ifaniz)"
+      }
+    ]
+  }
+}

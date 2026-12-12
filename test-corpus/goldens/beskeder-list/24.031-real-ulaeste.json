@@ -1,0 +1,389 @@
+{
+  "page": "beskeder-list",
+  "fixture": "fixtures/beskeder-list/24.031-real-ulaeste.html",
+  "lectioVersion": "24.031",
+  "corrections": [],
+  "model": {
+    "folders": [
+      {
+        "id": "-40",
+        "name": "Alle ulæste",
+        "selected": true,
+        "expandable": false,
+        "children": []
+      },
+      {
+        "id": "-50",
+        "name": "Alle med flag",
+        "selected": false,
+        "expandable": false,
+        "children": []
+      },
+      {
+        "id": "-70",
+        "name": "Nyeste",
+        "selected": false,
+        "expandable": false,
+        "children": []
+      },
+      {
+        "id": "-60",
+        "name": "Alle slettede",
+        "selected": false,
+        "expandable": false,
+        "children": []
+      },
+      {
+        "id": "-10",
+        "name": "Egne beskeder (1)",
+        "selected": false,
+        "expandable": false,
+        "children": []
+      },
+      {
+        "id": "-80",
+        "name": "Sendte beskeder",
+        "selected": false,
+        "expandable": false,
+        "children": []
+      },
+      {
+        "id": "-20",
+        "name": "Hold",
+        "selected": false,
+        "expandable": true,
+        "children": [
+          {
+            "id": "96435089774",
+            "name": "2g SP 2",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "37839849910",
+            "name": "2g3g la",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "87870505363",
+            "name": "2v BI",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "20311537453",
+            "name": "2v DA",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "46044201584",
+            "name": "2v En",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "99657764728",
+            "name": "2v ZA",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "45943793355",
+            "name": "2v fy",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "32838618216",
+            "name": "2v HI",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "64268563498",
+            "name": "2v id",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "60860212664",
+            "name": "2v Ke",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "66765906763",
+            "name": "2v gi",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "94007702678",
+            "name": "2v Ma",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "30967698002",
+            "name": "2v lo EZ",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "-30",
+        "name": "Indbyggede grupper",
+        "selected": false,
+        "expandable": true,
+        "children": [
+          {
+            "id": "79869378498",
+            "name": "Alle 2. STX-elever (1)",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "88974124030",
+            "name": "Alle 2v-elever",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "-35",
+        "name": "Egne grupper",
+        "selected": false,
+        "expandable": true,
+        "children": [
+          {
+            "id": "38897473481",
+            "name": "Alle elever 26/27 (2)",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "55020239403",
+            "name": "Alle buguzemere 26/27",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "90067883371",
+            "name": "Mototapelaz, 26-27",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "46918737409",
+            "name": "Arasisazufurulu Zoravuma d. PA",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "66894596462",
+            "name": "Azopipivatupikonok",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "94520579966",
+            "name": "Åbent mob på kaperurega",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "22057926440",
+            "name": "2g buguzemere 26/27 (1)",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "43316364898",
+            "name": "26-27 FU 2.g",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          }
+        ]
+      }
+    ],
+    "threads": [
+      {
+        "id": "63106834988",
+        "subject": "opisigetikiguleposesa",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": false,
+        "unread": true,
+        "deleted": false,
+        "latestSender": {
+          "name": "BO",
+          "fullName": "Osozamet Sovofuku (BO)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "BO",
+          "fullName": "Osozamet Sovofuku (BO)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "1g buguzemere 2, ...",
+          "fullName": "1g buguzemere 2\r\n2g buguzemere 2",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "ma 15:22",
+        "date": "2026-09-14T15:22",
+        "rowKey": "ctl02"
+      },
+      {
+        "id": "68241744107",
+        "subject": "Zabisi ekagu",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": false,
+        "unread": true,
+        "deleted": false,
+        "latestSender": {
+          "name": "Vin",
+          "fullName": "Labonamo Sedepol (Vin)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "Vin",
+          "fullName": "Labonamo Sedepol (Vin)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "Alle elever 26/, ...",
+          "fullName": "Alle elever 26/\r\nAlle Lærere",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "ma 14:28",
+        "date": "2026-09-14T14:28",
+        "rowKey": "ctl03"
+      },
+      {
+        "id": "50057992235",
+        "subject": "Romu ezikunoto i morgen 🏸",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": false,
+        "unread": true,
+        "deleted": false,
+        "latestSender": {
+          "name": "Ravidoto A (3b)",
+          "fullName": "Ravidoto Abegose Guronomuk (3b)",
+          "type": "student",
+          "id": null
+        },
+        "firstSender": {
+          "name": "Ravidoto A (3b)",
+          "fullName": "Ravidoto Abegose Guronomuk (3b)",
+          "type": "student",
+          "id": null
+        },
+        "recipients": {
+          "name": "Alle elever 26/",
+          "fullName": "Alle elever 26/",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "ma 12:23",
+        "date": "2026-09-14T12:23",
+        "rowKey": "ctl04"
+      },
+      {
+        "id": "35035992567",
+        "subject": "LEVOBUTIFI!!!!!!DEDO",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": false,
+        "unread": true,
+        "deleted": false,
+        "latestSender": {
+          "name": "Fepim Gipa (3a)",
+          "fullName": "Fepim Adineduluv Aravavus (3a)",
+          "type": "student",
+          "id": null
+        },
+        "firstSender": {
+          "name": "Fepim Gipa (3a)",
+          "fullName": "Fepim Adineduluv Aravavus (3a)",
+          "type": "student",
+          "id": null
+        },
+        "recipients": {
+          "name": "Alle 1. STX-pam, ...",
+          "fullName": "Alle 1. STX-pam\r\nAlle 2. STX-pam\r\nAlle 3. STX-pam",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "ma 10:07",
+        "date": "2026-09-14T10:07",
+        "rowKey": "ctl05"
+      },
+      {
+        "id": "14812262823",
+        "subject": "Risodurig uge 38 🦋",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": false,
+        "unread": true,
+        "deleted": false,
+        "latestSender": {
+          "name": "Vo",
+          "fullName": "Ezavat Okodigo Zavud (Vo)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "Vo",
+          "fullName": "Ezavat Okodigo Zavud (Vo)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "Lusamunavu 26-2, ...",
+          "fullName": "Lusamunavu 26-2\r\nAvuk Asovev Inenukunof(k) (1g7)\r\nErebi Az Korera(k) (3z)\r\nBavon Sogon Gimorokos(k) (2x)\r\nKifimi Osonuke Gosofo(k) (3z)\r\nGetemesiz Deropon Evuge-Ulevite(k) (3v)\r\nPuledop Zasame Akila(k) (2a)\r\nOrufe Ogifev(k) (1g3)\r\nLel Eboda Pebokamuro Zater(k) (2v)\r\nAbugu Moli Ninokaroze(k) (2b)\r\nOton Ogapog Berul Zuzosepib(k) (1g4)\r\nOzibi Laku Uzonapud(k) (1g5)",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "ma 08:08",
+        "date": "2026-09-14T08:08",
+        "rowKey": "ctl06"
+      }
+    ]
+  }
+}

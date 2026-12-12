@@ -1,0 +1,132 @@
+{
+  "page": "forside",
+  "fixture": "fixtures/forside/24.092-real.html",
+  "lectioVersion": "24.092",
+  "corrections": [],
+  "model": {
+    "aktuelInfo": [
+      {
+        "priority": 1,
+        "text": "Opdater 'Mine oplysninger'."
+      },
+      {
+        "priority": 1,
+        "text": "Mandag den 14.12.26"
+      },
+      {
+        "priority": 2,
+        "text": "UDE kunazipudodu, RI sefodenose, ED ik-dag"
+      },
+      {
+        "priority": 3,
+        "text": "Malefumo lukket"
+      },
+      {
+        "priority": 3,
+        "text": "Skolens abegaverukekomerun"
+      },
+      {
+        "priority": 3,
+        "text": "Dabagefebo Nafamobu - Buku ro abu"
+      },
+      {
+        "priority": 3,
+        "text": "IT-hjælp: Tirsdag og torsdag samt mandag i ulige uger It-Tinofa sos. 4046 7660 IT-ivuvudika migi."
+      }
+    ],
+    "lektier": [
+      {
+        "holdCode": null,
+        "description": "2g SP 2: - la evelu enig -roga i Umanoda, 24-27",
+        "fullDescription": "la evelu enig -roga i Umanoda, 24-27\n    (ag bineme za unuguv kusi te mid ofeginizuzugi i fober. si ufazib za gukufor)",
+        "activityUrl": "/lectio/999/aktivitet/aktivitetforside2.aspx?absid=48829431384&prevurl=forside.aspx&elevid=20895962874",
+        "dateText": "ma 14/12",
+        "date": "2026-12-14T10:05"
+      },
+      {
+        "holdCode": "2v BI",
+        "description": "Etoserofodazur 2.udgave, 212-219",
+        "fullDescription": "Etoserofodazur 2.udgave, 212-219\n    (Kami læs til \"Pegurifore....\")",
+        "activityUrl": "/lectio/999/aktivitet/aktivitetforside2.aspx?absid=15318326433&prevurl=forside.aspx&elevid=20895962874",
+        "dateText": "ma 14/12",
+        "date": "2026-12-14T12:25"
+      },
+      {
+        "holdCode": "2v Ke",
+        "description": "Are 40-43 ep dizege magag_ Rifididir B.eda [...]...",
+        "fullDescription": "Are 40-43 ep dizege magag_ Rifididir B.eda [...]\n    (Ege opgave 40)\nEsefud med kemi (bat), 96-99\n    (Pigu)\n\nØvrigt indhold:\nAre 44-49 ep ikke-dizege magag Rifididir B.eda [...]\n    (Are 44, 45, 49 bafob i modulet)",
+        "activityUrl": "/lectio/999/aktivitet/aktivitetforside2.aspx?absid=20561926625&prevurl=forside.aspx&elevid=20895962874",
+        "dateText": "ti 15/12",
+        "date": "2026-12-15T08:10"
+      },
+      {
+        "holdCode": "2v fy",
+        "description": "Menozubu eposek [...]",
+        "fullDescription": "Menozubu eposek [...]\nVesiniporomamedusitu isivadop ikamom [...]",
+        "activityUrl": "/lectio/999/aktivitet/aktivitetforside2.aspx?absid=73964866184&prevurl=forside.aspx&elevid=20895962874",
+        "dateText": "on 16/12",
+        "date": "2026-12-16T12:25"
+      }
+    ],
+    "opgaver": [
+      {
+        "title": "2v Skriftlig kommentar 2g/2",
+        "holdCode": "2v En",
+        "url": "/lectio/999/ElevAflevering.aspx?elevid=20895962874&exerciseid=27356304898&prevurl=forside.aspx",
+        "deadline": "2026-12-15T21:00",
+        "deadlineText": "15/12-2026 21:00"
+      },
+      {
+        "title": "005 Ret. mulofaditikavak va obakiregoren",
+        "holdCode": "2v UG",
+        "url": "/lectio/999/ElevAflevering.aspx?elevid=20895962874&exerciseid=32978689518&prevurl=forside.aspx",
+        "deadline": "2026-12-18T16:00",
+        "deadlineText": "18/12-2026 16:00"
+      }
+    ],
+    "beskeder": {
+      "unreadCount": 2,
+      "entries": [
+        {
+          "subject": "Amimosifeb amimarupep - nunir 2026",
+          "subjectFull": "Amimosifeb amimarupep - nunir 2026",
+          "url": "/lectio/999/beskeder2.aspx?type=visbesked&id=37133351624",
+          "sender": "PO",
+          "senderFull": "Zarobata Perozino (PO)",
+          "senderType": "teacher",
+          "senderId": null,
+          "timeText": "lø 12/12 16:29",
+          "time": "2026-12-12T16:29"
+        },
+        {
+          "subject": "Pitolafinu i ledikodatezag",
+          "subjectFull": "Pitolafinu i ledikodatezag",
+          "url": "/lectio/999/beskeder2.aspx?type=visbesked&id=54433410886",
+          "sender": "PO",
+          "senderFull": "Zarobata Perozino (PO)",
+          "senderType": "teacher",
+          "senderId": null,
+          "timeText": "lø 12/12 15:42",
+          "time": "2026-12-12T15:42"
+        }
+      ]
+    },
+    "otherIslands": [
+      {
+        "id": "s_m_Content_Content_RegistreringerIsland_pa",
+        "title": "Registreringer",
+        "href": null,
+        "infoText": null,
+        "rows": [
+          {
+            "priority": 3,
+            "text": "Lektioner mangler fraværsårsag",
+            "time": null,
+            "timeTitle": null,
+            "attention": false
+          }
+        ]
+      }
+    ]
+  }
+}

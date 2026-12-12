@@ -1,0 +1,32 @@
+{
+  "page": "schedule-week",
+  "fixture": "fixtures/schedule-week/24.031-real-7day.html",
+  "lectioVersion": "24.031",
+  "corrections": [],
+  "model": {
+    "days": [
+      "2026-07-27",
+      "2026-07-28",
+      "2026-07-29",
+      "2026-07-30",
+      "2026-07-31",
+      "2026-08-01",
+      "2026-08-02"
+    ],
+    "lessons": [
+      {
+        "key": "ABS72104105132",
+        "date": "2026-08-01",
+        "start": "12:30",
+        "end": "13:30",
+        "allDay": false,
+        "title": "Uvobupo til Nukanuripu",
+        "teacher": "Kilosa Mivosiz Dafub (Na)",
+        "room": null,
+        "status": "cancelled",
+        "note": null,
+        "homework": null
+      }
+    ]
+  }
+}

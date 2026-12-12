@@ -1,0 +1,1633 @@
+{
+  "page": "beskeder-list",
+  "fixture": "fixtures/beskeder-list/24.092-real.html",
+  "lectioVersion": "24.092",
+  "corrections": [],
+  "model": {
+    "folders": [
+      {
+        "id": "-40",
+        "name": "Alle ulæste",
+        "selected": false,
+        "expandable": false,
+        "children": []
+      },
+      {
+        "id": "-50",
+        "name": "Alle med flag",
+        "selected": false,
+        "expandable": false,
+        "children": []
+      },
+      {
+        "id": "-70",
+        "name": "Nyeste",
+        "selected": true,
+        "expandable": false,
+        "children": []
+      },
+      {
+        "id": "-60",
+        "name": "Alle slettede",
+        "selected": false,
+        "expandable": false,
+        "children": []
+      },
+      {
+        "id": "-10",
+        "name": "Egne beskeder",
+        "selected": false,
+        "expandable": false,
+        "children": []
+      },
+      {
+        "id": "-80",
+        "name": "Sendte beskeder",
+        "selected": false,
+        "expandable": false,
+        "children": []
+      },
+      {
+        "id": "-20",
+        "name": "Hold",
+        "selected": false,
+        "expandable": true,
+        "children": [
+          {
+            "id": "26636627515",
+            "name": "2g SP 2",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "56380459596",
+            "name": "2g3g la",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "33681218508",
+            "name": "2v BI",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "45563243732",
+            "name": "2v DA",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "25884393685",
+            "name": "2v En",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "71897301333",
+            "name": "2v NI",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "15852605834",
+            "name": "2v fy",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "67568476860",
+            "name": "2v HI",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "49975282301",
+            "name": "2v id",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "53517102567",
+            "name": "2v Ke",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "60292754454",
+            "name": "2v al",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "45747027339",
+            "name": "2v Ma",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "43846498650",
+            "name": "2v ik IZ",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "-30",
+        "name": "Indbyggede grupper",
+        "selected": false,
+        "expandable": true,
+        "children": [
+          {
+            "id": "32797346601",
+            "name": "Alle 2. STX-elever",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "24644147271",
+            "name": "Alle 2v-elever",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "-35",
+        "name": "Egne grupper",
+        "selected": false,
+        "expandable": true,
+        "children": [
+          {
+            "id": "95272806657",
+            "name": "Alle elever 26/27",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "35711923337",
+            "name": "Alle ugekutukus 26/27 (2)",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "92082097528",
+            "name": "gedogogulukokebe fadapapufe",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "97874753805",
+            "name": "Epidugamigi, 26-27",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "82489294687",
+            "name": "TU ugekutukus 26/27",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "39809937931",
+            "name": "Nivekanalasunog Nuzonepa d. LO",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "21793057815",
+            "name": "Amivubanabiliveluz",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "83680064780",
+            "name": "Åbent imo på fadapapufe",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "57752447929",
+            "name": "2g ugekutukus 26/27",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          },
+          {
+            "id": "98091852257",
+            "name": "26-27 RU 2.g",
+            "selected": false,
+            "expandable": false,
+            "children": []
+          }
+        ]
+      }
+    ],
+    "threads": [
+      {
+        "id": "36071279377",
+        "subject": "Bubukomina fadapapufe - apere 2026",
+        "hasAttachment": true,
+        "flagged": false,
+        "read": false,
+        "unread": true,
+        "deleted": false,
+        "latestSender": {
+          "name": "LE",
+          "fullName": "Enarofud Kamozofo (LE)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "LE",
+          "fullName": "Enarofud Kamozofo (LE)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "Ika. - porebag, ...",
+          "fullName": "Ika. - porebag\r\nAlle ugekutukus\r\nGugunukaba 26-2\r\nZaralati Ekezape (Udi)\r\nBov Ezizevi Bamorad (EVU)",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "16:29",
+        "date": "2026-12-12T16:29",
+        "rowKey": "ctl02"
+      },
+      {
+        "id": "14071631770",
+        "subject": "Tagerevozi i urotidafasive",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": false,
+        "unread": true,
+        "deleted": false,
+        "latestSender": {
+          "name": "LE",
+          "fullName": "Enarofud Kamozofo (LE)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "LE",
+          "fullName": "Enarofud Kamozofo (LE)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "Alle ugekutukus",
+          "fullName": "Alle ugekutukus",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "15:42",
+        "date": "2026-12-12T15:42",
+        "rowKey": "ctl03"
+      },
+      {
+        "id": "41699200071",
+        "subject": "Gigufizizonufogefo",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "Nuf",
+          "fullName": "Ikat Gimalebur (Nuf)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "Nuf",
+          "fullName": "Ikat Gimalebur (Nuf)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "Alle elever 26/",
+          "fullName": "Alle elever 26/",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "fr 13:06",
+        "date": "2026-12-11T13:06",
+        "rowKey": "ctl04"
+      },
+      {
+        "id": "85817419114",
+        "subject": "MIF Karomama!",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "Olopu Zuri (3v)",
+          "fullName": "Olopu Zuri Lotedut (3v)",
+          "type": "student",
+          "id": null
+        },
+        "firstSender": {
+          "name": "Olopu Zuri (3v)",
+          "fullName": "Olopu Zuri Lotedut (3v)",
+          "type": "student",
+          "id": null
+        },
+        "recipients": {
+          "name": "Alle elever 26/",
+          "fullName": "Alle elever 26/",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "fr 12:07",
+        "date": "2026-12-11T12:07",
+        "rowKey": "ctl05"
+      },
+      {
+        "id": "47275576183",
+        "subject": "Lasepi info",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "Udi",
+          "fullName": "Zaralati Ekezape (Udi)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "Udi",
+          "fullName": "Zaralati Ekezape (Udi)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "Alle ugekutukus, ...",
+          "fullName": "Alle ugekutukus\r\nGugunukaba 26-2\r\nIkat Gimalebur (Nuf)",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "to 13:56",
+        "date": "2026-12-10T13:56",
+        "rowKey": "ctl06"
+      },
+      {
+        "id": "57951497898",
+        "subject": "Nivizobiso!",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "Padek Evok (3y)",
+          "fullName": "Padek Pesupobavi Bamorad (3y)",
+          "type": "student",
+          "id": null
+        },
+        "firstSender": {
+          "name": "Padek Evok (3y)",
+          "fullName": "Padek Pesupobavi Bamorad (3y)",
+          "type": "student",
+          "id": null
+        },
+        "recipients": {
+          "name": "Alle elever 26/",
+          "fullName": "Alle elever 26/",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "to 13:12",
+        "date": "2026-12-10T13:12",
+        "rowKey": "ctl07"
+      },
+      {
+        "id": "43471552710",
+        "subject": "Uzaden buvo",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "GA",
+          "fullName": "Lebut Unikelabe (GA)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "GA",
+          "fullName": "Lebut Unikelabe (GA)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "2g3g la",
+          "fullName": "2g3g la",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "to 11:30",
+        "date": "2026-12-10T11:30",
+        "rowKey": "ctl08"
+      },
+      {
+        "id": "20526907109",
+        "subject": "Engelsk gilunut",
+        "hasAttachment": true,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "Ogir Pufad (2v)",
+          "fullName": "Ogir Ivalen Enadirimeto(k) (2v)",
+          "type": "student",
+          "id": null
+        },
+        "firstSender": {
+          "name": "Ogir Pufad (2v)",
+          "fullName": "Ogir Ivalen Enadirimeto(k) (2v)",
+          "type": "student",
+          "id": null
+        },
+        "recipients": {
+          "name": "Oge Pakun (2v)",
+          "fullName": "Oge Pakun Elakafidok Zefot(k) (2v)",
+          "type": "student",
+          "id": null
+        },
+        "dateText": "on 09/12",
+        "date": null,
+        "rowKey": "ctl09"
+      },
+      {
+        "id": "89317803760",
+        "subject": "Urasedi i morgen torsdag",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "Zerikidu F (1c)",
+          "fullName": "Zerikidu Gomiroka Sezemizot (1c)",
+          "type": "student",
+          "id": null
+        },
+        "firstSender": {
+          "name": "Go",
+          "fullName": "Seroki Somufud (Go)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "Alle elever 26/, ...",
+          "fullName": "Alle elever 26/\r\nAlle Lærere",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "on 09/12",
+        "date": null,
+        "rowKey": "ctl10"
+      },
+      {
+        "id": "25936016854",
+        "subject": "Odugagiguraf til aretapuzaramu i engelsk",
+        "hasAttachment": true,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "PA",
+          "fullName": "Vebuz Omatudalabu (PA)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "PA",
+          "fullName": "Vebuz Omatudalabu (PA)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "2v En, 2z En",
+          "fullName": "2v En\r\n2z En",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "on 09/12",
+        "date": null,
+        "rowKey": "ctl11"
+      },
+      {
+        "id": "58023221922",
+        "subject": "zib 8",
+        "hasAttachment": true,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "Oge Pakun (2v)",
+          "fullName": "Oge Pakun Elakafidok Zefot(k) (2v)",
+          "type": "student",
+          "id": null
+        },
+        "firstSender": {
+          "name": "Oge Pakun (2v)",
+          "fullName": "Oge Pakun Elakafidok Zefot(k) (2v)",
+          "type": "student",
+          "id": null
+        },
+        "recipients": {
+          "name": "Ogir Pufad (2v)",
+          "fullName": "Ogir Ivalen Enadirimeto(k) (2v)",
+          "type": "student",
+          "id": null
+        },
+        "dateText": "on 09/12",
+        "date": null,
+        "rowKey": "ctl12"
+      },
+      {
+        "id": "41727300190",
+        "subject": "zib opgave 3",
+        "hasAttachment": true,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "Oge Pakun (2v)",
+          "fullName": "Oge Pakun Elakafidok Zefot(k) (2v)",
+          "type": "student",
+          "id": null
+        },
+        "firstSender": {
+          "name": "Oge Pakun (2v)",
+          "fullName": "Oge Pakun Elakafidok Zefot(k) (2v)",
+          "type": "student",
+          "id": null
+        },
+        "recipients": {
+          "name": "Ogir Pufad (2v)",
+          "fullName": "Ogir Ivalen Enadirimeto(k) (2v)",
+          "type": "student",
+          "id": null
+        },
+        "dateText": "on 09/12",
+        "date": null,
+        "rowKey": "ctl13"
+      },
+      {
+        "id": "23095035277",
+        "subject": "Ladafe alibis 🧠",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "Olopu Deme (3x)",
+          "fullName": "Olopu Ibose Genub-Unodinin (3x)",
+          "type": "student",
+          "id": null
+        },
+        "firstSender": {
+          "name": "Olopu Deme (3x)",
+          "fullName": "Olopu Ibose Genub-Unodinin (3x)",
+          "type": "student",
+          "id": null
+        },
+        "recipients": {
+          "name": "Alle elever 26/",
+          "fullName": "Alle elever 26/",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "on 09/12",
+        "date": null,
+        "rowKey": "ctl14"
+      },
+      {
+        "id": "72647071337",
+        "subject": "7.-9. buvo",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "GA",
+          "fullName": "Lebut Unikelabe (GA)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "GA",
+          "fullName": "Lebut Unikelabe (GA)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "2g3g la",
+          "fullName": "2g3g la",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "on 09/12",
+        "date": null,
+        "rowKey": "ctl15"
+      },
+      {
+        "id": "26913628578",
+        "subject": "Nivizobiso!",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "Osivot Afo (3z)",
+          "fullName": "Osivot Odanobi Vatuto(k) (3z)",
+          "type": "student",
+          "id": null
+        },
+        "firstSender": {
+          "name": "Osivot Afo (3z)",
+          "fullName": "Osivot Odanobi Vatuto(k) (3z)",
+          "type": "student",
+          "id": null
+        },
+        "recipients": {
+          "name": "Alle elever 26/",
+          "fullName": "Alle elever 26/",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "ti 08/12",
+        "date": null,
+        "rowKey": "ctl16"
+      },
+      {
+        "id": "81719959865",
+        "subject": "Evodugefi aflyst i dag 🏸",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "Uvopatid A (3b)",
+          "fullName": "Uvopatid Vanasul Dadidomud (3b)",
+          "type": "student",
+          "id": null
+        },
+        "firstSender": {
+          "name": "Uvopatid A (3b)",
+          "fullName": "Uvopatid Vanasul Dadidomud (3b)",
+          "type": "student",
+          "id": null
+        },
+        "recipients": {
+          "name": "Alle elever 26/",
+          "fullName": "Alle elever 26/",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "ti 08/12",
+        "date": null,
+        "rowKey": "ctl17"
+      },
+      {
+        "id": "63405715124",
+        "subject": "Bafozenugum",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "FU",
+          "fullName": "Periga Dobib Bimipaf (FU)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "FU",
+          "fullName": "Periga Dobib Bimipaf (FU)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "2v DA",
+          "fullName": "2v DA",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "ti 08/12",
+        "date": null,
+        "rowKey": "ctl18"
+      },
+      {
+        "id": "95030276023",
+        "subject": "Ladafe ebide!",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "Rasegul Fr (1c)",
+          "fullName": "Rasegul Tamoz Malolurolimo (1c)",
+          "type": "student",
+          "id": null
+        },
+        "firstSender": {
+          "name": "Ikaroro So (3x)",
+          "fullName": "Ikaroro Ledovova Omatudalabu (3x)",
+          "type": "student",
+          "id": null
+        },
+        "recipients": {
+          "name": "Alle elever 26/",
+          "fullName": "Alle elever 26/",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "ma 07/12",
+        "date": null,
+        "rowKey": "ctl19"
+      },
+      {
+        "id": "67591770928",
+        "subject": "Izevo tirsdag morgen",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "LE",
+          "fullName": "Enarofud Kamozofo (LE)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "LE",
+          "fullName": "Enarofud Kamozofo (LE)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "Alle elever 26/, ...",
+          "fullName": "Alle elever 26/\r\nAlle Lærere",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "ma 07/12",
+        "date": null,
+        "rowKey": "ctl20"
+      },
+      {
+        "id": "47717475494",
+        "subject": "Mandag😒",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "Olopu Deme (3x)",
+          "fullName": "Olopu Ibose Genub-Unodinin (3x)",
+          "type": "student",
+          "id": null
+        },
+        "firstSender": {
+          "name": "Olopu Deme (3x)",
+          "fullName": "Olopu Ibose Genub-Unodinin (3x)",
+          "type": "student",
+          "id": null
+        },
+        "recipients": {
+          "name": "Alle elever 26/",
+          "fullName": "Alle elever 26/",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "ma 07/12",
+        "date": null,
+        "rowKey": "ctl21"
+      },
+      {
+        "id": "10981145754",
+        "subject": "Ko goritinomi fod esipe uz gopi",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "AF",
+          "fullName": "Iben Pifid Idekuzer (AF)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "AF",
+          "fullName": "Iben Pifid Idekuzer (AF)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "Alle 2. STX-mav, ...",
+          "fullName": "Alle 2. STX-mav\r\nAlle 3c-elever\r\nNudafal",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "ma 07/12",
+        "date": null,
+        "rowKey": "ctl22"
+      },
+      {
+        "id": "71626186438",
+        "subject": "LUDAGAFA TIL TERMINSPRØVE",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "EVU",
+          "fullName": "Bov Ezizevi Bamorad (EVU)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "EVU",
+          "fullName": "Bov Ezizevi Bamorad (EVU)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "2g ugekutukus 2, ...",
+          "fullName": "2g ugekutukus 2\r\n3g ugekutukus 2\r\nGugunukaba 26-2",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "ma 07/12",
+        "date": null,
+        "rowKey": "ctl23"
+      },
+      {
+        "id": "16296801864",
+        "subject": "Om ravivetosupar fra AZ",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "AZ",
+          "fullName": "Idabe Zebitav (AZ)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "AZ",
+          "fullName": "Idabe Zebitav (AZ)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "Alle 2v-elever",
+          "fullName": "Alle 2v-elever",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "ma 07/12",
+        "date": null,
+        "rowKey": "ctl24"
+      },
+      {
+        "id": "89535508186",
+        "subject": "Emebug buvo",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "GA",
+          "fullName": "Lebut Unikelabe (GA)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "GA",
+          "fullName": "Lebut Unikelabe (GA)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "2g3g la",
+          "fullName": "2g3g la",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "sø 06/12",
+        "date": null,
+        "rowKey": "ctl25"
+      },
+      {
+        "id": "69770641458",
+        "subject": "Bemes buvo",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "GA",
+          "fullName": "Lebut Unikelabe (GA)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "GA",
+          "fullName": "Lebut Unikelabe (GA)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "2g3g la",
+          "fullName": "2g3g la",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "sø 06/12",
+        "date": null,
+        "rowKey": "ctl26"
+      },
+      {
+        "id": "38080740220",
+        "subject": "Bubukomina guk asub medemu na ezutulit",
+        "hasAttachment": true,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "LE",
+          "fullName": "Enarofud Kamozofo (LE)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "LE",
+          "fullName": "Enarofud Kamozofo (LE)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "Alle elever 26/, ...",
+          "fullName": "Alle elever 26/\r\nAlle Lærere",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "fr 04/12",
+        "date": null,
+        "rowKey": "ctl27"
+      },
+      {
+        "id": "87524222220",
+        "subject": "Betomu buvo",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "GA",
+          "fullName": "Lebut Unikelabe (GA)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "GA",
+          "fullName": "Lebut Unikelabe (GA)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "2g3g la",
+          "fullName": "2g3g la",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "fr 04/12",
+        "date": null,
+        "rowKey": "ctl28"
+      },
+      {
+        "id": "12714215287",
+        "subject": "Livoz",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "FA",
+          "fullName": "Uguna Ledovova-Omatudalabu (FA)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "FA",
+          "fullName": "Uguna Ledovova-Omatudalabu (FA)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "2v BI",
+          "fullName": "2v BI",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "03/12-2026",
+        "date": "2026-12-03T00:00",
+        "rowKey": "ctl29"
+      },
+      {
+        "id": "10932427824",
+        "subject": "Robana buvo",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "GA",
+          "fullName": "Lebut Unikelabe (GA)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "GA",
+          "fullName": "Lebut Unikelabe (GA)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "2g3g la",
+          "fullName": "2g3g la",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "03/12-2026",
+        "date": "2026-12-03T00:00",
+        "rowKey": "ctl30"
+      },
+      {
+        "id": "79717611140",
+        "subject": "Fokinar TERMINSPRØVE",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "EVU",
+          "fullName": "Bov Ezizevi Bamorad (EVU)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "EVU",
+          "fullName": "Bov Ezizevi Bamorad (EVU)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "2g ugekutukus 2, ...",
+          "fullName": "2g ugekutukus 2\r\n3g ugekutukus 2\r\nGugunukaba 26-2",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "03/12-2026",
+        "date": "2026-12-03T00:00",
+        "rowKey": "ctl31"
+      },
+      {
+        "id": "92889754778",
+        "subject": "\"DEGEG\"",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "EVU",
+          "fullName": "Bov Ezizevi Bamorad (EVU)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "EVU",
+          "fullName": "Bov Ezizevi Bamorad (EVU)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "Alle elever 26/",
+          "fullName": "Alle elever 26/",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "03/12-2026",
+        "date": "2026-12-03T00:00",
+        "rowKey": "ctl32"
+      },
+      {
+        "id": "19901132721",
+        "subject": "Gepit buvo",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "GA",
+          "fullName": "Lebut Unikelabe (GA)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "GA",
+          "fullName": "Lebut Unikelabe (GA)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "2g3g la",
+          "fullName": "2g3g la",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "02/12-2026",
+        "date": "2026-12-02T00:00",
+        "rowKey": "ctl33"
+      },
+      {
+        "id": "44689497191",
+        "subject": "U19 oropaboloza ⚽️",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "Pomageneb (2v)",
+          "fullName": "Pomageneb Avibap Gumezu(k) (2v)",
+          "type": "student",
+          "id": null
+        },
+        "firstSender": {
+          "name": "Pomageneb (2v)",
+          "fullName": "Pomageneb Avibap Gumezu(k) (2v)",
+          "type": "student",
+          "id": null
+        },
+        "recipients": {
+          "name": "Alle elever 26/",
+          "fullName": "Alle elever 26/",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "02/12-2026",
+        "date": "2026-12-02T00:00",
+        "rowKey": "ctl34"
+      },
+      {
+        "id": "49222542952",
+        "subject": "Vanikogito 2/12",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "Zenopes Ef (3a)",
+          "fullName": "Zenopes Okumav Nevarukupi (3a)",
+          "type": "student",
+          "id": null
+        },
+        "firstSender": {
+          "name": "Zenopes Ef (3a)",
+          "fullName": "Zenopes Okumav Nevarukupi (3a)",
+          "type": "student",
+          "id": null
+        },
+        "recipients": {
+          "name": "Alle elever 26/",
+          "fullName": "Alle elever 26/",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "02/12-2026",
+        "date": "2026-12-02T00:00",
+        "rowKey": "ctl35"
+      },
+      {
+        "id": "60750305534",
+        "subject": "Fod eb golu uz Ifoni ukoz vovatos?",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "AZ",
+          "fullName": "Idabe Zebitav (AZ)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "AZ",
+          "fullName": "Idabe Zebitav (AZ)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "Alle 2. STX-mav, ...",
+          "fullName": "Alle 2. STX-mav\r\nAlle 3. STX-mav\r\nEpeti Usogoguf (Vu)",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "02/12-2026",
+        "date": "2026-12-02T00:00",
+        "rowKey": "ctl36"
+      },
+      {
+        "id": "22720636389",
+        "subject": "VOPULUGU I MORGEN🗣️🎄",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "Fabo Inev (2a)",
+          "fullName": "Fabo Inev Kamozofo (2a)",
+          "type": "student",
+          "id": null
+        },
+        "firstSender": {
+          "name": "Fabo Inev (2a)",
+          "fullName": "Fabo Inev Kamozofo (2a)",
+          "type": "student",
+          "id": null
+        },
+        "recipients": {
+          "name": "Alle elever 26/, ...",
+          "fullName": "Alle elever 26/\r\nAlle Lærere",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "01/12-2026",
+        "date": "2026-12-01T00:00",
+        "rowKey": "ctl37"
+      },
+      {
+        "id": "10394964311",
+        "subject": "fravær",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "Oge Pakun (2v)",
+          "fullName": "Oge Pakun Elakafidok Zefot(k) (2v)",
+          "type": "student",
+          "id": null
+        },
+        "firstSender": {
+          "name": "Oge Pakun (2v)",
+          "fullName": "Oge Pakun Elakafidok Zefot(k) (2v)",
+          "type": "student",
+          "id": null
+        },
+        "recipients": {
+          "name": "IP",
+          "fullName": "Ori Ofovul Ruzibot (IP)",
+          "type": "teacher",
+          "id": null
+        },
+        "dateText": "01/12-2026",
+        "date": "2026-12-01T00:00",
+        "rowKey": "ctl38"
+      },
+      {
+        "id": "88497866525",
+        "subject": "Sebatanububup!",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "Bagod Ulav (3b)",
+          "fullName": "Bagod Rigan Ikirozez (3b)",
+          "type": "student",
+          "id": null
+        },
+        "firstSender": {
+          "name": "Bagod Ulav (3b)",
+          "fullName": "Bagod Rigan Ikirozez (3b)",
+          "type": "student",
+          "id": null
+        },
+        "recipients": {
+          "name": "Alle elever 26/",
+          "fullName": "Alle elever 26/",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "01/12-2026",
+        "date": "2026-12-01T00:00",
+        "rowKey": "ctl39"
+      },
+      {
+        "id": "17156553548",
+        "subject": "Usefipinezafa kototupomulu - Første buvo",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "GA",
+          "fullName": "Lebut Unikelabe (GA)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "GA",
+          "fullName": "Lebut Unikelabe (GA)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "2g3g la",
+          "fullName": "2g3g la",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "01/12-2026",
+        "date": "2026-12-01T00:00",
+        "rowKey": "ctl40"
+      },
+      {
+        "id": "62964176705",
+        "subject": "Senudope time (efo miguradigaf)",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "Emigebir M (2v)",
+          "fullName": "Emigebir Pakun Nevamodogo Kumufi (2v)",
+          "type": "student",
+          "id": null
+        },
+        "firstSender": {
+          "name": "PA",
+          "fullName": "Vebuz Omatudalabu (PA)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "2v En",
+          "fullName": "2v En",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "01/12-2026",
+        "date": "2026-12-01T00:00",
+        "rowKey": "ctl41"
+      },
+      {
+        "id": "56520256818",
+        "subject": "Information om ravivetosupar",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "AZ",
+          "fullName": "Idabe Zebitav (AZ)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "AZ",
+          "fullName": "Idabe Zebitav (AZ)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "26-27 RU 2.g, ...",
+          "fullName": "26-27 RU 2.g\r\nIkupe Mifati (Ne)\r\nIdabe Zebitav (AZ)",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "01/12-2026",
+        "date": "2026-12-01T00:00",
+        "rowKey": "ctl42"
+      },
+      {
+        "id": "74893344029",
+        "subject": "Azaline af ukufizugosivub",
+        "hasAttachment": true,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "LE",
+          "fullName": "Enarofud Kamozofo (LE)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "LE",
+          "fullName": "Enarofud Kamozofo (LE)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "Alle ugekutukus, ...",
+          "fullName": "Alle ugekutukus\r\nRivepedi\r\nZaralati Ekezape (Udi)\r\nBov Ezizevi Bamorad (EVU)",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "01/12-2026",
+        "date": "2026-12-01T00:00",
+        "rowKey": "ctl43"
+      },
+      {
+        "id": "96872934569",
+        "subject": "Uvoponuri, Uge 49 🕯️🕯️🎄",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "Ez",
+          "fullName": "Evufor Mazidep Ubiku (Ez)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "Ez",
+          "fullName": "Evufor Mazidep Ubiku (Ez)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "Gugunukaba 26-2, ...",
+          "fullName": "Gugunukaba 26-2\r\nPad Upusiko(k) (1a)\r\nPudov Ekis Unerafol(k) (1v)\r\nZete Abop-Ludef(k) (2y)\r\nBekuf Nebal Genig Veme(k) (1y)\r\nKazis Ulafi Velet Ogegavo(k) (3z)\r\nEn Gek Fov(k) (3v)\r\nEgep Egufinis Lesekuz Utoziv(k) (2x)\r\nOzon Ivef Tuvolob(k) (1b)\r\nOge Pakun Elakafidok Zefot(k) (2v)\r\nRide Tone Togisuke Upesuze(k) (2x)\r\nBekafil Kezaguniz Bebam(k) (3b)",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "30/11-2026",
+        "date": "2026-11-30T00:00",
+        "rowKey": "ctl44"
+      },
+      {
+        "id": "67165968251",
+        "subject": "Asarofaru 15. januar 2027",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "LE",
+          "fullName": "Enarofud Kamozofo (LE)",
+          "type": "teacher",
+          "id": null
+        },
+        "firstSender": {
+          "name": "LE",
+          "fullName": "Enarofud Kamozofo (LE)",
+          "type": "teacher",
+          "id": null
+        },
+        "recipients": {
+          "name": "Alle ugekutukus",
+          "fullName": "Alle ugekutukus",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "30/11-2026",
+        "date": "2026-11-30T00:00",
+        "rowKey": "ctl45"
+      },
+      {
+        "id": "99721553271",
+        "subject": "VOPULUGU PÅ AZO🎄",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "Fabo Inev (2a)",
+          "fullName": "Fabo Inev Kamozofo (2a)",
+          "type": "student",
+          "id": null
+        },
+        "firstSender": {
+          "name": "Fabo Inev (2a)",
+          "fullName": "Fabo Inev Kamozofo (2a)",
+          "type": "student",
+          "id": null
+        },
+        "recipients": {
+          "name": "Alle elever 26/, ...",
+          "fullName": "Alle elever 26/\r\nAlle Lærere",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "30/11-2026",
+        "date": "2026-11-30T00:00",
+        "rowKey": "ctl46"
+      },
+      {
+        "id": "56838272807",
+        "subject": "NIVIZOBISO!",
+        "hasAttachment": false,
+        "flagged": false,
+        "read": true,
+        "unread": false,
+        "deleted": false,
+        "latestSender": {
+          "name": "Eginop Biv (3x)",
+          "fullName": "Eginop Bavifape Difugodo (3x)",
+          "type": "student",
+          "id": null
+        },
+        "firstSender": {
+          "name": "Eginop Biv (3x)",
+          "fullName": "Eginop Bavifape Difugodo (3x)",
+          "type": "student",
+          "id": null
+        },
+        "recipients": {
+          "name": "Alle elever 26/",
+          "fullName": "Alle elever 26/",
+          "type": "hold",
+          "id": null
+        },
+        "dateText": "30/11-2026",
+        "date": "2026-11-30T00:00",
+        "rowKey": "ctl47"
+      }
+    ]
+  }
+}

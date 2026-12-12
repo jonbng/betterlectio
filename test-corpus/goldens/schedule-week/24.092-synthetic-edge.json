@@ -1,0 +1,164 @@
+{
+  "page": "schedule-week",
+  "fixture": "fixtures/schedule-week/24.092-synthetic-edge.html",
+  "lectioVersion": "24.092",
+  "corrections": [
+    "multi-day-bricks"
+  ],
+  "model": {
+    "days": [
+      "2026-12-14",
+      "2026-12-15",
+      "2026-12-16",
+      "2026-12-17",
+      "2026-12-18",
+      "2026-12-19",
+      "2026-12-20"
+    ],
+    "lessons": [
+      {
+        "key": "AD9d041622c2b487913334b6e997dc7927",
+        "date": "2026-12-14",
+        "start": null,
+        "end": null,
+        "allDay": true,
+        "title": "Juleafslutning i hallen",
+        "teacher": null,
+        "room": null,
+        "status": "normal",
+        "note": null,
+        "homework": null
+      },
+      {
+        "key": "ABS40000000001",
+        "date": "2026-12-14",
+        "start": "08:10",
+        "end": "09:50",
+        "allDay": false,
+        "title": "1a Ma",
+        "teacher": "Testa Lærersen (TL)",
+        "room": "101",
+        "status": "normal",
+        "note": null,
+        "homework": "- Læs side 1-10"
+      },
+      {
+        "key": "ABS40000000002",
+        "date": "2026-12-14",
+        "start": "10:05",
+        "end": "11:45",
+        "allDay": false,
+        "title": "1a En",
+        "teacher": "Kalle Lærersen (KL)",
+        "room": "102",
+        "status": "changed",
+        "note": "Vi ses i biblioteket",
+        "homework": null
+      },
+      {
+        "key": "ABS40000000003",
+        "date": "2026-12-15",
+        "start": "08:10",
+        "end": "09:50",
+        "allDay": false,
+        "title": "1a Fy",
+        "teacher": "Testa Lærersen (TL)",
+        "room": "103",
+        "status": "cancelled",
+        "note": null,
+        "homework": null
+      },
+      {
+        "key": "ABS40000000004",
+        "date": "2026-12-15",
+        "start": "12:25",
+        "end": "14:05",
+        "allDay": false,
+        "title": "1a Fy",
+        "teacher": "TL, KL",
+        "room": "103, 104",
+        "status": "normal",
+        "note": null,
+        "homework": null
+      },
+      {
+        "key": "PRH40000000005",
+        "date": "2026-12-16",
+        "start": "09:00",
+        "end": "14:00",
+        "allDay": false,
+        "title": "1a Ma skr. prv.",
+        "teacher": null,
+        "room": "Hal",
+        "status": "normal",
+        "note": "Skriftlig prøve i 1a Ma",
+        "homework": null
+      },
+      {
+        "key": "ABS40000000009",
+        "date": "2026-12-17",
+        "start": "07:00",
+        "end": "23:59",
+        "allDay": false,
+        "title": "Studietur",
+        "teacher": "TL, KL",
+        "room": null,
+        "status": "normal",
+        "note": null,
+        "homework": null
+      },
+      {
+        "key": "ABS40000000007",
+        "date": "2026-12-18",
+        "start": null,
+        "end": null,
+        "allDay": true,
+        "title": "1a",
+        "teacher": "Testa Lærersen (TL)",
+        "room": null,
+        "status": "normal",
+        "note": null,
+        "homework": null
+      },
+      {
+        "key": "ABS40000000009",
+        "date": "2026-12-18",
+        "start": null,
+        "end": null,
+        "allDay": true,
+        "title": "Studietur",
+        "teacher": "TL, KL",
+        "room": null,
+        "status": "normal",
+        "note": null,
+        "homework": null
+      },
+      {
+        "key": "ABS40000000009",
+        "date": "2026-12-19",
+        "start": "00:00",
+        "end": "18:00",
+        "allDay": false,
+        "title": "Studietur",
+        "teacher": "TL, KL",
+        "room": null,
+        "status": "normal",
+        "note": null,
+        "homework": null
+      },
+      {
+        "key": "ABS40000000006",
+        "date": "2026-12-20",
+        "start": "10:00",
+        "end": "12:00",
+        "allDay": false,
+        "title": "1a Ma",
+        "teacher": "Testa Lærersen (TL)",
+        "room": "101",
+        "status": "normal",
+        "note": null,
+        "homework": null
+      }
+    ]
+  }
+}
