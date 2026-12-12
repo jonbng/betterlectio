@@ -63,6 +63,63 @@ describe('absence overview parsing', () => {
   });
 });
 
+describe('absence overview parsing (Lectio 24.092 single written column)', () => {
+  // Lectio 24.092: "Skriftligt fravær" has a single "Opgjort" column, so rows have 4 cells.
+  const header = `
+    <tr><th rowspan="3">Hold</th><th colspan="2">Almindeligt fravær</th><th colspan="1">Skriftligt fravær</th></tr>
+    <tr><th>Periode</th><th>Opgjort</th><th>Opgjort</th></tr>
+    <tr><th>Moduler</th><th>Procent</th><th>Elevtid</th></tr>`;
+
+  test('parses hold rows and totals from 4-cell rows without tooltips', () => {
+    const html = `
+      <div id="x_FravaerSamlet_Samletfravaer_pa">
+        <span class="title-large">5,0%</span><span class="title-large">2,0%</span>
+      </div>
+      <table id="x_SFTabStudentAbsenceDataTable">
+        ${header}
+        <tr><td><a href="SkemaNy.aspx?holdelementid=111">1a XX</a></td><td>2/40</td><td>5,0%</td><td>1/50</td></tr>
+        <tr><td><a href="SkemaNy.aspx?holdelementid=222">1a YY</a></td><td>0/30</td><td>0,0%</td><td>0/20</td></tr>
+        <tr><td>Ej hold</td><td>0/0</td><td>0,0%</td><td>0/0</td></tr>
+        <tr><td><b>Samlet</b></td><td>2/70</td><td>5,0%</td><td>1/70</td></tr>
+      </table>`;
+
+    const parsed = parse(html);
+    expect(parsed.holds).toHaveLength(2);
+    expect(parsed.holds?.[0]).toMatchObject({
+      hold: '1a XX',
+      holdelementId: '111',
+      almPeriodeModuler: '2/40',
+      almOpgjortPct: '5,0%',
+      skrOpgjortTid: '1/50',
+      skrPeriodeTid: '',
+    });
+    expect(parsed.totals).toMatchObject({
+      almPeriodeModuler: '2/70',
+      almOpgjortPct: '5,0%',
+      skrOpgjortTid: '1/70',
+      skrOpgjortPct: '2,0%',
+    });
+  });
+
+  test('prefers cell tooltips when present', () => {
+    const tip = ['Samlet', 'Opgjort: 2,0%  1/50', 'Periode: 4,0%  1/25', 'For året: 1,0%  1/100'].join('\n');
+    const html = `
+      <table id="x_SFTabStudentAbsenceDataTable">
+        ${header}
+        <tr><td><b>Samlet</b></td><td>2/70</td><td>5,0%</td><td><span title="${tip}">1/50</span></td></tr>
+      </table>`;
+
+    expect(parse(html).totals).toMatchObject({
+      skrOpgjortPct: '2,0%',
+      skrOpgjortTid: '1/50',
+      skrPeriodePct: '4,0%',
+      skrPeriodeTid: '1/25',
+      skrAarPct: '1,0%',
+      skrAarTid: '1/100',
+    });
+  });
+});
+
 describe('absence registration parsing', () => {
   test('keeps a missing-reason registration only once', () => {
     const activity = `<a class="s2skemabrik" data-brikid="ABS9" href="?absid=9">modul</a>`;

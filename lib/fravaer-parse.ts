@@ -74,7 +74,10 @@ function metricTooltip(cells: HTMLTableCellElement[]): string {
   return '';
 }
 
-function parseModernMetricGroup(cells: HTMLTableCellElement[]): ParsedMetricGroup {
+function parseModernMetricGroup(
+  cells: HTMLTableCellElement[],
+  columnLabels: string[] = [],
+): ParsedMetricGroup {
   const texts = cells.map(cell => cell.textContent?.replace(/\s+/g, ' ').trim() || '');
   const tooltip = metricTooltip(cells);
   const result: ParsedMetricGroup = {
@@ -85,6 +88,24 @@ function parseModernMetricGroup(cells: HTMLTableCellElement[]): ParsedMetricGrou
 
   const isPct = (value: string) => /^\d+(?:[.,]\d+)?\s*%$/.test(value);
   const isFraction = (value: string) => /^\d+(?:[.,]\d+)?\s*\/\s*\d+(?:[.,]\d+)?$/.test(value);
+
+  // Single-column group (Lectio 24.092: "Skriftligt fravær" only has "Opgjort").
+  // Use the header-row label so a lone fraction lands on the right metric.
+  if (cells.length === 1) {
+    const label = columnLabels[0] || '';
+    const target = /opgjort/i.test(label)
+      ? result.assessed
+      : /periode/i.test(label)
+        ? result.period
+        : /året/i.test(label)
+          ? result.year
+          : null;
+    if (target) {
+      if (!target.fraction && isFraction(texts[0])) target.fraction = texts[0].replace(/\s+/g, '');
+      if (!target.pct && isPct(texts[0])) target.pct = texts[0];
+      return result;
+    }
+  }
 
   // Compact: Periode fraction | Opgjort percent.
   // Expanded: Periode fraction | Periode percent | Opgjort fraction | Opgjort percent.
@@ -181,6 +202,13 @@ export function parseFravaerOverview(root: Document | Element): Partial<FravaerP
       ?.querySelectorAll<HTMLTableCellElement>('th') || [];
     const ordinaryColspan = Number(topGroupHeaders[1]?.getAttribute('colspan')) || 0;
     const writtenColspan = Number(topGroupHeaders[2]?.getAttribute('colspan')) || 0;
+    // Per-data-column labels from the second header row (Periode / Opgjort / For året).
+    const columnLabels: string[] = [];
+    for (const th of Array.from(rows[1]?.querySelectorAll<HTMLTableCellElement>('th') || [])) {
+      const label = th.textContent?.replace(/\s+/g, ' ').trim() || '';
+      const span = Math.max(1, Number(th.getAttribute('colspan')) || 1);
+      for (let i = 0; i < span; i++) columnLabels.push(label);
+    }
 
     for (const row of rows) {
       const cells = Array.from(row.querySelectorAll<HTMLTableCellElement>('td'));
@@ -194,7 +222,10 @@ export function parseFravaerOverview(root: Document | Element): Partial<FravaerP
       //     each cell by its content (% vs fraction) instead of trusting a
       //     fixed index, since Lectio keeps reshuffling these columns.
       const isLegacy = !isModernLayout && cells.length >= 9;
-      const isModern = isModernLayout && cells.length >= 5;
+      // Accept any modern row with the hold cell plus every data column the
+      // group headers announce (Lectio 24.092 shrank "Skriftligt fravær" to a
+      // single column, so rows can have just 4 cells).
+      const isModern = isModernLayout && cells.length >= 1 + Math.max(2, (ordinaryColspan + writtenColspan) || 4);
       if (!isLegacy && !isModern) continue;
 
       const holdCell = cells[0];
@@ -227,9 +258,13 @@ export function parseFravaerOverview(root: Document | Element): Partial<FravaerP
             const dataCells = cells.slice(1);
             const ordinaryCount = ordinaryColspan || Math.floor(dataCells.length / 2);
             const writtenCount = writtenColspan || dataCells.length - ordinaryCount;
-            const ordinary = parseModernMetricGroup(dataCells.slice(0, ordinaryCount));
+            const ordinary = parseModernMetricGroup(
+              dataCells.slice(0, ordinaryCount),
+              columnLabels.slice(0, ordinaryCount),
+            );
             const written = parseModernMetricGroup(
               dataCells.slice(ordinaryCount, ordinaryCount + writtenCount),
+              columnLabels.slice(ordinaryCount, ordinaryCount + writtenCount),
             );
             return {
               almPeriodePct: ordinary.period.pct,
