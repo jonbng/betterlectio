@@ -407,7 +407,7 @@ export function captureAnonymousEvent(event: string, properties: Record<string, 
         ...properties,
       }),
     });
-    flushClient();
+    void flushAnalytics();
   } catch {
     // Never let analytics errors surface to the user
   }

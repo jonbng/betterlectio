@@ -28,7 +28,7 @@ const ScheduleSettingsSchema = z.object({
   endOfModuleEffect: z.boolean().default(true),
   opgaveDeadlines: z.boolean().default(false),
   /** Dagsbemærkninger above each day: full text, a compact chip, or hidden behind a header badge. */
-  dayNotes: z.enum(['full', 'compact', 'hidden']).default('full'),
+  dayNotes: z.enumOf(['full', 'compact', 'hidden']).default('full'),
 });
 
 const BehaviorSettingsSchema = z.object({
