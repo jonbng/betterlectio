@@ -1,0 +1,167 @@
+// HTML → normalised notification items, reusing the extension's own parsers.
+//
+// Today this runs in the Lectio content script, where the native DOMParser
+// exists. A DOM-less runtime (tests, or a future MV3 service-worker trigger)
+// injects a parser via `setHtmlParser` (e.g. linkedom) instead of bundling one
+// into content.js.
+
+import { parseThreadsFromDOM } from '@/lib/beskeder-parser';
+import { parseOpgaveRowsFromDOM } from '@/lib/opgaver-parser';
+import { parseKaraktererFromDOM } from '@/lib/karakterer-parser';
+import { parseTooltip } from '@/lib/schedule-tooltip';
+import type { AssignmentItem, GradeItem, LessonItem, MessageItem } from './types';
+
+type HtmlParser = (html: string) => Document;
+let htmlParser: HtmlParser | null = null;
+
+export function setHtmlParser(parser: HtmlParser | null): void {
+  htmlParser = parser;
+}
+
+export function parseHtml(html: string): Document {
+  if (htmlParser) return htmlParser(html);
+  if (typeof DOMParser === 'undefined') throw new Error('No HTML parser available');
+  return new DOMParser().parseFromString(html, 'text/html');
+}
+
+/**
+ * Lectio's login / school-picker / UniLogin pages. Mirrors the server poller's
+ * `isLectioLoginHtml` but without its broad `/unilogin/` text match.
+ */
+export function isLoginHtml(html: string): boolean {
+  return /name="m\$Content\$username"/i.test(html)
+    || /id="m_Content_password"/i.test(html)
+    || /Loginv[æa]lger/i.test(html)
+    || /<form[^>]+action="[^"]*login(?:_list)?\.aspx/i.test(html);
+}
+
+/** The logged-in student's elevid from `<meta name="msapplication-starturl">`. */
+export function pageElevId(doc: Document): string | null {
+  const content = doc.querySelector('meta[name="msapplication-starturl"]')?.getAttribute('content') || '';
+  return content.match(/elevid=(\d+)/)?.[1] ?? null;
+}
+
+export type ExtractResult<T> = { ok: true; items: T } | { ok: false; reason: string };
+
+function absolute(origin: string, href: string): string {
+  if (!href) return '';
+  try {
+    return new URL(href, `${origin}/`).href;
+  } catch {
+    return '';
+  }
+}
+
+// ── Schedule ───────────────────────────────────────────────────────────
+
+export interface ScheduleWeekResult {
+  lessons: LessonItem[];
+  /** The YYYY-MM-DD day columns present on the page. */
+  days: string[];
+}
+
+export function extractScheduleWeek(doc: Document, origin: string): ExtractResult<ScheduleWeekResult> {
+  const table = doc.querySelector('table.s2skema');
+  if (!table) return { ok: false, reason: 'schedule_table_missing' };
+  const dayCells = Array.from(table.querySelectorAll('td[data-date]'));
+  // Same shape guard as the server poller: a real week has 5–7 day columns.
+  if (dayCells.length < 5 || dayCells.length > 8) return { ok: false, reason: 'schedule_day_shape' };
+
+  const days: string[] = [];
+  const lessons = new Map<string, LessonItem>();
+  for (const cell of dayCells) {
+    const date = cell.getAttribute('data-date') || '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, reason: 'schedule_date_invalid' };
+    days.push(date);
+
+    for (const brick of Array.from(cell.querySelectorAll('a.s2skemabrik.s2brik'))) {
+      const key = (brick.getAttribute('data-brikid') || '').trim();
+      // Only real lessons/events (ABS…). Private appointments are the user's own.
+      if (!/^ABS\d+$/i.test(key)) continue;
+      const classes = (brick.getAttribute('class') || '').split(/\s+/);
+      const tip = parseTooltip(brick.getAttribute('data-tooltip') || '');
+      const times = tip.time.match(/(\d{1,2}:\d{2})\s+til\s+(\d{1,2}:\d{2})/);
+      const pad = (t: string) => t.padStart(5, '0');
+      const title = tip.title.replace(/^(Aflyst!|Ændret!)\s*/i, '').trim();
+      lessons.set(key, {
+        key,
+        date,
+        start: times ? pad(times[1]) : '',
+        end: times ? pad(times[2]) : '',
+        title,
+        hold: tip.hold.join(', '),
+        teachers: [...tip.teachers].sort(),
+        room: tip.room.trim(),
+        cancelled: classes.includes('s2cancelled'),
+        url: absolute(origin, brick.getAttribute('href') || ''),
+      });
+    }
+  }
+  if (lessons.size > 150) return { ok: false, reason: 'schedule_too_many' };
+  return { ok: true, items: { lessons: Array.from(lessons.values()), days } };
+}
+
+// ── Messages (inbox LIST only — never open threads, that marks them read) ──
+
+export function extractMessages(doc: Document): ExtractResult<MessageItem[]> {
+  const hasList = !!doc.getElementById('s_m_Content_Content_threadGV_ctl00');
+  const hasFolders = !!doc.getElementById('s_m_Content_Content_ListGridSelectionTree');
+  if (!hasList && !hasFolders) return { ok: false, reason: 'messages_structure_missing' };
+  const items = parseThreadsFromDOM(doc)
+    .filter((thread) => !thread.isDeleted)
+    .map((thread) => ({
+      id: thread.threadId,
+      subject: thread.subject,
+      sender: thread.latestSender.fullName || thread.latestSender.name,
+      dateText: thread.dateText,
+      unread: thread.isUnread,
+    }));
+  return { ok: true, items };
+}
+
+// ── Assignments ────────────────────────────────────────────────────────
+
+export function extractAssignments(doc: Document, origin: string): ExtractResult<AssignmentItem[]> {
+  const hasGrid = !!doc.getElementById('s_m_Content_Content_ExerciseGV');
+  const hasFilter = !!doc.getElementById('s_m_Content_Content_CurrentExerciseFilterCB');
+  if (!hasGrid && !hasFilter) return { ok: false, reason: 'assignments_structure_missing' };
+  const items = parseOpgaveRowsFromDOM(doc).map((row) => {
+    const exerciseId = row.url.match(/exerciseid=(\d+)/i)?.[1];
+    return {
+      id: exerciseId ? `ex${exerciseId}` : `${row.hold}|${row.title}`,
+      title: row.title,
+      hold: row.hold,
+      deadlineText: row.deadlineText,
+      status: row.status,
+      grade: row.grade,
+      url: absolute(origin, row.url),
+    };
+  });
+  return { ok: true, items };
+}
+
+// ── Grades ─────────────────────────────────────────────────────────────
+
+export function extractGrades(doc: Document): ExtractResult<GradeItem[]> {
+  if (!doc.getElementById('s_m_Content_Content_karakterView_KarakterGV')
+    && !doc.querySelector('[id^="s_m_Content_Content_karakterView"]')) {
+    return { ok: false, reason: 'grades_structure_missing' };
+  }
+  const data = parseKaraktererFromDOM(doc);
+  const labels = new Map(data.columns.map((column) => [column.key, column.label]));
+  const items: GradeItem[] = [];
+  for (const entry of data.grades) {
+    for (const [columnKey, info] of Object.entries(entry.grades)) {
+      const grade = info?.grade.trim() ?? '';
+      if (!grade) continue;
+      items.push({
+        key: `${entry.hold}|${columnKey}`,
+        hold: entry.hold,
+        fag: entry.fag,
+        column: labels.get(columnKey) ?? columnKey,
+        grade,
+      });
+    }
+  }
+  return { ok: true, items };
+}

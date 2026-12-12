@@ -1,0 +1,474 @@
+import { beforeEach, describe, expect, test } from 'bun:test';
+import { TIMING, recordLectioPage, runCycle, type EngineDeps, type FetchOutcome, type KeyValueStore } from './engine';
+import { STORAGE_KEYS, type FeedEntry, type NotifySettings, type PollState } from './types';
+import { parseHTML } from 'linkedom';
+import { setHtmlParser } from './parse';
+
+setHtmlParser((html) => parseHTML(html).document as unknown as Document);
+
+// ── Synthetic Lectio pages ──────────────────────────────────────────────
+
+interface FakeLesson {
+  id: string;
+  date: string; // YYYY-MM-DD
+  start?: string;
+  end?: string;
+  hold?: string;
+  room?: string;
+  teacher?: string;
+  cancelled?: boolean;
+}
+interface FakeMessage { id: string; subject: string; sender: string; date: string; unread: boolean }
+interface FakeAssignment { id: string; title: string; hold: string; deadline: string; status: string; grade?: string }
+interface FakeGrade { hold: string; fag: string; grade: string }
+
+const ORIGIN = 'https://www.lectio.dk';
+const SCHOOL = '94';
+const ELEV = '111';
+
+const head = (elevId: string) =>
+  `<html><head><meta name="msapplication-starturl" content="/lectio/${SCHOOL}/forside.aspx?elevid=${elevId}"></head><body>`;
+
+function dmy(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  return `${d}/${m}-${y}`;
+}
+
+function weekDays(mondayIso: string): string[] {
+  const [y, m, d] = mondayIso.split('-').map(Number);
+  return Array.from({ length: 5 }, (_, i) => {
+    const date = new Date(y, m - 1, d + i);
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  });
+}
+
+function scheduleHtml(elevId: string, mondayIso: string, lessons: FakeLesson[]): string {
+  const cells = weekDays(mondayIso).map((day) => {
+    const bricks = lessons.filter((l) => l.date === day).map((l) => {
+      const tooltip = [
+        l.cancelled ? 'Aflyst!' : '',
+        `${dmy(l.date)} ${l.start ?? '10:00'} til ${l.end ?? '11:30'}`,
+        `Hold: ${l.hold ?? '1x MA'}`,
+        `Lærer: ${l.teacher ?? 'ABC'}`,
+        `Lokale: ${l.room ?? '21'}`,
+      ].filter(Boolean).join('\n');
+      const cls = `s2skemabrik s2bgbox ${l.cancelled ? 's2cancelled' : 's2normal'} s2brik`;
+      return `<a href="/lectio/${SCHOOL}/aktivitet/aktivitetforside2.aspx?absid=${l.id}" class="${cls}" data-brikid="ABS${l.id}" data-tooltip="${tooltip}"></a>`;
+    }).join('');
+    return `<td data-date="${day}">${bricks}</td>`;
+  }).join('');
+  return `${head(elevId)}<table class="s2skema"><tr>${cells}</tr></table></body></html>`;
+}
+
+function messagesHtml(elevId: string, messages: FakeMessage[]): string {
+  const rows = messages.map((m) => `<tr class="${m.unread ? 'unread' : ''}">
+    <td></td>
+    <td><img src="/lectio/img/flagoff.auto" onclick="__doPostBack('x','FLAGMESSAGE${m.id}')"></td>
+    <td><img src="/lectio/img/${m.unread ? 'munread' : 'mread'}.auto"></td>
+    <td><a>${m.subject}</a></td>
+    <td><span class="prepend-fonticon-teacher" title="${m.sender}">${m.sender}</span></td>
+    <td><span class="prepend-fonticon-teacher" title="${m.sender}">${m.sender}</span></td>
+    <td><span class="prepend-fonticon-student" title="Mig">Mig</span></td>
+    <td>${m.date}</td>
+    <td><img src="/lectio/img/delete.auto"></td>
+  </tr>`).join('');
+  return `${head(elevId)}<div id="s_m_Content_Content_ListGridSelectionTree"></div>
+    <table id="s_m_Content_Content_threadGV_ctl00"><tr><th>x</th></tr>${rows}</table></body></html>`;
+}
+
+const OPGAVE_HEADERS = ['Uge', 'Hold', 'Opgavetitel', 'Frist', 'Elevtid', 'Status', 'Fravær', 'Afventer', 'Opgavenote', 'Karakter', 'Elevnote'];
+
+function opgaverHtml(elevId: string, items: FakeAssignment[]): string {
+  const header = `<tr>${OPGAVE_HEADERS.map((h) => `<th class="OnlyDesktop">${h}</th>`).join('')}</tr>`;
+  const rows = items.map((a) => {
+    const cells = ['51', a.hold, `<a href="/lectio/${SCHOOL}/ElevAflevering.aspx?elevid=${elevId}&exerciseid=${a.id}">${a.title}</a>`,
+      a.deadline, '2,00', a.status, '', '', '', a.grade ?? '', ''];
+    return `<tr>${cells.map((c) => `<td class="OnlyDesktop">${c}</td>`).join('')}</tr>`;
+  }).join('');
+  return `${head(elevId)}<input id="s_m_Content_Content_CurrentExerciseFilterCB" type="checkbox" checked>
+    <table id="s_m_Content_Content_ExerciseGV">${header}${rows}</table></body></html>`;
+}
+
+function gradesHtml(elevId: string, grades: FakeGrade[]): string {
+  const rows = grades.map((g) =>
+    `<tr><td class="OnlyDesktop">${g.hold}</td><td class="OnlyDesktop">${g.fag}</td><td class="OnlyDesktop"><div title="">${g.grade}</div></td></tr>`).join('');
+  return `${head(elevId)}<table id="s_m_Content_Content_karakterView_KarakterGV">
+    <tr><th class="OnlyDesktop">Hold</th><th class="OnlyDesktop">Fag</th><th class="OnlyDesktop">1. standpunkt</th></tr>${rows}</table></body></html>`;
+}
+
+const LOGIN_HTML = '<html><body><form action="login.aspx"><input name="m$Content$username"></form></body></html>';
+
+// ── Fake world ─────────────────────────────────────────────────────────
+
+class MemoryKV implements KeyValueStore {
+  data: Record<string, unknown> = {};
+  async get(keys: string[]) {
+    const out: Record<string, unknown> = {};
+    for (const key of keys) if (key in this.data) out[key] = structuredClone(this.data[key]);
+    return out;
+  }
+  async set(items: Record<string, unknown>) {
+    for (const [key, value] of Object.entries(items)) this.data[key] = structuredClone(value);
+  }
+}
+
+// Monday 14 Dec 2026 09:00 → weeks W51 (14 Dec) and W52 (21 Dec).
+const T0 = new Date(2026, 11, 14, 9, 0).getTime();
+const MIN = 60_000;
+
+interface World {
+  elevId: string;
+  lessons: FakeLesson[];
+  messages: FakeMessage[];
+  assignments: FakeAssignment[];
+  grades: FakeGrade[];
+  override?: (url: string) => FetchOutcome | undefined;
+}
+
+let kv: MemoryKV;
+let world: World;
+let clock: number;
+let requested: string[];
+let inFlight: number;
+let maxInFlight: number;
+
+function respond(url: string): FetchOutcome {
+  const forced = world.override?.(url);
+  if (forced) return forced;
+  const u = new URL(url);
+  const page = u.pathname.split('/').pop()!.toLowerCase();
+  if (page === 'skemany.aspx') {
+    const week = u.searchParams.get('week');
+    const monday = week === '512026' ? '2026-12-14' : week === '522026' ? '2026-12-21' : week === '532026' ? '2026-12-28' : '2026-12-07';
+    return { kind: 'ok', html: scheduleHtml(world.elevId, monday, world.lessons) };
+  }
+  if (page === 'beskeder2.aspx') return { kind: 'ok', html: messagesHtml(world.elevId, world.messages) };
+  if (page === 'opgaverelev.aspx') return { kind: 'ok', html: opgaverHtml(world.elevId, world.assignments) };
+  if (page === 'grade_report.aspx') return { kind: 'ok', html: gradesHtml(world.elevId, world.grades) };
+  return { kind: 'error', reason: 'unknown_page', transient: false };
+}
+
+function deps(): EngineDeps {
+  return {
+    kv,
+    now: () => clock,
+    sleep: async () => {},
+    random: () => 0.5, // zero jitter
+    driver: 'tab',
+    fetchPage: async (url) => {
+      requested.push(url);
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      inFlight--;
+      return respond(url);
+    },
+  };
+}
+
+async function enable(settings: Partial<NotifySettings> = {}) {
+  await kv.set({
+    [STORAGE_KEYS.settings]: {
+      enabled: true,
+      desktop: false,
+      types: { schedule: true, messages: true, assignments: true, grades: true },
+      ...settings,
+    },
+  });
+}
+
+async function visitLectio(elevId = ELEV) {
+  await recordLectioPage(kv, { origin: ORIGIN, schoolId: SCHOOL, elevId, locale: 'da' }, clock, () => 0);
+}
+
+/** Advance the clock to the next scheduled run (and keep the session fresh like a real poll would). */
+async function advanceToNextRun() {
+  const state = kv.data[STORAGE_KEYS.state] as PollState;
+  clock = Math.max(clock, state.nextRunAt ?? clock);
+}
+
+beforeEach(async () => {
+  kv = new MemoryKV();
+  clock = T0;
+  requested = [];
+  inFlight = 0;
+  maxInFlight = 0;
+  world = {
+    elevId: ELEV,
+    lessons: [
+      { id: '1', date: '2026-12-14', start: '10:00', end: '11:30', hold: '1x MA' },
+      { id: '2', date: '2026-12-15', hold: '1x DA' },
+      { id: '3', date: '2026-12-22', hold: '1x EN' },
+    ],
+    messages: [{ id: '900', subject: 'Gammel', sender: 'Lærer A', date: 'fr 14:00', unread: false }],
+    assignments: [{ id: '50', title: 'Essay', hold: '1x DA', deadline: '18/12-2026 23:59', status: 'Venter' }],
+    grades: [{ hold: '1x MA', fag: 'Matematik A', grade: '7' }],
+  };
+});
+
+describe('runCycle', () => {
+  test('does nothing (no requests) while disabled — the default', async () => {
+    await visitLectio();
+    clock += 5 * MIN;
+    const result = await runCycle(deps());
+    expect(result.skipped).toBe('disabled');
+    expect(requested).toEqual([]);
+  });
+
+  test('does nothing without a Lectio page visit', async () => {
+    await enable();
+    expect((await runCycle(deps())).skipped).toBe('no-context');
+    expect(requested).toEqual([]);
+  });
+
+  test('waits for the page head start before polling', async () => {
+    await enable();
+    await visitLectio();
+    expect((await runCycle(deps())).skipped).toBe('not-due');
+    expect(requested).toEqual([]);
+  });
+
+  test('first cycle is a silent baseline; requests are GET-only, fixed, and strictly serial', async () => {
+    await enable();
+    await visitLectio();
+    clock += 2 * MIN;
+    const result = await runCycle(deps());
+    expect(result.ran).toBe(true);
+    expect(result.notifications).toEqual([]);
+    expect(maxInFlight).toBe(1);
+    expect(requested).toEqual([
+      `${ORIGIN}/lectio/94/SkemaNy.aspx?type=elev&elevid=111&week=512026`,
+      `${ORIGIN}/lectio/94/SkemaNy.aspx?type=elev&elevid=111&week=522026`,
+      `${ORIGIN}/lectio/94/beskeder2.aspx?mappeid=-70`,
+      `${ORIGIN}/lectio/94/OpgaverElev.aspx`,
+      `${ORIGIN}/lectio/94/grades/grade_report.aspx`,
+    ]);
+    // No thread is ever opened (that would mark it read).
+    expect(requested.some((url) => url.includes('visbesked'))).toBe(false);
+    const state = kv.data[STORAGE_KEYS.state] as PollState;
+    expect(state.status).toBe('ok');
+    expect(state.nextRunAt).toBe(clock + TIMING.intervalMs);
+  });
+
+  test('second cycle notifies about real changes and records them in the feed', async () => {
+    await enable();
+    await visitLectio();
+    clock += 2 * MIN;
+    await runCycle(deps());
+
+    world.lessons[0].cancelled = true; // today
+    world.lessons[2].room = '99'; // next week
+    world.messages.unshift({ id: '901', subject: 'Husk tur', sender: 'Lærer B', date: '09:05', unread: true });
+    world.assignments.push({ id: '51', title: 'Rapport', hold: '1x FY', deadline: '08/01-2027 12:00', status: 'Venter' });
+    await advanceToNextRun(); // 12 min later: assignments/grades are not due yet
+    requested = [];
+    const result = await runCycle(deps());
+
+    expect(result.changes.map((c) => c.type + ':' + c.kind)).toEqual([
+      'schedule:cancelled', 'schedule:room', 'messages:new',
+    ]);
+    expect(result.notifications.map((n) => n.title)).toEqual([
+      'Aflyst: 1x MA', 'Nyt lokale: 1x EN', 'Ny besked fra Lærer B',
+    ]);
+    // Assignments (55 min) and grades (175 min) were not due again after 12 min.
+    expect(requested.some((u) => u.includes('OpgaverElev'))).toBe(false);
+    expect(requested.some((u) => u.includes('grade_report'))).toBe(false);
+    const feed = kv.data[STORAGE_KEYS.feed] as FeedEntry[];
+    expect(feed.map((entry) => entry.read)).toEqual([false, false, false]);
+  });
+
+  test('the same change is never announced twice', async () => {
+    await enable();
+    await visitLectio();
+    clock += 2 * MIN;
+    await runCycle(deps());
+    world.lessons[0].cancelled = true;
+    await advanceToNextRun();
+    expect((await runCycle(deps())).notifications).toHaveLength(1);
+    // Flip back and forth: reinstated is news, the repeated cancellation within the TTL is not.
+    world.lessons[0].cancelled = false;
+    await advanceToNextRun();
+    expect((await runCycle(deps())).changes.map((c) => c.type === 'schedule' && c.kind)).toEqual(['reinstated']);
+    world.lessons[0].cancelled = true;
+    await advanceToNextRun();
+    expect((await runCycle(deps())).notifications).toEqual([]);
+  });
+
+  test('Monday rollover produces no burst from the new next week', async () => {
+    await enable();
+    clock = new Date(2026, 11, 13, 20, 0).getTime(); // Sunday evening: weeks W50 + W51
+    world.lessons = [{ id: '1', date: '2026-12-14', hold: '1x MA' }];
+    await visitLectio();
+    clock += 2 * MIN;
+    await runCycle(deps());
+
+    // Monday morning, user opens Lectio again (session fresh), next week is full of changes.
+    clock = T0;
+    await visitLectio();
+    world.lessons = [
+      { id: '1', date: '2026-12-14', hold: '1x MA' },
+      { id: '7', date: '2026-12-21', cancelled: true },
+      { id: '8', date: '2026-12-22', room: 'X' },
+      { id: '9', date: '2026-12-23' },
+    ];
+    clock += 2 * MIN;
+    const result = await runCycle(deps());
+    expect(result.ran).toBe(true);
+    expect(result.notifications).toEqual([]);
+  });
+
+  test('a login redirect pauses quietly until the next Lectio page load', async () => {
+    await enable();
+    await visitLectio();
+    clock += 2 * MIN;
+    await runCycle(deps());
+
+    world.override = () => ({ kind: 'logged-out' });
+    await advanceToNextRun();
+    requested = [];
+    const result = await runCycle(deps());
+    expect(result.loggedOut).toBe(true);
+    expect(requested).toHaveLength(1); // stops at the first sign of logout
+    expect((kv.data[STORAGE_KEYS.state] as PollState).status).toBe('waiting-for-lectio');
+
+    // Nothing is fetched again, however long we wait…
+    requested = [];
+    clock += 60 * MIN;
+    expect((await runCycle(deps())).skipped).toBe('stale-session');
+    expect(requested).toEqual([]);
+
+    // …until the user visits Lectio again.
+    world.override = undefined;
+    await visitLectio();
+    clock += 2 * MIN;
+    expect((await runCycle(deps())).ran).toBe(true);
+  });
+
+  test('a login page served with 200 is treated as logged out', async () => {
+    await enable();
+    await visitLectio();
+    clock += 2 * MIN;
+    world.override = () => ({ kind: 'ok', html: LOGIN_HTML });
+    // fetchLectioPage normally classifies this; the engine also refuses pages without identity.
+    const result = await runCycle(deps());
+    expect(result.notifications).toEqual([]);
+    expect((kv.data[STORAGE_KEYS.state] as PollState).lastError).toBe('identity_missing');
+  });
+
+  test('never polls on a stale session (sleep / closed laptop)', async () => {
+    await enable();
+    await visitLectio();
+    clock += 2 * MIN;
+    await runCycle(deps());
+    requested = [];
+    clock += TIMING.freshnessMs + 1; // nothing kept the session alive meanwhile
+    expect((await runCycle(deps())).skipped).toBe('stale-session');
+    expect(requested).toEqual([]);
+  });
+
+  test('successful polls keep the session fresh for the next cycle', async () => {
+    await enable();
+    await visitLectio();
+    for (let i = 0; i < 6; i++) {
+      clock += i === 0 ? 2 * MIN : 0;
+      await advanceToNextRun();
+      expect((await runCycle(deps())).ran).toBe(true);
+    }
+  });
+
+  test('another student logged in → pause, and the next visit is a silent baseline', async () => {
+    await enable();
+    await visitLectio();
+    clock += 2 * MIN;
+    await runCycle(deps());
+
+    world.elevId = '222';
+    await advanceToNextRun();
+    const result = await runCycle(deps());
+    expect(result.loggedOut).toBe(true);
+
+    world.lessons[0].cancelled = true;
+    await visitLectio('222');
+    clock += 2 * MIN;
+    const after = await runCycle(deps());
+    expect(after.ran).toBe(true);
+    expect(after.notifications).toEqual([]); // new owner = new baseline
+  });
+
+  test('transient errors retry soon and keep the previous snapshot', async () => {
+    await enable();
+    await visitLectio();
+    clock += 2 * MIN;
+    await runCycle(deps());
+
+    world.lessons[0].cancelled = true;
+    world.override = (url) => (url.includes('beskeder2') ? { kind: 'error', reason: 'http_503', transient: true } : undefined);
+    await advanceToNextRun();
+    const failed = await runCycle(deps());
+    const state = kv.data[STORAGE_KEYS.state] as PollState;
+    expect(state.status).toBe('error');
+    expect(state.nextRunAt).toBe(clock + TIMING.retryMs);
+    // The schedule part still succeeded before the failing request.
+    expect(failed.notifications.map((n) => n.title)).toEqual(['Aflyst: 1x MA']);
+  });
+
+  test('a broken page structure never wipes the baseline', async () => {
+    await enable();
+    await visitLectio();
+    clock += 2 * MIN;
+    await runCycle(deps());
+
+    world.override = (url) => (url.includes('beskeder2') ? { kind: 'ok', html: `${head(ELEV)}<p>ny Lectio-markup</p>` } : undefined);
+    await advanceToNextRun();
+    await runCycle(deps());
+    expect((kv.data[STORAGE_KEYS.state] as PollState).lastError).toBe('messages_structure_missing');
+
+    // The broken page is not refetched every cycle, but polling continues.
+    requested = [];
+    await advanceToNextRun();
+    expect((await runCycle(deps())).ran).toBe(true);
+    expect(requested.some((u) => u.includes('beskeder2'))).toBe(false);
+
+    // Markup recovers: the old baseline is still there, so only the genuinely new message notifies.
+    world.override = undefined;
+    world.messages.unshift({ id: '902', subject: 'Ny', sender: 'Lærer C', date: '10:00', unread: true });
+    const titles: string[] = [];
+    for (let i = 0; i < 8; i++) {
+      await advanceToNextRun();
+      titles.push(...(await runCycle(deps())).notifications.map((n) => n.title));
+    }
+    expect(titles).toEqual(['Ny besked fra Lærer C']);
+  });
+
+  test('a lease held by another tab skips the cycle without requests', async () => {
+    await enable();
+    await visitLectio();
+    clock += 2 * MIN;
+    await kv.set({ [STORAGE_KEYS.lock]: { owner: 'tab:other', until: clock + MIN } });
+    expect((await runCycle(deps())).skipped).toBe('locked');
+    expect(requested).toEqual([]);
+  });
+
+  test('disabled types are never fetched', async () => {
+    await enable({ types: { schedule: false, messages: true, assignments: false, grades: false } });
+    await visitLectio();
+    clock += 2 * MIN;
+    await runCycle(deps());
+    expect(requested).toEqual([`${ORIGIN}/lectio/94/beskeder2.aspx?mappeid=-70`]);
+  });
+
+  test('new grades notify without revealing the grade', async () => {
+    await enable();
+    await visitLectio();
+    clock += 2 * MIN;
+    await runCycle(deps());
+    world.grades.push({ hold: '1x DA', fag: 'Dansk A', grade: '12' });
+    clock += TIMING.sourceIntervalMs.grades;
+    await visitLectio(); // keep the session fresh across the long gap
+    clock += 2 * MIN;
+    const result = await runCycle(deps());
+    expect(result.notifications.map((n) => [n.title, n.message])).toEqual([
+      ['Ny karakter', 'Du har fået en karakter i Dansk A (1. standpunkt)'],
+    ]);
+  });
+});
