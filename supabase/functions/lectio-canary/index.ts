@@ -43,7 +43,14 @@ import {
   payloadToJar,
 } from "../_shared/lectio-session-crypto.ts"
 import { currentKeyVersion, masterKeyForVersion } from "../_shared/lectio-session-capture.ts"
-import { formatDiscordPayload, type RadarAlert, sendRadarWebhook } from "../_shared/radar-webhook.ts"
+import {
+  decideRadarPush,
+  deliverRadarPush,
+  type PriorAlert,
+  type PriorRun,
+  previousRadarState,
+  type RadarAlert,
+} from "../_shared/radar-webhook.ts"
 
 const LEASE_SECONDS = 300
 const RUN_BUDGET_MS = 100_000
@@ -82,10 +89,41 @@ async function finishRun(admin: SupabaseClient, runId: number, patch: Record<str
   if (error) console.error("lectio-canary: could not finish run", { runId, message: error.message })
 }
 
-async function recordAlerts(admin: SupabaseClient, runId: number, alerts: AlertRow[]) {
+/** Radar state left by earlier runs (see previousRadarState). Fails open to "unknown" (null). */
+async function loadPreviousRadarState(admin: SupabaseClient, runId: number): Promise<string[] | null> {
+  const { data: runs, error } = await admin
+    .from("lectio_canary_runs")
+    .select("id, status")
+    .lt("id", runId)
+    .neq("status", "running")
+    .order("id", { ascending: false })
+    .limit(20)
+  if (error || !runs?.length) return null
+  const ids = (runs as PriorRun[]).map((r) => r.id)
+  const { data: alerts, error: alertsError } = await admin
+    .from("lectio_radar_alerts")
+    .select("run_id, severity, kind, title, pages")
+    .in("run_id", ids)
+  if (alertsError) return null
+  return previousRadarState(runs as PriorRun[], (alerts ?? []) as PriorAlert[])
+}
+
+/**
+ * Store this run's alerts and push only on a state change (new problem or
+ * recovery to green) to the configured channels (RADAR_WEBHOOK_URL Discord,
+ * RADAR_NTFY_URL ntfy). Runs even with no alerts so a recovery can be sent.
+ */
+async function recordAlerts(admin: SupabaseClient, runId: number, alerts: AlertRow[], runStatus: string) {
+  const webhookUrl = Deno.env.get("RADAR_WEBHOOK_URL")
+  const ntfyUrl = Deno.env.get("RADAR_NTFY_URL")
+  let pushStatus: "skipped" | "sent" | "failed" = "skipped"
+  if (webhookUrl || ntfyUrl) {
+    const previous = await loadPreviousRadarState(admin, runId)
+    const push = decideRadarPush(previous, alerts, runStatus)
+    pushStatus = await deliverRadarPush(push, runStatus, { webhookUrl, ntfyUrl, adminUrl: Deno.env.get("RADAR_ADMIN_URL") })
+    if (push) console.log("lectio-canary: radar push", { runId, type: push.type, status: pushStatus })
+  }
   if (!alerts.length) return
-  const payload = formatDiscordPayload(alerts, Deno.env.get("RADAR_ADMIN_URL"))
-  const webhookStatus = await sendRadarWebhook(Deno.env.get("RADAR_WEBHOOK_URL"), payload)
   const { error } = await admin.from("lectio_radar_alerts").insert(alerts.map((a) => ({
     run_id: runId,
     severity: a.severity,
@@ -93,7 +131,7 @@ async function recordAlerts(admin: SupabaseClient, runId: number, alerts: AlertR
     title: a.title,
     pages: a.pages,
     details: a.details,
-    webhook_status: payload ? webhookStatus : "skipped",
+    webhook_status: pushStatus,
   })))
   if (error) console.error("lectio-canary: could not record alerts", { runId, message: error.message })
 }
@@ -311,7 +349,7 @@ Deno.serve(async (req: Request) => {
       await recordAlerts(admin, Number(cfgRow.id), [{
         severity: "warn", kind: "canary_config_missing", title: "Canary sprunget over: LECTIO_CANARY_GRANT_ID mangler/ugyldig",
         pages: [], details: { reason: "config_missing" },
-      }])
+      }], "skipped")
     }
     return json({ ok: true, skipped: "config_missing" })
   }
@@ -351,7 +389,7 @@ Deno.serve(async (req: Request) => {
     const alert: AlertRow = dead
       ? { severity: "critical", kind: "session_dead", title: "Donor-sessionen er død (keepalive har deaktiveret den)", pages: [], details: { reason, keepalive_error: claim.error_code ?? null } }
       : { severity: reason === "busy" ? "info" : "warn", kind: "canary_skipped", title: `Canary sprunget over: ${reason}`, pages: [], details: { reason, keepalive_error: claim.error_code ?? null } }
-    await recordAlerts(admin, runId, [alert])
+    await recordAlerts(admin, runId, [alert], dead ? "session_dead" : "skipped")
     return json({ ok: true, runId, skipped: reason })
   }
 
@@ -413,7 +451,7 @@ Deno.serve(async (req: Request) => {
 
   if (!run) {
     await finishRun(admin, runId, { status: "error", skip_reason: fatal, lectio_requests: 0 })
-    await recordAlerts(admin, runId, [{ severity: "warn", kind: "canary_error", title: `Canary fejlede: ${fatal}`, pages: [], details: { reason: fatal } }])
+    await recordAlerts(admin, runId, [{ severity: "warn", kind: "canary_error", title: `Canary fejlede: ${fatal}`, pages: [], details: { reason: fatal } }], "error")
     return json({ ok: false, runId, error: fatal }, 500)
   }
 
@@ -469,7 +507,7 @@ Deno.serve(async (req: Request) => {
       session_id_changed: run.sessionIdChanged,
     },
   })
-  await recordAlerts(admin, runId, alerts)
+  await recordAlerts(admin, runId, alerts, status)
 
   const { error: pruneError } = await admin.rpc("prune_lectio_canary_history")
   if (pruneError) console.error("lectio-canary: prune failed", { message: pruneError.message })
