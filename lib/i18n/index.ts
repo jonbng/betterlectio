@@ -1,6 +1,6 @@
 export { I18nProvider, useTranslation } from './provider';
 export { t } from './t';
-export { getLocale, setLocale, LOCALE_CHANGED_EVENT } from './state';
+export { getLocale, setLocale, ensureActiveLocaleLoaded, LOCALE_CHANGED_EVENT } from './state';
 export {
   SUPPORTED_LOCALES,
   DEFAULT_LOCALE,

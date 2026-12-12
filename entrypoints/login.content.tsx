@@ -1,4 +1,5 @@
 import { render } from "@/lib/i18n/render";
+import { ensureActiveLocaleLoaded } from "@/lib/i18n/state";
 import { lectioFetch } from '@/lib/lectio-fetch';
 import { LoginPage, type School } from "@/components/LoginPage";
 import {
@@ -19,6 +20,7 @@ export default defineContentScript({
   runAt: "document_end",
   async main() {
     console.log("[BetterLectio] Login content script loaded", window.location.href);
+    const localeReady = ensureActiveLocaleLoaded();
 
     // Website authentication is a dedicated flow, not the normal Lectio login
     // screen. Keep Lectio fully covered and use the cached signed-in identity
@@ -65,6 +67,7 @@ export default defineContentScript({
       console.error("[BetterLectio] website-login boot failed", err);
     }
 
+    await localeReady;
     await initLoginPage();
   },
 });

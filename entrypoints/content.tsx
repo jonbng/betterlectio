@@ -97,6 +97,7 @@ import { reportParserRun } from "@/lib/parser-telemetry";
 import { watchCKEditorDarkMode } from "@/lib/ckeditor-dark";
 import { markAdaptiveActivityText } from "@/lib/activity-detail";
 import { t as tLocale } from "@/lib/i18n/t";
+import { ensureActiveLocaleLoaded } from "@/lib/i18n/state";
 import { toast } from "sonner";
 import { extraHourMarks, type ModulePosition } from "@/lib/schedule-hour-marks";
 import {
@@ -116,6 +117,10 @@ const EXAM_BRICK_HUE = 95;
 export default defineContentScript({
   matches: ["*://*.lectio.dk/*"],
   async main() {
+    // Non-default UI dictionaries are fetched from the extension package
+    // (lib/i18n/dictionaries). Start now; awaited before the first render.
+    const localeReady = ensureActiveLocaleLoaded();
+
     // MAIN-world scripts (session-renew) reach the serialized Lectio request
     // queue through this bridge.
     installLectioFetchBridge();
@@ -179,6 +184,8 @@ export default defineContentScript({
       if (!change || !change.newValue) return;
       handleReferralToast(change.newValue);
     });
+
+    await localeReady;
 
     // Wait for DOM to be ready
     if (document.readyState === "loading") {

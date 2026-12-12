@@ -129,6 +129,13 @@ export default defineConfig({
     },
   }),
   hooks: {
+    // Non-default UI dictionaries ship as JSON under the already
+    // web-accessible assets/ folder instead of inside every content script;
+    // lib/i18n/dictionaries/index.ts fetches the active one before first render.
+    'build:publicAssets': async (_wxt, files) => {
+      const { en } = await import('./lib/i18n/dictionaries/en');
+      files.push({ relativeDest: 'assets/i18n/en.json', contents: JSON.stringify(en) });
+    },
     'zip:start': async (wxt) => {
       if (uploadPostHogSourceMaps) {
         await injectAndUploadPostHogSourceMaps(wxt.config.outDir, wxt.config.browser);

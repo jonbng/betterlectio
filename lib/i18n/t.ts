@@ -1,4 +1,4 @@
-import { DICTIONARIES } from './dictionaries';
+import { getDictionary } from './dictionaries';
 import { handleMissing, interpolate } from './format';
 import { DEFAULT_LOCALE, type LocaleCode } from './locales';
 import { getLocale } from './state';
@@ -15,11 +15,16 @@ function lookup(dict: Dictionary, key: string): string | undefined {
 }
 
 function resolve(locale: LocaleCode, key: string): string {
-  const primary = lookup(DICTIONARIES[locale] as unknown as Dictionary, key);
-  if (primary !== undefined) return primary;
-  handleMissing(key, locale);
+  const dictionary = getDictionary(locale);
+  if (dictionary) {
+    const primary = lookup(dictionary as unknown as Dictionary, key);
+    if (primary !== undefined) return primary;
+    handleMissing(key, locale);
+  }
+  // A non-default dictionary that is not loaded yet (or failed to load)
+  // silently uses the default locale, like a missing key does.
   if (locale !== DEFAULT_LOCALE) {
-    const fallback = lookup(DICTIONARIES[DEFAULT_LOCALE] as unknown as Dictionary, key);
+    const fallback = lookup(getDictionary(DEFAULT_LOCALE) as unknown as Dictionary, key);
     if (fallback !== undefined) return fallback;
   }
   return key;

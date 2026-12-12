@@ -14,6 +14,8 @@ import {
 import { createNodeSink, installPostHogMessageHandler } from '@/lib/posthog-node-sink';
 import jsQR from 'jsqr';
 import { QR_DECODE_MESSAGE_TYPE, readQrDecodeMessage, type QrDecodeResponse } from '@/lib/qr-decode';
+import { DICTIONARY_MESSAGE_TYPE, fetchDictionaryAsset } from '@/lib/i18n/dictionaries/asset';
+import { DEFAULT_LOCALE, isSupportedLocale } from '@/lib/i18n/locales';
 import { queueLifecycleEvent } from '@/lib/posthog-lifecycle';
 import { maybeFinalizeReferral } from '@/lib/referral';
 import {
@@ -1422,6 +1424,21 @@ export default defineBackground(() => {
     }
     sendResponse(response);
     return false;
+  });
+
+  // Fallback for content scripts whose own fetch of a packaged UI dictionary
+  // failed (lib/i18n/dictionaries). Only bundled locale assets are served.
+  browser.runtime.onMessage.addListener((message: any, _sender: any, sendResponse: (response?: any) => void) => {
+    if (message?.type !== DICTIONARY_MESSAGE_TYPE) return false;
+    const locale = message.locale;
+    if (!isSupportedLocale(locale) || locale === DEFAULT_LOCALE) {
+      sendResponse({ ok: false });
+      return false;
+    }
+    fetchDictionaryAsset(locale)
+      .then((dictionary) => sendResponse({ ok: true, dictionary }))
+      .catch(() => sendResponse({ ok: false }));
+    return true;
   });
 
   // Remote kill switch config for content scripts (stale-while-revalidate).
