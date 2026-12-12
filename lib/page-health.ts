@@ -52,15 +52,9 @@ export function assertPageHealth(page: string, result: PageHealth): void {
 
 // ── Native DOM signals ──────────────────────────────────────────────────
 
-type Root = Document | Element;
+import { headerMatches, type HeaderSpec } from './header-match';
 
-function normalize(text: string | null | undefined): string {
-  return (text || '')
-    .replace(/­/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toLocaleLowerCase('da-DK');
-}
+type Root = Document | Element;
 
 /** Rows that belong to `table` itself (not to a nested table). */
 export function ownRows(table: Element): Element[] {
@@ -91,14 +85,18 @@ export function dataRowCount(table: Element | null | undefined, minFilledCells =
   return count;
 }
 
-/** Tables whose header row contains every one of `headers` (case/space-insensitive). */
-export function findTablesByHeaders(root: Root, headers: string[]): Element[] {
-  const wanted = headers.map(normalize);
+/**
+ * Tables whose header row has a cell that exactly equals each wanted header
+ * (case/space-insensitive, see `lib/header-match.ts`). Exact, not substring:
+ * "Karakter" must never match "Karaktertype". A header given as a list
+ * accepts any of its exact alternatives.
+ */
+export function findTablesByHeaders(root: Root, headers: readonly HeaderSpec[]): Element[] {
   return Array.from(root.querySelectorAll('table')).filter((table) => {
     const headerRow = ownRows(table).find((row) => row.querySelector('th'));
     if (!headerRow) return false;
-    const labels = Array.from(headerRow.querySelectorAll('th')).map((th) => normalize(th.textContent));
-    return wanted.every((w) => labels.some((label) => label.includes(w)));
+    const labels = Array.from(headerRow.querySelectorAll('th')).map((th) => th.textContent);
+    return headers.every((wanted) => labels.some((label) => headerMatches(label, wanted)));
   });
 }
 
@@ -109,7 +107,7 @@ function byId(root: Root, id: string): Element | null {
 
 interface NativeRowsOptions {
   ids?: string[];
-  headers?: string[];
+  headers?: readonly HeaderSpec[];
   minFilledCells?: number;
 }
 
@@ -160,7 +158,8 @@ export function checkLektier(
     rowsWithBricks.size,
     nativeTableRows(root, {
       ids: ['s_m_Content_Content_MaterialLektieOverblikGV'],
-      headers: ['dato', 'aktivitet', 'lektier'],
+      // Lectio 2026 labels the column "Note & Lektier"; older pages said "Lektier".
+      headers: ['dato', 'aktivitet', ['note & lektier', 'lektier']],
     }),
   );
   return firstFailure(

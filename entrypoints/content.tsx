@@ -90,8 +90,10 @@ import { isExtensionContextInvalidatedError, isNonActionableSupabaseError } from
 import { safeGetManifest, safeRuntimeUrl } from "@/lib/safe-runtime";
 import { isBypassActive, disableBypass, getBypassRemainingMs } from "@/lib/bypass-redesigns";
 import { ALL_PAGES_KEY, LAYOUT_KEY, getRemoteOverride, isRemoteNative, refreshRemoteConfigMirror } from "@/lib/remote-config";
-import { assertPageHealth, checkBeskeder, checkBeskederThread, checkDokumenter, checkForside, checkFravaer, checkKarakterer, checkLektier, checkMembers, checkOpgaver, checkProfil, isPageHealthError } from "@/lib/page-health";
+import { checkBeskeder, checkBeskederThread, checkDokumenter, checkForside, checkFravaer, checkKarakterer, checkLektier, checkMembers, checkOpgaver, checkProfil, isPageHealthError } from "@/lib/page-health";
 import { reportPageFallback, showNativeFallbackPill, type FallbackSource } from "@/lib/native-fallback";
+import { assertParsedPage, clearParsedPages, takeParsedPage, type GuardOptions } from "@/lib/parser-health";
+import { reportParserRun } from "@/lib/parser-telemetry";
 import { watchCKEditorDarkMode } from "@/lib/ckeditor-dark";
 import { markAdaptiveActivityText } from "@/lib/activity-detail";
 import { t as tLocale } from "@/lib/i18n/t";
@@ -782,21 +784,44 @@ function safeInject(page: string, fn: () => unknown): Promise<unknown> | void {
     }
     if (isPageHealthError(err)) {
       console.warn(`[BetterLectio] ${page} parser health check failed (${err.reason}), showing native page`);
+      reportParserRun({ page, outcome: 'fallback', source: 'contract', reason: err.reason, rows: takeParsedPage(page)?.rows });
       fallBackToNative(page, 'contract', err.reason);
       return;
     }
     console.warn(`[BetterLectio] ${page} redesign failed, showing native page:`, err);
     reportFailsafe(`inject:${page}`, err, { page_component: page });
     const name = err instanceof Error ? err.name : typeof err;
-    fallBackToNative(page, 'exception', `exception:${name}`.slice(0, 60));
+    const reason = `exception:${name}`.slice(0, 60);
+    reportParserRun({ page, outcome: 'fallback', source: 'exception', reason, rows: takeParsedPage(page)?.rows });
+    fallBackToNative(page, 'exception', reason);
+  };
+  // A healthy parse that rendered without throwing: one sampled parser_run.
+  const succeed = () => {
+    if (generation !== injectGeneration) return;
+    const parsed = takeParsedPage(page);
+    if (parsed) reportParserRun({ page, outcome: 'ok', rows: parsed.rows });
   };
   try {
     const result = fn();
-    if (result && typeof (result as Promise<unknown>).catch === 'function') {
-      return (result as Promise<unknown>).catch(fail);
+    if (result && typeof (result as Promise<unknown>).then === 'function') {
+      return (result as Promise<unknown>).then(succeed, fail);
     }
+    succeed();
   } catch (err) {
     fail(err);
+  }
+}
+
+/**
+ * Was-non-empty guard options for a page layout. The scope (school +
+ * student) only keys local storage; it is never sent anywhere.
+ */
+function parserGuard(key: string, schoolId: string): GuardOptions | undefined {
+  try {
+    const studentId = getCachedProfile()?.studentId ?? "";
+    return { key, scope: `${schoolId}:${studentId}`, storage: localStorage, root: document };
+  } catch {
+    return undefined;
   }
 }
 
@@ -1712,6 +1737,7 @@ function teardownPageGlobals() {
   injectGeneration++;
   injectedPages.clear();
   nativePages.clear();
+  clearParsedPages();
   if (timeIndicatorIntervalId !== null) {
     window.clearInterval(timeIndicatorIntervalId);
     timeIndicatorIntervalId = null;
@@ -2849,7 +2875,8 @@ function injectForsideGreeting(schoolId: string) {
   // Parse the native cards first and check the health contract before
   // touching the DOM, so a failure leaves native Lectio untouched.
   const forsideCards = parseForsideCards();
-  assertPageHealth("forside", checkForside(document, forsideCards));
+  assertParsedPage("forside", checkForside(document, forsideCards),
+    forsideCards.aktuelInfo.length + forsideCards.lektier.length + forsideCards.opgaver.length + forsideCards.beskeder.length);
 
   // Add body class for forside-specific CSS
   document.body.classList.add("il-forside");
@@ -3424,7 +3451,7 @@ function injectMembersPage(schoolId: string) {
 
   // Parse members from the existing table
   const members = parseMembersFromDOM();
-  assertPageHealth("members", checkMembers(document, members));
+  assertParsedPage("members", checkMembers(document, members), members.length);
   if (members.length === 0) {
     console.log("[BetterLectio] No members found on page");
     return;
@@ -3492,7 +3519,7 @@ function injectBeskederPage(schoolId: string) {
 
   // Default: thread list
   const data = parseBeskederFromDOM();
-  assertPageHealth("beskeder", checkBeskeder(document, data));
+  assertParsedPage("beskeder", checkBeskeder(document, data), data.threads.length);
 
   const contentContainer = document.getElementById("il-lectio-content");
   if (!contentContainer) return;
@@ -3518,7 +3545,7 @@ function injectBeskederThreadView(schoolId: string) {
   trackFeatureUsed("beskeder_thread", { school_id: schoolId });
 
   const data = parseThreadFromDOM();
-  assertPageHealth("beskeder-thread", checkBeskederThread(document, data));
+  assertParsedPage("beskeder-thread", checkBeskederThread(document, data), data.messages.length);
 
   const contentContainer = document.getElementById("il-lectio-content");
   if (!contentContainer) return;
@@ -3573,7 +3600,7 @@ function injectLektierPage(_schoolId: string) {
   trackFeatureUsed("lektier_page");
 
   const entries = parseLektierFromDOM();
-  assertPageHealth("lektier", checkLektier(document, entries));
+  assertParsedPage("lektier", checkLektier(document, entries), entries.length);
 
   const contentContainer = document.getElementById("il-lectio-content");
   if (!contentContainer) return;
@@ -3601,7 +3628,7 @@ async function injectOpgaverPage(schoolId: string) {
   trackFeatureUsed("opgaver_page", { school_id: schoolId });
 
   const initialEntries = parseOpgaverFromDOM();
-  assertPageHealth("opgaver", checkOpgaver(document, initialEntries));
+  assertParsedPage("opgaver", checkOpgaver(document, initialEntries), initialEntries.length, parserGuard("opgaver", schoolId));
 
   const contentContainer = document.getElementById("il-lectio-content");
   if (!contentContainer) return;
@@ -3680,7 +3707,12 @@ async function injectFravaerPage(schoolId: string) {
   // puts the native fravær page back: it is right underneath and still works.
   const data = await fetchCombinedFravaerData();
   const isOversigt = /\/subnav\/fravaerelev\.aspx/i.test(window.location.pathname);
-  assertPageHealth("fravaer", checkFravaer(document, data, isOversigt));
+  assertParsedPage(
+    "fravaer",
+    checkFravaer(document, data, isOversigt),
+    isOversigt ? data.holds.length : data.records.length,
+    parserGuard(isOversigt ? "fravaer:oversigt" : "fravaer:aarsager", schoolId),
+  );
   renderPage("fravaer", <FravaerPage data={data} schoolId={schoolId} />, fravaerContainer);
 }
 
@@ -3718,7 +3750,7 @@ function injectKaraktererPage(schoolId: string) {
   trackFeatureUsed("karakterer_page");
 
   const data = parseKaraktererFromDOM();
-  assertPageHealth("karakterer", checkKarakterer(document, data));
+  assertParsedPage("karakterer", checkKarakterer(document, data), data.grades.length, parserGuard("karakterer", schoolId));
 
   const contentContainer = document.getElementById("il-lectio-content");
   if (!contentContainer) return;
@@ -3742,7 +3774,7 @@ function injectDokumenterPage(schoolId: string) {
   trackFeatureUsed("dokumenter_page", { school_id: schoolId });
 
   const pageData = parseDokumenterPage();
-  assertPageHealth("dokumenter", checkDokumenter(document, pageData));
+  assertParsedPage("dokumenter", checkDokumenter(document, pageData), pageData.files.length);
 
   const viewedEntity = getViewedEntityId();
   const viewingOtherStudentDocs =
@@ -3786,7 +3818,7 @@ function injectProfilPage(schoolId: string) {
   trackFeatureUsed("profil_page", { school_id: schoolId });
 
   const data = parseProfilFromDOM();
-  assertPageHealth("profil", checkProfil(data));
+  assertParsedPage("profil", checkProfil(data), [data.firstName, data.lastName, data.email].filter(Boolean).length);
 
   const contentContainer = document.getElementById("il-lectio-content");
   if (!contentContainer) return;

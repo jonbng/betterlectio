@@ -85,17 +85,32 @@ export interface KaraktererData {
 // swapped. `canonicalColumnKey` maps a header label to a stable key so the
 // rest of the UI can recognise the well-known columns.
 
+//
+// Matching is exact on the whole (normalized) label — never substring or
+// prefix — so a future column like "Årskaraktertype" or "Eksamensform" can't
+// be silently read as a grade column. Unknown labels keep a slug key: the
+// column still renders with its own label, it just isn't used by insights.
+const KNOWN_GRADE_COLUMNS: Record<string, string> = {
+  'årskarakter': 'årskarakter',
+  'eksamenskarakter': 'eksamenskarakter',
+  'eksamen': 'eksamenskarakter',
+  'eksamens-/årsprøvekarakter': 'eksamenskarakter',
+  'eksamens-/ årsprøvekarakter': 'eksamenskarakter',
+  'afsluttende års-/standpunktskarakter': 'afsluttende',
+  'afsluttende års-/ standpunktskarakter': 'afsluttende',
+  'afsluttende årskarakter': 'afsluttende',
+  'afsluttende standpunktskarakter': 'afsluttende',
+  'intern prøve': 'intern prøve',
+  'intern prøvekarakter': 'intern prøve',
+  'interne prøver': 'intern prøve',
+};
+
 export function canonicalColumnKey(raw: string): string {
-  const t = raw.toLowerCase().replace(/\s+/g, ' ').trim();
-  if (/^1\.?\s*standpunkt/.test(t)) return '1.standpunkt';
-  if (/^2\.?\s*standpunkt/.test(t)) return '2.standpunkt';
-  if (/^3\.?\s*standpunkt/.test(t)) return '3.standpunkt';
-  // Order matters: "afsluttende" and "eksamen" labels both contain "års",
-  // so they must be matched before the bare "årskarakter" check.
-  if (t.includes('afsluttende')) return 'afsluttende';
-  if (t.includes('intern')) return 'intern prøve';
-  if (t.includes('eksamen')) return 'eksamenskarakter';
-  if (t.startsWith('årskarakter')) return 'årskarakter';
+  const t = raw.replace(/\u00ad/g, '').toLocaleLowerCase('da-DK').replace(/\s+/g, ' ').trim();
+  const standpunkt = /^([123])\.?\s*standpunkt(?:skarakter)?$/.exec(t);
+  if (standpunkt) return `${standpunkt[1]}.standpunkt`;
+  const known = KNOWN_GRADE_COLUMNS[t];
+  if (known) return known;
   return t.replace(/[^a-z0-9æøå]+/g, '-').replace(/^-+|-+$/g, '') || raw;
 }
 

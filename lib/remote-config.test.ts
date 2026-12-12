@@ -139,3 +139,34 @@ describe('fetchRemoteConfig', () => {
     assert.equal((seen!.init?.headers as Record<string, string>).apikey, 'pub');
   });
 });
+
+describe('school targeting', () => {
+  const school94 = { ...ctx, schoolId: '94' };
+  test('scopedRules are read and only match listed schools', () => {
+    const parsed = parseRemoteConfig({
+      rules: [],
+      scopedRules: [rule({ key: 'fravaer', schoolIds: [94, '52'] })],
+    })!;
+    assert.deepEqual(parsed.rules[0].schoolIds, ['94', '52']);
+    assert.equal(resolveOverride(parsed, 'fravaer', school94).mode, 'native');
+    assert.equal(resolveOverride(parsed, 'fravaer', { ...ctx, schoolId: '7' }).mode, 'enabled');
+    assert.equal(resolveOverride(parsed, 'fravaer', ctx).mode, 'enabled');
+  });
+  test('legacy rules without schoolIds still apply everywhere', () => {
+    const parsed = config(rule({ key: 'opgaver' }));
+    assert.deepEqual(parsed.rules[0].schoolIds, []);
+    assert.equal(resolveOverride(parsed, 'opgaver', school94).mode, 'native');
+    assert.equal(resolveOverride(parsed, 'opgaver', ctx).mode, 'native');
+  });
+  test('a malformed school list drops the rule instead of widening it', () => {
+    const parsed = parseRemoteConfig({ rules: [], scopedRules: [rule({ schoolIds: ['94', 'abc'] }), rule({ schoolIds: 'all' })] })!;
+    assert.equal(parsed.rules.length, 0);
+  });
+  test('mobile browser values never match the extension', () => {
+    const parsed = config(rule({ browsers: ['ios', 'android'] }));
+    assert.equal(resolveOverride(parsed, 'opgaver', school94).mode, 'enabled');
+  });
+  test('old payload shape (no scopedRules) parses unchanged', () => {
+    assert.equal(parseRemoteConfig({ rules: [rule({})] })?.rules.length, 1);
+  });
+});

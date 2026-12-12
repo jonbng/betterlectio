@@ -1,6 +1,7 @@
 import jsQR from 'jsqr';
 import { isSessionExpired } from '@/lib/iframe-post';
 import { lectioFetch } from '@/lib/lectio-fetch';
+import { headerMatches } from './header-match';
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -71,15 +72,16 @@ export function parseProfilFromDOM(doc: Document = document): ProfilData {
     const th = row.querySelector('th');
     const td = row.querySelector('td');
     if (!th || !td) continue;
-    const label = th.textContent?.trim().toLowerCase() || '';
+    const label = th.textContent;
     const value = td.textContent?.trim() || '';
 
-    if (label.startsWith('fornavn')) firstName = value;
-    else if (label.startsWith('efternavn')) lastName = value;
-    else if (label.startsWith('c/o')) coName = value;
-    else if (label.startsWith('gadenavn')) address = value;
-    else if (label.startsWith('stednavn')) placeName = value;
-    else if (label.startsWith('post nr')) postalCode = value;
+    // Exact labels ("Fornavn:", "C/O navn:", "Post nr.:"), never prefixes.
+    if (headerMatches(label, 'fornavn')) firstName = value;
+    else if (headerMatches(label, 'efternavn')) lastName = value;
+    else if (headerMatches(label, ['c/o navn', 'c/o'])) coName = value;
+    else if (headerMatches(label, 'gadenavn')) address = value;
+    else if (headerMatches(label, 'stednavn')) placeName = value;
+    else if (headerMatches(label, ['post nr.', 'post nr', 'postnr.', 'postnr'])) postalCode = value;
   }
 
   // Editable fields - read from inputs
