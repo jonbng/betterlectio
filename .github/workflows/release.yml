@@ -32,9 +32,18 @@ on:
         required: false
         default: false
         type: boolean
+      dry_run:
+        description: 'Dry run: build and check store credentials only (no version bump, upload, or GitHub release)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
+
+concurrency:
+  group: release-extension
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -47,12 +56,20 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version-file: package.json
 
       - name: Configure Git
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      # Install and test before the version bump commit is pushed, so a broken
+      # main never burns a version number.
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Run tests
+        run: bun run test
 
       - name: Bump version
         id: version
@@ -60,8 +77,8 @@ jobs:
           CURRENT_VERSION=$(node -p "require('./package.json').version")
           echo "Current version: $CURRENT_VERSION"
 
-          if [ "${{ inputs.skip_version_bump }}" = "true" ]; then
-            echo "Skipping version bump; publishing $CURRENT_VERSION"
+          if [ "${{ inputs.skip_version_bump }}" = "true" ] || [ "${{ inputs.dry_run }}" = "true" ]; then
+            echo "Skipping version bump; using $CURRENT_VERSION"
             echo "version=$CURRENT_VERSION" >> $GITHUB_OUTPUT
             exit 0
           fi
@@ -102,9 +119,6 @@ jobs:
           git commit -m "chore: bump version to $NEW_VERSION"
           git push
 
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
       - name: Build and zip extensions
         id: zip
         run: |
@@ -115,35 +129,25 @@ jobs:
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
           VITE_POSTHOG_KEY: ${{ secrets.VITE_POSTHOG_KEY }}
           VITE_POSTHOG_HOST: ${{ secrets.VITE_POSTHOG_HOST }}
-          POSTHOG_UPLOAD_SOURCEMAPS: 'true'
+          # A dry run rebuilds an already-released version; don't re-upload its maps.
+          POSTHOG_UPLOAD_SOURCEMAPS: ${{ inputs.dry_run && 'false' || 'true' }}
           POSTHOG_CLI_HOST: https://eu.posthog.com
           POSTHOG_CLI_PROJECT_ID: '145688'
           POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
 
-      - name: Submit to stores
-        id: submit
-        continue-on-error: true
+      # Never ship a permission / match-pattern change by accident: a new
+      # permission disables the extension for existing Chrome/Edge users until
+      # they approve it. See tools/check-manifest-permissions.mjs.
+      - name: Check manifest permissions
+        run: node tools/check-manifest-permissions.mjs chrome-mv3 firefox-mv2
+
+      - name: Locate store zips
+        id: zips
         run: |
           set -euo pipefail
           shopt -s nullglob
-
-          trim() {
-            printf '%s' "${1-}" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'
-          }
-          export CHROME_EXTENSION_ID="$(trim "${CHROME_EXTENSION_ID-}")"
-          export CHROME_CLIENT_ID="$(trim "${CHROME_CLIENT_ID-}")"
-          export CHROME_CLIENT_SECRET="$(trim "${CHROME_CLIENT_SECRET-}")"
-          export CHROME_REFRESH_TOKEN="$(trim "${CHROME_REFRESH_TOKEN-}")"
-          export FIREFOX_EXTENSION_ID="$(trim "${FIREFOX_EXTENSION_ID-}")"
-          export FIREFOX_JWT_ISSUER="$(trim "${FIREFOX_JWT_ISSUER-}")"
-          export FIREFOX_JWT_SECRET="$(trim "${FIREFOX_JWT_SECRET-}")"
-          export EDGE_PRODUCT_ID="$(trim "${EDGE_PRODUCT_ID-}")"
-          export EDGE_CLIENT_ID="$(trim "${EDGE_CLIENT_ID-}")"
-          export EDGE_API_KEY="$(trim "${EDGE_API_KEY-}")"
-
-          require_one() {
-            local label="$1"
-            shift
+          one() {
+            local label="$1"; shift
             local files=("$@")
             if [ "${#files[@]}" -ne 1 ]; then
               echo "::error::Expected exactly one $label zip, found ${#files[@]}: ${files[*]:-none}"
@@ -152,46 +156,114 @@ jobs:
             fi
             printf '%s' "${files[0]}"
           }
+          {
+            echo "chrome=$(one chrome .output/*-chrome.zip)"
+            echo "firefox=$(one firefox .output/*-firefox.zip)"
+            echo "sources=$(one sources .output/*-sources.zip)"
+          } >> "$GITHUB_OUTPUT"
 
-          ARGS=()
-          if [ "${{ inputs.publish_chrome }}" = "true" ]; then
-            CHROME_ZIP="$(require_one chrome .output/*-chrome.zip)"
-            ARGS+=(--chrome-zip "$CHROME_ZIP")
-          fi
-          if [ "${{ inputs.publish_firefox }}" = "true" ]; then
-            FIREFOX_ZIP="$(require_one firefox .output/*-firefox.zip)"
-            SOURCES_ZIP="$(require_one sources .output/*-sources.zip)"
-            ARGS+=(--firefox-zip "$FIREFOX_ZIP" --firefox-sources-zip "$SOURCES_ZIP")
-          fi
-          if [ "${{ inputs.publish_edge }}" = "true" ]; then
-            if [ -z "${EDGE_PRODUCT_ID}" ] || [ -z "${EDGE_CLIENT_ID}" ] || [ -z "${EDGE_API_KEY}" ]; then
-              echo "::error::Edge secrets missing. Partner Center → Microsoft Edge → Publish API: copy Client ID and a current API key into EDGE_CLIENT_ID / EDGE_API_KEY (keys expire)."
-              exit 1
-            fi
-            EDGE_ZIP="$(require_one chrome .output/*-chrome.zip)"
-            ARGS+=(--edge-zip "$EDGE_ZIP")
-          fi
-          if [ "${#ARGS[@]}" -eq 0 ]; then
-            echo "No stores selected for publishing, skipping submit"
-            exit 0
-          fi
-
-          # Use the repo-locked WXT CLI (0.21+). Do not `npx wxt@latest`.
-          bun run submit -- "${ARGS[@]}"
+      # Each store is its own step. `!cancelled()` keeps later stores running
+      # when an earlier one fails, while the failed step stays red and fails
+      # the job (no continue-on-error, so nothing is hidden).
+      - name: Submit to Chrome Web Store
+        id: chrome
+        if: ${{ !cancelled() && steps.zips.outcome == 'success' && inputs.publish_chrome }}
         env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          CHROME_ZIP: ${{ steps.zips.outputs.chrome }}
           CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+          # API v2 (service account). Preferred; v1.1 was scheduled to shut down 15 Oct 2026.
+          CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
+          CHROME_SERVICE_ACCOUNT_JSON: ${{ secrets.CHROME_SERVICE_ACCOUNT_JSON }}
+          # API v1.1 (OAuth refresh token). Fallback only while v2 secrets are absent.
           CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
           CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
           CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+        run: |
+          set -euo pipefail
+          trim() { printf '%s' "${1-}" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'; }
+          export CHROME_EXTENSION_ID="$(trim "${CHROME_EXTENSION_ID-}")"
+          export CHROME_PUBLISHER_ID="$(trim "${CHROME_PUBLISHER_ID-}")"
+          if [ -z "$CHROME_EXTENSION_ID" ]; then
+            echo "::error::CHROME_EXTENSION_ID secret is missing."
+            exit 1
+          fi
+
+          if [ -n "${CHROME_SERVICE_ACCOUNT_JSON-}" ]; then
+            if [ -z "$CHROME_PUBLISHER_ID" ]; then
+              echo "::error::CHROME_SERVICE_ACCOUNT_JSON is set but CHROME_PUBLISHER_ID is missing (Developer Dashboard → Account → Publisher ID)."
+              exit 1
+            fi
+            # Read client_email / private_key out of the downloaded JSON key.
+            # Values stay in this step's environment and are never printed.
+            CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL="$(node -e 'const k=JSON.parse(process.env.CHROME_SERVICE_ACCOUNT_JSON);if(!k.client_email)process.exit(2);process.stdout.write(k.client_email)')" \
+              || { echo "::error::CHROME_SERVICE_ACCOUNT_JSON is not a service-account JSON key (missing client_email)."; exit 1; }
+            CHROME_SERVICE_ACCOUNT_PRIVATE_KEY="$(node -e 'const k=JSON.parse(process.env.CHROME_SERVICE_ACCOUNT_JSON);if(!k.private_key)process.exit(2);process.stdout.write(k.private_key)')" \
+              || { echo "::error::CHROME_SERVICE_ACCOUNT_JSON has no private_key."; exit 1; }
+            export CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL CHROME_SERVICE_ACCOUNT_PRIVATE_KEY
+            export CHROME_API_VERSION=v2
+            unset CHROME_SERVICE_ACCOUNT_JSON CHROME_CLIENT_ID CHROME_CLIENT_SECRET CHROME_REFRESH_TOKEN
+            echo "Using Chrome Web Store API v2 (service account)."
+          elif [ -n "$(trim "${CHROME_REFRESH_TOKEN-}")" ]; then
+            export CHROME_CLIENT_ID="$(trim "${CHROME_CLIENT_ID-}")"
+            export CHROME_CLIENT_SECRET="$(trim "${CHROME_CLIENT_SECRET-}")"
+            export CHROME_REFRESH_TOKEN="$(trim "${CHROME_REFRESH_TOKEN-}")"
+            export CHROME_API_VERSION=v1.1
+            unset CHROME_PUBLISHER_ID CHROME_SERVICE_ACCOUNT_JSON
+            echo "::warning::Using the deprecated Chrome Web Store API v1.1. Add CHROME_SERVICE_ACCOUNT_JSON + CHROME_PUBLISHER_ID to switch to v2."
+          else
+            echo "::error::No Chrome Web Store credentials. Add CHROME_SERVICE_ACCOUNT_JSON and CHROME_PUBLISHER_ID (API v2)."
+            exit 1
+          fi
+
+          # Use the repo-locked WXT CLI (0.21+). Do not `npx wxt@latest`.
+          bun run submit -- --chrome-zip "$CHROME_ZIP"
+
+      - name: Submit to Firefox Add-ons
+        id: firefox
+        if: ${{ !cancelled() && steps.zips.outcome == 'success' && inputs.publish_firefox }}
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          FIREFOX_ZIP: ${{ steps.zips.outputs.firefox }}
+          FIREFOX_SOURCES_ZIP: ${{ steps.zips.outputs.sources }}
           FIREFOX_EXTENSION_ID: ${{ secrets.FIREFOX_EXTENSION_ID }}
           FIREFOX_JWT_ISSUER: ${{ secrets.AMO_API_KEY }}
           FIREFOX_JWT_SECRET: ${{ secrets.AMO_API_SECRET }}
+        run: |
+          set -euo pipefail
+          trim() { printf '%s' "${1-}" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'; }
+          export FIREFOX_EXTENSION_ID="$(trim "${FIREFOX_EXTENSION_ID-}")"
+          export FIREFOX_JWT_ISSUER="$(trim "${FIREFOX_JWT_ISSUER-}")"
+          export FIREFOX_JWT_SECRET="$(trim "${FIREFOX_JWT_SECRET-}")"
+          if [ -z "$FIREFOX_EXTENSION_ID" ] || [ -z "$FIREFOX_JWT_ISSUER" ] || [ -z "$FIREFOX_JWT_SECRET" ]; then
+            echo "::error::Firefox secrets missing (FIREFOX_EXTENSION_ID, AMO_API_KEY, AMO_API_SECRET)."
+            exit 1
+          fi
+          bun run submit -- --firefox-zip "$FIREFOX_ZIP" --firefox-sources-zip "$FIREFOX_SOURCES_ZIP"
+
+      - name: Submit to Edge Add-ons
+        id: edge
+        if: ${{ !cancelled() && steps.zips.outcome == 'success' && inputs.publish_edge }}
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          EDGE_ZIP: ${{ steps.zips.outputs.chrome }}
           EDGE_PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}
           EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
           EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}
+        run: |
+          set -euo pipefail
+          trim() { printf '%s' "${1-}" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'; }
+          export EDGE_PRODUCT_ID="$(trim "${EDGE_PRODUCT_ID-}")"
+          export EDGE_CLIENT_ID="$(trim "${EDGE_CLIENT_ID-}")"
+          export EDGE_API_KEY="$(trim "${EDGE_API_KEY-}")"
+          if [ -z "$EDGE_PRODUCT_ID" ] || [ -z "$EDGE_CLIENT_ID" ] || [ -z "$EDGE_API_KEY" ]; then
+            echo "::error::Edge secrets missing. Partner Center → Microsoft Edge → Publish API: copy Client ID and a current API key into EDGE_CLIENT_ID / EDGE_API_KEY (keys expire)."
+            exit 1
+          fi
+          bun run submit -- --edge-zip "$EDGE_ZIP"
 
       - name: Create GitHub Release
-        if: ${{ !cancelled() && steps.zip.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.zip.outcome == 'success' && !inputs.dry_run }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.version }}
@@ -202,6 +274,8 @@ jobs:
             ### Installation
             - **Chrome**: Install from [Chrome Web Store](https://chromewebstore.google.com/detail/betterlectio/cbopfnaegoknpplkngoppmmomppimhkh) or download the Chrome zip
             - **Firefox**: Install from [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/betterlectio/) or download the Firefox zip
+            - **Edge**: Install from [Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/better-lectio/kkchnogenoakbemocdflbkmbibhllggp)
+            - **Safari (macOS)**: ships inside the BetterLectio Mac app; released separately from the mobile repo
 
             ### Manual Installation
             1. Download the appropriate zip file for your browser
@@ -213,8 +287,23 @@ jobs:
             .output/*-firefox.zip
           generate_release_notes: true
 
-      - name: Fail if store submit failed
-        if: ${{ always() && steps.submit.outcome == 'failure' }}
+      - name: Store summary
+        if: ${{ always() }}
         run: |
-          echo "::error::One or more store submissions failed. Chrome/Firefox can stay published; retry Edge with skip_version_bump after rotating EDGE_API_KEY in Partner Center → Publish API."
-          exit 1
+          {
+            echo "### Store submissions for v${{ steps.version.outputs.version }}${{ inputs.dry_run && ' (dry run)' || '' }}"
+            echo ""
+            echo "| Store | Result |"
+            echo "| --- | --- |"
+            echo "| Chrome Web Store | ${{ steps.chrome.outcome || 'not run' }} |"
+            echo "| Firefox Add-ons | ${{ steps.firefox.outcome || 'not run' }} |"
+            echo "| Edge Add-ons | ${{ steps.edge.outcome || 'not run' }} |"
+            echo ""
+            echo "A failed store can be retried alone with skip_version_bump=true and only that store selected."
+            echo "Safari is not published here: run the mobile repo's macOS App Store workflow with this tag, then submit the Mac build for review in App Store Connect."
+          } >> "$GITHUB_STEP_SUMMARY"
+          for store in chrome:${{ steps.chrome.outcome }} firefox:${{ steps.firefox.outcome }} edge:${{ steps.edge.outcome }}; do
+            if [ "${store#*:}" = "failure" ]; then
+              echo "::error::${store%%:*} submission failed. See its step log."
+            fi
+          done

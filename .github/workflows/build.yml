@@ -18,10 +18,16 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version-file: package.json
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+
+      # Unit tests under lib/, components/ and tools/. Tests that need the
+      # gitignored lectio-html/ snapshots skip themselves on a clean checkout.
+      # supabase/functions tests are Deno tests and are not run here.
+      - name: Run tests
+        run: bun run test
 
       - name: Build Chrome extension
         run: bun run build
@@ -73,6 +79,22 @@ jobs:
                   fail("wildcard host_permission: " + hp + " (VITE_SUPABASE_URL unset?)");
             }
           '
+
+      # Fails the build if permissions, host_permissions, optional permissions,
+      # content-script match patterns or the Firefox add-on ID differ from the
+      # committed manifest-permissions.snapshot.json. A new permission disables
+      # the extension for every existing Chrome/Edge user until they approve it.
+      - name: Check manifest permissions against snapshot
+        env:
+          # Fork PRs build without VITE_SUPABASE_URL, so the host list differs
+          # legitimately there; everything else is still compared.
+          CHECK_HOSTS: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          if [ "$CHECK_HOSTS" = "true" ]; then
+            node tools/check-manifest-permissions.mjs chrome-mv3 firefox-mv2 safari-mv3
+          else
+            node tools/check-manifest-permissions.mjs --skip-hosts chrome-mv3 firefox-mv2 safari-mv3
+          fi
 
       - name: Zip Chrome extension
         run: cd .output && zip -r chrome-extension.zip chrome-mv3

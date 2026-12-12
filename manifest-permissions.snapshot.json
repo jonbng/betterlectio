@@ -1,0 +1,160 @@
+{
+  "chrome-mv3": {
+    "manifest_version": 3,
+    "permissions": [
+      "storage"
+    ],
+    "host_permissions": [
+      "https://eu.i.posthog.com/*",
+      "https://uyyqxwlojqvbpukxgxem.supabase.co/*"
+    ],
+    "optional_permissions": [],
+    "optional_host_permissions": [],
+    "content_scripts": [
+      {
+        "matches": [
+          "*://*.lectio.dk/*"
+        ],
+        "exclude_matches": []
+      },
+      {
+        "matches": [
+          "*://*.lectio.dk/*"
+        ],
+        "exclude_matches": []
+      },
+      {
+        "matches": [
+          "*://*.lectio.dk/*"
+        ],
+        "exclude_matches": []
+      },
+      {
+        "matches": [
+          "*://*.lectio.dk/*"
+        ],
+        "exclude_matches": []
+      },
+      {
+        "matches": [
+          "*://www.lectio.dk/",
+          "*://www.lectio.dk/index.html*",
+          "*://www.lectio.dk/lectio/login_list.aspx*"
+        ],
+        "exclude_matches": []
+      },
+      {
+        "matches": [
+          "*://www.lectio.dk/lectio/*/default.aspx*"
+        ],
+        "exclude_matches": []
+      }
+    ],
+    "gecko_id": null
+  },
+  "firefox-mv2": {
+    "manifest_version": 2,
+    "permissions": [
+      "https://eu.i.posthog.com/*",
+      "https://uyyqxwlojqvbpukxgxem.supabase.co/*",
+      "storage"
+    ],
+    "host_permissions": [],
+    "optional_permissions": [],
+    "optional_host_permissions": [],
+    "content_scripts": [
+      {
+        "matches": [
+          "*://*.lectio.dk/*"
+        ],
+        "exclude_matches": []
+      },
+      {
+        "matches": [
+          "*://*.lectio.dk/*"
+        ],
+        "exclude_matches": []
+      },
+      {
+        "matches": [
+          "*://*.lectio.dk/*"
+        ],
+        "exclude_matches": []
+      },
+      {
+        "matches": [
+          "*://*.lectio.dk/*"
+        ],
+        "exclude_matches": []
+      },
+      {
+        "matches": [
+          "*://www.lectio.dk/",
+          "*://www.lectio.dk/index.html*",
+          "*://www.lectio.dk/lectio/login_list.aspx*"
+        ],
+        "exclude_matches": []
+      },
+      {
+        "matches": [
+          "*://www.lectio.dk/lectio/*/default.aspx*"
+        ],
+        "exclude_matches": []
+      }
+    ],
+    "gecko_id": "{c3b94c3b-a7d2-4130-9adc-75cc174b0aaa}"
+  },
+  "safari-mv3": {
+    "manifest_version": 3,
+    "permissions": [
+      "storage"
+    ],
+    "host_permissions": [
+      "https://eu.i.posthog.com/*",
+      "https://uyyqxwlojqvbpukxgxem.supabase.co/*"
+    ],
+    "optional_permissions": [],
+    "optional_host_permissions": [],
+    "content_scripts": [
+      {
+        "matches": [
+          "*://*.lectio.dk/*"
+        ],
+        "exclude_matches": []
+      },
+      {
+        "matches": [
+          "*://*.lectio.dk/*"
+        ],
+        "exclude_matches": []
+      },
+      {
+        "matches": [
+          "*://*.lectio.dk/*"
+        ],
+        "exclude_matches": []
+      },
+      {
+        "matches": [
+          "*://*.lectio.dk/*"
+        ],
+        "exclude_matches": []
+      },
+      {
+        "matches": [
+          "*://www.lectio.dk/",
+          "*://www.lectio.dk/index.html*",
+          "*://www.lectio.dk/lectio/login_list.aspx*"
+        ],
+        "exclude_matches": []
+      },
+      {
+        "matches": [
+          "*://www.lectio.dk/lectio/*/default.aspx*"
+        ],
+        "exclude_matches": []
+      }
+    ],
+    "gecko_id": null
+  }
+}
