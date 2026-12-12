@@ -1,0 +1,130 @@
+import { describe, expect, test } from 'bun:test';
+import { parseHTML } from 'linkedom';
+import {
+  parseLessonTooltip,
+  parseScheduleWeek,
+  resolveLessonKey,
+  ScheduleParseError,
+} from './schedule-week-parse';
+
+const attr = (value: string) => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/\n/g, '&#10;');
+
+function brick(opts: { cls?: string; brikid?: string; href?: string; tooltip: string }) {
+  return `<a class="s2skemabrik s2bgbox s2brik ${opts.cls ?? ''}" ${opts.brikid !== undefined ? `data-brikid="${opts.brikid}"` : ''}
+    href="${opts.href ?? '/lectio/94/aktivitet/aktivitetforside2.aspx?absid=1&amp;elevid=123'}"
+    data-tooltip="${attr(opts.tooltip)}"></a>`;
+}
+
+function week(dayCells: string[], infoCells: string[] = []) {
+  const dates = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18'];
+  return `<html><head><meta name="msapplication-starturl" content="/lectio/94/forside.aspx?elevid=123"></head><body>
+  <table class="s2skema"><tbody>
+    <tr><td></td>${dates.map((_, i) => `<td class="s2infoHeader">${infoCells[i] ?? ''}</td>`).join('')}</tr>
+    <tr><td></td>${dates.map((d, i) => `<td data-date="${d}">${dayCells[i] ?? ''}</td>`).join('')}</tr>
+  </tbody></table></body></html>`;
+}
+
+const doc = (html: string) => parseHTML(html).document as unknown as Document;
+
+describe('parseLessonTooltip (iOS parity)', () => {
+  test('prefers a numeric hold as title and extracts fields', () => {
+    const parsed = parseLessonTooltip([
+      'Ændret!',
+      'Matematik',
+      '14/12-2026 08:10 til 09:40',
+      'Hold: 1x MA',
+      'Lærer: Anne Bo (AB)',
+      'Lokale: 12',
+      'Note:',
+      'Husk lommeregner',
+      'Lektier:',
+      '- Læs s. 10',
+      '- Opgave 3',
+      'Øvrigt indhold:',
+      'Slides',
+    ].join('\n'));
+    expect(parsed).toEqual({
+      title: '1x MA',
+      startTime: '08:10',
+      endTime: '09:40',
+      teacher: 'Anne Bo (AB)',
+      room: '12',
+      notes: 'Husk lommeregner',
+      homework: '- Læs s. 10\n- Opgave 3',
+      isAllDay: false,
+    });
+  });
+
+  test('falls back to activity title for non-numeric holds', () => {
+    const parsed = parseLessonTooltip('Fællestime\n15/12-2026 10:00 til 11:00\nHold: Alle 1.g\nLokaler: Aula, 12');
+    expect(parsed.title).toBe('Fællestime');
+    expect(parsed.room).toBe('Aula, 12');
+  });
+
+  test('all-day entries have no times', () => {
+    const parsed = parseLessonTooltip('Studietur\n16/12-2026 Hele dagen\nHold: 2x');
+    expect(parsed.isAllDay).toBe(true);
+    expect(parsed.startTime).toBe('');
+    expect(parsed.endTime).toBe('');
+  });
+});
+
+describe('resolveLessonKey', () => {
+  test('brikid, then absid, then aftaleid', () => {
+    expect(resolveLessonKey('ABS9', '/x?absid=1')).toBe('ABS9');
+    expect(resolveLessonKey('', '/x?absid=42&elevid=1')).toBe('ABS42');
+    expect(resolveLessonKey(null, '/privat_aftale.aspx?aftaleid=7')).toBe('AFT7');
+    expect(resolveLessonKey(null, '/x')).toBeNull();
+  });
+});
+
+describe('parseScheduleWeek', () => {
+  test('parses timed, cancelled, changed and all-day entries', async () => {
+    const lessons = await parseScheduleWeek(doc(week(
+      [
+        brick({ brikid: 'ABS1', tooltip: '14/12-2026 08:10 til 09:40\nHold: 1x MA\nLærer: AB\nLokale: 12' }),
+        brick({ brikid: 'ABS2', cls: 's2cancelled', tooltip: 'Aflyst!\n15/12-2026 10:00 til 11:30\nHold: 1x DA' }),
+        brick({ brikid: 'ABS3', cls: 's2changed', tooltip: 'Ændret!\n16/12-2026 12:00 til 13:30\nHold: 1x EN\nLokale: 7' }),
+      ],
+      ['', '', '', '<a class="s2skemabrik" href="#" data-tooltip="Juleafslutning&#10;17/12-2026 Hele dagen"></a>'],
+    )), '123');
+
+    expect(lessons.map((l) => [l.lesson_key.slice(0, 4), l.lesson_date, l.start_time, l.status, l.title])).toEqual([
+      ['ABS1', '2026-12-14', '08:10', 'normal', '1x MA'],
+      ['ABS2', '2026-12-15', '10:00', 'cancelled', '1x DA'],
+      ['ABS3', '2026-12-16', '12:00', 'changed', '1x EN'],
+      ['ADb', '2026-12-17', '', 'normal', 'Juleafslutning'].map((v, i) => (i === 0 ? expect.stringMatching(/^AD/) : v)),
+    ].map((row) => row as unknown[]));
+    const allDay = lessons[3];
+    expect(allDay.lesson_key).toMatch(/^AD[0-9a-f]{32}$/);
+    expect(allDay.end_time).toBe('');
+  });
+
+  test('content-based keys are deterministic', async () => {
+    const html = week([], ['<a class="s2skemabrik" data-tooltip="Tur&#10;14/12-2026 Hele dagen"></a>']);
+    const a = await parseScheduleWeek(doc(html), '123');
+    const b = await parseScheduleWeek(doc(html), '123');
+    expect(a[0].lesson_key).toBe(b[0].lesson_key);
+  });
+
+  test('an empty (holiday) week is valid and returns no lessons', async () => {
+    expect(await parseScheduleWeek(doc(week([])), '123')).toEqual([]);
+  });
+
+  test('refuses another student, login pages and malformed tables', async () => {
+    await expect(parseScheduleWeek(doc(week([])), '999')).rejects.toBeInstanceOf(ScheduleParseError);
+    await expect(parseScheduleWeek(doc('<html><body><a href="?elevid=123">login</a></body></html>'), '123'))
+      .rejects.toThrow('schedule_table_missing');
+    await expect(parseScheduleWeek(doc('<html><body><a href="?elevid=123"></a><table class="s2skema"><tr><td data-date="2026-12-14"></td></tr></table></body></html>'), '123'))
+      .rejects.toThrow('schedule_day_shape_invalid');
+  });
+
+  test('skips bricks without times and dedupes keys', async () => {
+    const lessons = await parseScheduleWeek(doc(week([
+      brick({ brikid: 'ABS1', tooltip: '14/12-2026 08:10 til 09:40\nHold: 1x MA' })
+        + brick({ brikid: 'ABS1', tooltip: '14/12-2026 08:10 til 09:40\nHold: 1x MA' })
+        + brick({ brikid: 'ABS5', tooltip: 'Hold: 1x MA' }),
+    ])), '123');
+    expect(lessons.map((l) => l.lesson_key)).toEqual(['ABS1']);
+  });
+});
