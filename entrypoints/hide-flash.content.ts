@@ -127,6 +127,28 @@ function applyThemeEarly(): void {
   }
 }
 
+/**
+ * Last-resort reveal. content.tsx has its own 2.5 s failsafe once it starts
+ * the layout, but if it never runs (crashed at import, extension context
+ * invalidated, ...) the page would stay invisible forever. Reveal 2.5 s after
+ * `load` (or 8 s after DOMContentLoaded, whichever comes first), only counting
+ * time while the tab is visible.
+ */
+function armRevealBackstop(): void {
+  const html = document.documentElement;
+  const reveal = () => {
+    if (html.classList.contains('il-ready')) return;
+    // @ts-ignore - document.prerendering is a newer API
+    if (document.hidden || document.prerendering) {
+      document.addEventListener('visibilitychange', () => setTimeout(reveal, 2500), { once: true });
+      return;
+    }
+    html.classList.add('il-ready', 'il-reveal-backstop');
+  };
+  window.addEventListener('load', () => setTimeout(reveal, 2500), { once: true });
+  document.addEventListener('DOMContentLoaded', () => setTimeout(reveal, 8000), { once: true });
+}
+
 interface LoginState {
   isLoggedIn: boolean;
   schoolId: string | null;
@@ -225,5 +247,6 @@ export default defineContentScript({
     }
 
     // Page will be hidden by CSS until content.tsx adds .il-ready after rendering sidebar
+    armRevealBackstop();
   },
 });

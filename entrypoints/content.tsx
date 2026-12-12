@@ -1,4 +1,6 @@
 import { render } from "@/lib/i18n/render";
+import { PageErrorBoundary } from "@/components/PageErrorBoundary";
+import type { ComponentChildren } from "preact";
 import { AppSidebar } from "@/components/AppSidebar";
 import { HorizontalNavbar } from "@/components/HorizontalNavbar";
 import { AppOverlays } from "@/components/AppOverlays";
@@ -554,7 +556,162 @@ function injectBypassReenableButton(): void {
   mount();
 }
 
+// ── Blank-page failsafe ──────────────────────────────────────────────────
+// hide-flash keeps <html> invisible until `il-ready`. If anything in the
+// layout pipeline throws (or never finishes), the student would see a blank
+// page. These helpers make every failure fall back to native Lectio instead.
+
+const REVEAL_TIMEOUT_MS = 2500;
+let failsafeOriginalNodes: Node[] | null = null;
+let failsafeTriggered = false;
+
+function reportFailsafe(stage: string, error: unknown, extra?: Record<string, unknown>) {
+  try {
+    captureException(error instanceof Error ? error : new Error(String(error)), undefined, {
+      source: 'blank-page-failsafe',
+      failsafe_stage: stage,
+      ...extra,
+    });
+  } catch { /* never let reporting break the fallback */ }
+}
+
+/**
+ * Tear down the BetterLectio shell and put the native Lectio DOM back in
+ * <body>, then reveal the page. Used when the core layout fails.
+ */
+function revealNativeLectio(stage: string, error: unknown) {
+  if (failsafeTriggered) return;
+  failsafeTriggered = true;
+  console.warn('[BetterLectio] Layout failed, showing native Lectio:', stage, error);
+  reportFailsafe(stage, error);
+  try {
+    const root = document.getElementById('il-root');
+    const wrapper = document.getElementById('il-original-content');
+    const nodes = wrapper
+      ? Array.from(wrapper.childNodes)
+      : failsafeOriginalNodes ?? [];
+    // Move native nodes back first: unmounting the Preact shell would
+    // otherwise remove them together with #il-lectio-content.
+    for (const node of nodes) {
+      if (node.parentNode !== document.body) document.body.appendChild(node);
+    }
+    if (root) {
+      try { render(null, root); } catch { /* ignore */ }
+      root.remove();
+    }
+    for (const cls of Array.from(document.body.classList)) {
+      if (cls.startsWith('il-')) document.body.classList.remove(cls);
+    }
+    document.documentElement.classList.remove('dark');
+  } catch (restoreError) {
+    console.warn('[BetterLectio] Failed to restore native Lectio:', restoreError);
+  } finally {
+    document.documentElement.classList.add('il-ready', 'il-failsafe');
+  }
+}
+
+/**
+ * Reveal native Lectio if the layout has not become ready within
+ * REVEAL_TIMEOUT_MS of visible time. Background tabs and prerendered pages
+ * don't run rAF, so the clock only runs while the document is visible.
+ */
+function armRevealFailsafe() {
+  const html = document.documentElement;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const isPaused = () => document.hidden || !!(document as any).prerendering;
+  const cleanup = () => {
+    if (timer) clearTimeout(timer);
+    document.removeEventListener('visibilitychange', arm);
+    document.removeEventListener('prerenderingchange', arm);
+  };
+  const check = () => {
+    if (html.classList.contains('il-ready') || failsafeTriggered) return cleanup();
+    if (isPaused()) return;
+    cleanup();
+    revealNativeLectio('timeout', new Error('BetterLectio layout not ready before reveal timeout'));
+  };
+  function arm() {
+    if (timer) clearTimeout(timer);
+    timer = undefined;
+    if (html.classList.contains('il-ready') || failsafeTriggered) return cleanup();
+    if (!isPaused()) timer = setTimeout(check, REVEAL_TIMEOUT_MS);
+  }
+  document.addEventListener('visibilitychange', arm);
+  document.addEventListener('prerenderingchange', arm);
+  arm();
+}
+
+/** Run a non-critical enhancement step; report and continue on failure. */
+function safeStep(name: string, fn: () => unknown) {
+  try {
+    const result = fn();
+    if (result && typeof (result as Promise<unknown>).catch === 'function') {
+      (result as Promise<unknown>).catch((err) => reportFailsafe(`step:${name}`, err));
+    }
+  } catch (err) {
+    console.warn(`[BetterLectio] ${name} failed:`, err);
+    reportFailsafe(`step:${name}`, err);
+  }
+}
+
+/**
+ * Remove an injected redesign (its container + page-active body classes)
+ * so the native Lectio page underneath becomes visible again.
+ */
+function restoreNativePage(addedNodes: Element[]) {
+  for (const el of addedNodes) {
+    try { render(null, el); } catch { /* ignore */ }
+    el.remove();
+  }
+  for (const cls of Array.from(document.body.classList)) {
+    if (/^il-.+-page-active$/.test(cls)) document.body.classList.remove(cls);
+  }
+}
+
+/**
+ * Run a page injector. On a sync throw or async rejection, report it and
+ * fall back to the native Lectio page instead of leaving a broken redesign.
+ */
+function safeInject(page: string, fn: () => unknown) {
+  const container = document.getElementById('il-lectio-content');
+  const before = new Set(container ? Array.from(container.children) : []);
+  const fail = (err: unknown) => {
+    console.warn(`[BetterLectio] ${page} redesign failed, showing native page:`, err);
+    reportFailsafe(`inject:${page}`, err, { page_component: page });
+    const added = container
+      ? Array.from(container.children).filter((el) => !before.has(el) && el.id !== 'il-original-content')
+      : [];
+    restoreNativePage(added);
+  };
+  try {
+    const result = fn();
+    if (result && typeof (result as Promise<unknown>).catch === 'function') {
+      (result as Promise<unknown>).catch(fail);
+    }
+  } catch (err) {
+    fail(err);
+  }
+}
+
+/** Render a redesigned page inside an error boundary with a native fallback. */
+function renderPage(page: string, vnode: ComponentChildren, container: Element) {
+  render(
+    <PageErrorBoundary page={page} onShowNative={() => restoreNativePage([container])}>
+      {vnode}
+    </PageErrorBoundary>,
+    container,
+  );
+}
+
 function initLayout() {
+  try {
+    initLayoutUnsafe();
+  } catch (err) {
+    revealNativeLectio('init', err);
+  }
+}
+
+function initLayoutUnsafe() {
   // Escape hatch: user armed `bl-bypass-redesigns` from the sidebar. The flag
   // stays active for 60 minutes (auto-expiry) or until the user clicks the
   // floating re-enable button injected below. `hide-flash.content.ts` already
@@ -1019,7 +1176,9 @@ function initLayout() {
 
   // Collect all original body children (as actual nodes, not innerHTML)
   // This preserves event handlers and form connections
+  armRevealFailsafe();
   const originalNodes: Node[] = [];
+  failsafeOriginalNodes = originalNodes;
   while (document.body.firstChild) {
     originalNodes.push(document.body.removeChild(document.body.firstChild));
   }
@@ -1046,8 +1205,23 @@ function initLayout() {
 
   // Wait for the render and then move the original content into our content area
   requestAnimationFrame(() => {
+    try {
+      layoutAfterRender(settings, schoolId, originalNodes);
+    } catch (err) {
+      revealNativeLectio('layout', err);
+    }
+  });
+}
+
+function layoutAfterRender(
+  settings: ReturnType<typeof getSettings>,
+  schoolId: string | null,
+  originalNodes: Node[],
+) {
+  {
     const contentContainer = document.getElementById("il-lectio-content");
-    if (contentContainer) {
+    if (!contentContainer) throw new Error('il-lectio-content missing after render');
+    {
       // Create a wrapper for the original content
       const wrapper = document.createElement("div");
       wrapper.id = "il-original-content";
@@ -1108,20 +1282,20 @@ function initLayout() {
       // Running these on lektier can mutate activity bricks we parse.
       if (isSchedulePage) {
         // Merge cancelled+replacement brick pairs into combined bricks
-        mergeReplacedBricks();
+        safeStep("mergeReplacedBricks", () => mergeReplacedBricks());
 
         // Layout overlapping bricks side-by-side at equal widths
-        layoutOverlappingBricks();
+        safeStep("layoutOverlappingBricks", () => layoutOverlappingBricks());
 
         // Enhance schedule brick layout with subject hierarchy and hold colors
-        enhanceScheduleBricks();
+        safeStep("enhanceScheduleBricks", () => enhanceScheduleBricks());
 
         // Replace Lectio's cluetip tooltips with custom tooltip cards
-        initBrickTooltips();
+        safeStep("initBrickTooltips", () => initBrickTooltips());
 
         // Render assignment-deadline bricks from the cached opgaver list,
         // then refresh in the background.
-        injectDeadlineBricks();
+        safeStep("injectDeadlineBricks", () => injectDeadlineBricks());
         if (isViewingOwnPage()) {
           const schoolMatch = window.location.pathname.match(/\/lectio\/(\d+)\//);
           const schoolIdForDeadlines = schoolMatch?.[1];
@@ -1140,8 +1314,8 @@ function initLayout() {
       // Forside contains activity bricks too, but does not need schedule-specific
       // cancelled/replacement merging logic.
       if (isForsidePage) {
-        enhanceScheduleBricks();
-        initBrickTooltips();
+        safeStep("enhanceScheduleBricks", () => enhanceScheduleBricks());
+        safeStep("initBrickTooltips", () => initBrickTooltips());
       }
 
       // Reveal the page now that our UI is ready
@@ -1150,11 +1324,11 @@ function initLayout() {
       // Initialize preloading for faster navigation
       const schoolId = window.location.pathname.match(/\/lectio\/(\d+)\//)?.[1];
       if (schoolId) {
-        initPreloading(schoolId);
+        safeStep("initPreloading", () => initPreloading(schoolId));
 
         // Inject FindSkema page
         if (window.location.pathname.toLowerCase().includes("findskema.aspx")) {
-          injectFindSkemaPage(schoolId);
+          safeInject("findskema", () => injectFindSkemaPage(schoolId));
         }
 
         // Inject greeting on forside page — unless it's our custom
@@ -1164,32 +1338,32 @@ function initLayout() {
         const blOverlay = urlParams.get("bl");
         if (window.location.pathname.toLowerCase().includes("forside.aspx")) {
           if (blOverlay === "modulregnskaber") {
-            injectModulregnskaberPage(schoolId);
+            safeInject("modulregnskaber", () => injectModulregnskaberPage(schoolId));
           } else if (blOverlay === "lokaler") {
-            injectLokalerPage(schoolId);
+            safeInject("lokaler", () => injectLokalerPage(schoolId));
           } else {
-            injectForsideGreeting(schoolId);
+            safeInject("forside", () => injectForsideGreeting(schoolId));
           }
         }
 
         // Inject members page UI
         if (window.location.pathname.toLowerCase().includes("members.aspx")) {
-          injectMembersPage(schoolId);
+          safeInject("members", () => injectMembersPage(schoolId));
         }
 
         // Inject lektier page UI
         if (window.location.pathname.toLowerCase().includes("material_lektieoversigt")) {
-          injectLektierPage(schoolId);
+          safeInject("lektier", () => injectLektierPage(schoolId));
         }
 
         // Inject opgaver page UI
         if (window.location.pathname.toLowerCase().includes("opgaverelev")) {
-          injectOpgaverPage(schoolId);
+          safeInject("opgaver", () => injectOpgaverPage(schoolId));
         }
 
         // Inject beskeder page UI
         if (window.location.pathname.toLowerCase().includes("beskeder2.aspx")) {
-          injectBeskederPage(schoolId);
+          safeInject("beskeder", () => injectBeskederPage(schoolId));
         }
 
         // Inject fravær page redesign
@@ -1198,27 +1372,27 @@ function initLayout() {
             window.location.pathname,
           )
         ) {
-          injectFravaerPage(schoolId);
+          safeInject("fravaer", () => injectFravaerPage(schoolId));
         }
 
         // Inject karakterer page UI
         if (window.location.pathname.toLowerCase().includes("grade_report.aspx")) {
-          injectKaraktererPage(schoolId);
+          safeInject("karakterer", () => injectKaraktererPage(schoolId));
         }
 
         // Inject dokumenter page UI
         if (window.location.pathname.toLowerCase().includes("dokumentoversigt.aspx")) {
-          injectDokumenterPage(schoolId);
+          safeInject("dokumenter", () => injectDokumenterPage(schoolId));
         }
 
         // Inject profil page UI
         if (window.location.pathname.toLowerCase().includes("studentindstillinger.aspx")) {
-          injectProfilPage(schoolId);
+          safeInject("profil", () => injectProfilPage(schoolId));
         }
 
         // Enhance prøvehold (exam team) page — native DOM stays, light polish only
         if (window.location.pathname.toLowerCase().includes("proevehold.aspx")) {
-          enhanceProeveholdPage();
+          safeStep("enhanceProeveholdPage", () => enhanceProeveholdPage());
         }
 
         // Studieplan (year calendar): the native year-table can be wider than the
@@ -1231,7 +1405,7 @@ function initLayout() {
 
         // Inject "viewing schedule" header when looking at someone else's schedule
         if (!isViewingOwnPage()) {
-          injectViewingScheduleHeader(schoolId);
+          safeInject("viewing-header", () => injectViewingScheduleHeader(schoolId));
 
           // Add body class for entity schedules (non-person types like hold, class, room)
           // This enables showing the Lectio subnavigation for these pages
@@ -1259,13 +1433,13 @@ function initLayout() {
       }
 
       // Set up title observer for dynamic updates (e.g., unread message count)
-      observeTitleChanges();
+      safeStep("observeTitleChanges", () => observeTitleChanges());
 
       // Set up schedule table column widths, clean labels, and highlight today
-      injectScheduleColgroup();
-      cleanUpModuleLabels();
+      safeStep("injectScheduleColgroup", () => injectScheduleColgroup());
+      safeStep("cleanUpModuleLabels", () => cleanUpModuleLabels());
       // Inject "I dag" button into native toolbar (needed for current-week detection)
-      injectTodayButton();
+      safeStep("injectTodayButton", () => injectTodayButton());
       // Replace native schedule toolbar with custom Preact component
       // Show on own schedule and non-student entities (hold, lærere, grupper, etc.)
       // Only skip for other students' schedules (they get ProfilePage instead)
@@ -1273,26 +1447,26 @@ function initLayout() {
         const viewedForToolbar = getViewedEntityId();
         const isOtherStudent = viewedForToolbar && viewedForToolbar.type === 'student' && !isViewingOwnPage();
         if (!isOtherStudent) {
-          injectScheduleToolbar();
+          safeStep("injectScheduleToolbar", () => injectScheduleToolbar());
         }
       }
-      setupWeekendCollapse();
+      safeStep("setupWeekendCollapse", () => setupWeekendCollapse());
       if (settings.schedule.todayHighlight ?? true) {
-        highlightTodayInSchedule();
+        safeStep("highlightTodayInSchedule", () => highlightTodayInSchedule());
         if (settings.schedule.currentTimeIndicator ?? true) {
-          injectCurrentTimeIndicator(settings.schedule.currentTimeLabel ?? false);
+          safeStep("injectCurrentTimeIndicator", () => injectCurrentTimeIndicator(settings.schedule.currentTimeLabel ?? false));
         }
       }
 
       // Remove redundant tooltip on activity page title
-      removeActivityTitleTooltip();
+      safeStep("removeActivityTitleTooltip", () => removeActivityTitleTooltip());
 
       // Inject dark mode into CKEditor iframes (activity/elevfeedback pages)
-      initCKEditorDarkMode();
+      safeStep("initCKEditorDarkMode", () => initCKEditorDarkMode());
 
       console.log("[BetterLectio] Dashboard layout injected");
     }
-  });
+  }
 }
 
 function removeActivityTitleTooltip() {
@@ -2267,7 +2441,8 @@ function injectFindSkemaPage(schoolId: string) {
   );
 
   // Render the FindSkema page component
-  render(
+  renderPage(
+    "findskema",
     <FindSkemaPage schoolId={schoolId} searchType={searchType || "elev"} />,
     findSkemaContainer,
   );
@@ -2850,7 +3025,8 @@ function injectMembersPage(schoolId: string) {
   document.body.classList.add("il-members-page-active");
 
   // Render the members page component
-  render(
+  renderPage(
+    "members",
     <MembersPage schoolId={schoolId} members={members} editGroupUrl={editGroupUrl} />,
     membersContainer,
   );
@@ -2904,7 +3080,7 @@ function injectBeskederPage(schoolId: string) {
 
   document.body.classList.add("il-beskeder-page-active");
 
-  render(<BeskederPage data={data} schoolId={schoolId} />, beskederContainer);
+  renderPage("beskeder", <BeskederPage data={data} schoolId={schoolId} />, beskederContainer);
 
   console.log(
     "[BetterLectio] Beskeder page injected with",
@@ -2929,7 +3105,8 @@ function injectBeskederThreadView(schoolId: string) {
 
   document.body.classList.add("il-beskeder-page-active");
 
-  render(
+  renderPage(
+    "beskeder-thread",
     <BeskederThreadView data={data} schoolId={schoolId} />,
     threadContainer,
   );
@@ -2963,7 +3140,7 @@ function injectBeskederCompose(schoolId: string) {
   const form = document.getElementById("aspnetForm");
   (form || document.getElementById("il-lectio-content"))?.appendChild(container);
 
-  render(<BeskederComposePage data={data} schoolId={schoolId} />, container);
+  renderPage("beskeder-compose", <BeskederComposePage data={data} schoolId={schoolId} />, container);
 
   console.log("[BetterLectio] Compose page rendered");
 }
@@ -2982,7 +3159,7 @@ function injectLektierPage(_schoolId: string) {
 
   document.body.classList.add("il-lektier-page-active");
 
-  render(<LektierPage entries={entries} />, lektierContainer);
+  renderPage("lektier", <LektierPage entries={entries} />, lektierContainer);
 
   if (entries.length === 0) {
     console.log("[BetterLectio] Lektier page injected in empty state");
@@ -3009,12 +3186,12 @@ async function injectOpgaverPage(schoolId: string) {
 
   // Render immediately with current (possibly filtered) entries
   const initialEntries = parseOpgaverFromDOM();
-  render(<OpgaverPage entries={initialEntries} schoolId={schoolId} />, opgaverContainer);
+  renderPage("opgaver", <OpgaverPage entries={initialEntries} schoolId={schoolId} />, opgaverContainer);
 
   // Fetch all opgaver (with "Vis kun aktuelle" unchecked)
   const allEntries = await fetchAllOpgaver();
   if (allEntries && allEntries.length > 0) {
-    render(<OpgaverPage entries={allEntries} schoolId={schoolId} />, opgaverContainer);
+    renderPage("opgaver", <OpgaverPage entries={allEntries} schoolId={schoolId} />, opgaverContainer);
   }
 }
 
@@ -3035,7 +3212,7 @@ async function injectFravaerPage(schoolId: string) {
 
   try {
     const data = await fetchCombinedFravaerData();
-    render(<FravaerPage data={data} schoolId={schoolId} />, fravaerContainer);
+    renderPage("fravaer", <FravaerPage data={data} schoolId={schoolId} />, fravaerContainer);
   } catch (err) {
     console.error("[BetterLectio] Failed to load fravær page:", err);
     fravaerContainer.innerHTML = '<div class="il-fravaer-initial-loading"><span>Kunne ikke hente fraværsdata. Prøv at genindlæse siden.</span></div>';
@@ -3054,7 +3231,7 @@ function injectModulregnskaberPage(schoolId: string) {
 
   document.body.classList.add("il-modulregnskaber-page-active");
 
-  render(<ModulregnskaberPage schoolId={schoolId} />, container);
+  renderPage("modulregnskaber", <ModulregnskaberPage schoolId={schoolId} />, container);
 }
 
 function injectLokalerPage(schoolId: string) {
@@ -3069,7 +3246,7 @@ function injectLokalerPage(schoolId: string) {
 
   document.body.classList.add("il-lokaler-page-active");
 
-  render(<LokalerPage schoolId={schoolId} />, container);
+  renderPage("lokaler", <LokalerPage schoolId={schoolId} />, container);
 }
 
 function injectKaraktererPage(_schoolId: string) {
@@ -3086,7 +3263,7 @@ function injectKaraktererPage(_schoolId: string) {
 
   document.body.classList.add("il-karakterer-page-active");
 
-  render(<KaraktererPage data={data} />, container);
+  renderPage("karakterer", <KaraktererPage data={data} />, container);
 
   console.log(
     "[BetterLectio] Karakterer page injected with",
@@ -3114,7 +3291,8 @@ function injectDokumenterPage(schoolId: string) {
 
   document.body.classList.add("il-dokumenter-page-active");
 
-  render(
+  renderPage(
+    "dokumenter",
     <DokumenterPage
       folders={pageData.folders}
       files={pageData.files}
@@ -3151,7 +3329,7 @@ function injectProfilPage(schoolId: string) {
 
   document.body.classList.add("il-profil-page-active");
 
-  render(<ProfilPage data={data} schoolId={schoolId} />, container);
+  renderPage("profil", <ProfilPage data={data} schoolId={schoolId} />, container);
 
   console.log("[BetterLectio] Profil page injected");
 }
