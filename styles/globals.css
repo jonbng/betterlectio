@@ -5983,9 +5983,19 @@ html {
     display: none !important;
   }
 
+  /* Never change the s2time font-size: its inline `top: 46em` is relative to
+     its own font, so 0.85rem pulled "20:00" up onto "15:55". Shrink visually
+     with a transform instead (layout position untouched). */
   #il-original-content .s2skema .s2time {
-    font-size: 0.85rem;
     line-height: 1;
+    transform: scale(0.8);
+    transform-origin: top right;
+  }
+
+  /* addExtendedHourMarks() labels every hour after the last module on the
+     same scale; Lectio's lone end-of-day mark would duplicate one of them. */
+  #il-original-content .s2skema .il-has-hour-marks .s2time {
+    display: none !important;
   }
 
   /* The "<name>'s hold og grupper:" label is a div in current Lectio. */

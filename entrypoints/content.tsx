@@ -96,6 +96,7 @@ import { watchCKEditorDarkMode } from "@/lib/ckeditor-dark";
 import { markAdaptiveActivityText } from "@/lib/activity-detail";
 import { t as tLocale } from "@/lib/i18n/t";
 import { toast } from "sonner";
+import { extraHourMarks, type ModulePosition } from "@/lib/schedule-hour-marks";
 import {
   clearLogoutIntent,
   getLastAuthenticatedActivity,
@@ -1664,6 +1665,7 @@ function layoutAfterRender(
       // Set up schedule table column widths, clean labels, and highlight today
       safeStep("injectScheduleColgroup", () => injectScheduleColgroup(), ["schedule"]);
       safeStep("cleanUpModuleLabels", () => cleanUpModuleLabels(), ["schedule"]);
+      safeStep("addExtendedHourMarks", () => addExtendedHourMarks(), ["schedule"]);
       // Inject "I dag" button into native toolbar (needed for current-week detection)
       safeStep("injectTodayButton", () => injectTodayButton(), ["schedule"]);
       // Replace native schedule toolbar with custom Preact component
@@ -2381,6 +2383,45 @@ function cleanUpModuleLabels() {
       "display:flex;flex-direction:column;justify-content:space-between;height:117%;padding:0.15em 0.35em 0;box-sizing:border-box;";
     innerDiv.innerHTML = `<span class="il-module-time">${startTime}</span><span class="il-module-time il-module-time-end">${endTime}</span>`;
   });
+}
+
+/**
+ * Weeks with evening events make Lectio's columns taller than the last module,
+ * but the time column only labels modules. Add whole-hour marks for the
+ * extension (19:00, 20:00, …) on the same linear em scale, and hide Lectio's
+ * lone end-of-day mark in that column since the marks replace it.
+ */
+function addExtendedHourMarks() {
+  document
+    .querySelectorAll<HTMLElement>("#il-original-content .s2skema td:first-child .s2skemabrikcontainer")
+    .forEach((container) => {
+      container.querySelectorAll(".il-hour-mark").forEach((el) => el.remove());
+      container.classList.remove("il-has-hour-marks");
+
+      const modules: ModulePosition[] = [];
+      container.querySelectorAll<HTMLElement>(".s2module-info").forEach((mod) => {
+        const topMatch = mod.style.top?.match(/([\d.]+)em/);
+        const timeMatch = mod.textContent?.match(/(\d{1,2}):(\d{2})\s*-?\s*(\d{1,2}):(\d{2})/);
+        if (!topMatch || !timeMatch) return;
+        modules.push({
+          topEm: parseFloat(topMatch[1]),
+          startMin: parseInt(timeMatch[1]) * 60 + parseInt(timeMatch[2]),
+          endMin: parseInt(timeMatch[3]) * 60 + parseInt(timeMatch[4]),
+        });
+      });
+      const heightEm = parseFloat(container.style.height?.match(/([\d.]+)em/)?.[1] ?? "0");
+      const marks = extraHourMarks(modules, heightEm);
+      if (marks.length === 0) return;
+
+      for (const mark of marks) {
+        const el = document.createElement("div");
+        el.className = "il-hour-mark";
+        el.style.cssText = `position:absolute;left:0;width:100%;top:${mark.topEm}em;`;
+        el.innerHTML = `<div style="padding:0.15em 0.35em 0;box-sizing:border-box;"><span class="il-module-time il-module-time-end">${mark.label}</span></div>`;
+        container.appendChild(el);
+      }
+      container.classList.add("il-has-hour-marks");
+    });
 }
 
 /**
