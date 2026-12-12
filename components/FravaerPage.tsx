@@ -22,6 +22,7 @@ import {
   submitPeriodChange,
 } from '@/lib/fravaer-parse';
 import { FravaerEditSheet } from '@/components/FravaerEditSheet';
+import { FravaerForecast } from '@/components/FravaerForecast';
 import { cn } from '@/lib/utils';
 import { formatMonth, formatWeekdayCapitalized } from '@/lib/i18n';
 
@@ -402,6 +403,9 @@ export function FravaerPage({ data: initialData, schoolId }: FravaerPageProps) {
           </div>
         </section>
       )}
+
+      {/* ── Forecast (client-side only) ───────── */}
+      <FravaerForecast data={data} schoolId={schoolId} />
 
       {/* ── Per-subject breakdown ─────────────── */}
       {data.holds.length > 0 && (
