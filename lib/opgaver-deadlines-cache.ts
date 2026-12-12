@@ -1,9 +1,16 @@
-import { parseFormTokensFromDoc } from '@/lib/iframe-post';
+import { isSessionExpired, parseFormTokensFromDoc } from '@/lib/iframe-post';
 import { parseOpgaverFromDOM, type OpgaveEntry } from '@/components/OpgaverPage';
 import { teacherReturnFromListFields } from '@/lib/opgave-return';
 
 const CACHE_KEY = 'bl-opgaver-deadlines';
 const CACHE_TTL = 6 * 60 * 60 * 1000; // 6 hours
+/**
+ * Minimum age before a schedule view refreshes the cache in the background.
+ * Each refresh is a GET plus (often) a filter-toggle POST to Lectio, so it
+ * must not run on every schedule navigation. OpgaverPage visits also refresh
+ * the cache for free.
+ */
+const REFRESH_AFTER = 60 * 60 * 1000; // 1 hour
 
 interface CachedOpgaver {
   schoolId: string;
@@ -48,6 +55,32 @@ export function getCachedOpgaver(schoolId: string): OpgaveEntry[] | null {
   }
 }
 
+/** Age of the cached list in ms, or null when there is no usable cache. */
+export function getCachedOpgaverAge(schoolId: string, now = Date.now()): number | null {
+  try {
+    const raw = localStorage.getItem(getCacheKey(schoolId));
+    if (!raw) return null;
+    const cached: CachedOpgaver = JSON.parse(raw);
+    if (cached.schoolId !== schoolId || typeof cached.fetchedAt !== 'number') return null;
+    const age = now - cached.fetchedAt;
+    return age >= 0 ? age : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * True when `doc` is really the OpgaverElev page (and not Lectio's login page,
+ * an error page or a maintenance page), so an empty parse means "no
+ * assignments" rather than "we got logged out".
+ */
+export function isOpgaverElevDocument(doc: Document): boolean {
+  if (isSessionExpired(doc)) return false;
+  return !!doc.querySelector(
+    '#s_m_Content_Content_ExerciseGV, #s_m_Content_Content_CurrentExerciseFilterCB, #s_m_Content_Content_ShowThisTermOnlyCB',
+  );
+}
+
 /** Persist opgaver list to school-scoped localStorage. */
 export function saveCachedOpgaver(schoolId: string, entries: OpgaveEntry[]): void {
   try {
@@ -72,7 +105,14 @@ const _inFlightBySchool = new Map<string, Promise<OpgaveEntry[] | null>>();
  * postback to uncheck them and re-parse, mirroring the flow used by
  * `lib/missing-opgaver.ts`.
  */
-export function fetchAndCacheOpgaver(schoolId: string): Promise<OpgaveEntry[] | null> {
+export function fetchAndCacheOpgaver(
+  schoolId: string,
+  options: { force?: boolean } = {},
+): Promise<OpgaveEntry[] | null> {
+  if (!options.force) {
+    const age = getCachedOpgaverAge(schoolId);
+    if (age !== null && age < REFRESH_AFTER) return Promise.resolve(null);
+  }
   const existing = _inFlightBySchool.get(schoolId);
   if (existing) return existing;
 
@@ -81,10 +121,13 @@ export function fetchAndCacheOpgaver(schoolId: string): Promise<OpgaveEntry[] | 
       const pageUrl = `${window.location.origin}/lectio/${schoolId}/OpgaverElev.aspx`;
       const resp = await fetch(pageUrl, { credentials: 'include' });
       if (!resp.ok) return null;
+      if (resp.redirected && /login\.aspx/i.test(resp.url)) return null;
 
       const html = await resp.text();
       const parser = new DOMParser();
       let doc = parser.parseFromString(html, 'text/html');
+      // Never cache Lectio's login/error page as "no assignments".
+      if (!isOpgaverElevDocument(doc)) return null;
 
       const currentCB = doc.querySelector<HTMLInputElement>(
         '#s_m_Content_Content_CurrentExerciseFilterCB',
@@ -118,7 +161,8 @@ export function fetchAndCacheOpgaver(schoolId: string): Promise<OpgaveEntry[] | 
 
           if (postResp.ok) {
             const postHtml = await postResp.text();
-            doc = parser.parseFromString(postHtml, 'text/html');
+            const postDoc = parser.parseFromString(postHtml, 'text/html');
+            if (isOpgaverElevDocument(postDoc)) doc = postDoc;
           }
         } catch {
           // Use the GET doc if postback fails

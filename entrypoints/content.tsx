@@ -1301,18 +1301,25 @@ function layoutAfterRender(
         // Render assignment-deadline bricks from the cached opgaver list,
         // then refresh in the background.
         safeStep("injectDeadlineBricks", () => injectDeadlineBricks());
-        if (isViewingOwnPage()) {
-          const schoolMatch = window.location.pathname.match(/\/lectio\/(\d+)\//);
-          const schoolIdForDeadlines = schoolMatch?.[1];
-          if (schoolIdForDeadlines) {
-            void fetchAndCacheOpgaver(schoolIdForDeadlines).then((fetched) => {
-              if (fetched) injectDeadlineBricks();
-            }).catch(() => {});
-          }
-        }
+        // Background refresh only when deadline bricks are enabled (default
+        // off) and the cache is older than its refresh interval — each
+        // refresh costs Lectio a GET and usually a filter POST.
+        const refreshDeadlines = () => {
+          if (!isViewingOwnPage()) return;
+          if (!(getSettings().schedule?.opgaveDeadlines ?? false)) return;
+          const schoolIdForDeadlines = window.location.pathname.match(/\/lectio\/(\d+)\//)?.[1];
+          if (!schoolIdForDeadlines) return;
+          void fetchAndCacheOpgaver(schoolIdForDeadlines).then((fetched) => {
+            if (fetched) injectDeadlineBricks();
+          }).catch(() => {});
+        };
+        refreshDeadlines();
         window.addEventListener(
           "betterlectio:opgaveDeadlinesToggled",
-          () => injectDeadlineBricks(),
+          () => {
+            injectDeadlineBricks();
+            refreshDeadlines();
+          },
         );
       }
 
