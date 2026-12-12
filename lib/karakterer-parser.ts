@@ -240,9 +240,16 @@ export function parseKaraktererFromDOM(doc: Document = document): KaraktererData
     const lines: DiplomaLine[] = [];
     const table = area.querySelector('table');
     if (!table) return lines;
-    const rows = table.querySelectorAll('tr');
-    for (let i = 2; i < rows.length; i++) {
-      const cells = rows[i].querySelectorAll('td');
+    // Only the table's own rows and cells: each line also carries an
+    // `OnlyMobile` cell holding nested mobile tables ("Årskarakter
+    // Karakter:7 Vægt:1 ECTS:C"), whose rows and cells a plain
+    // querySelectorAll would pick up as extra, duplicated lines.
+    const rows = Array.from(table.querySelectorAll('tr')).filter((row) => row.closest('table') === table);
+    for (const row of rows) {
+      if (row.classList.contains('OnlyMobile') || row.closest('.OnlyMobile')) continue;
+      const cells = Array.from(row.children).filter(
+        (cell) => cell.tagName === 'TD' && !cell.classList.contains('OnlyMobile'),
+      );
       if (cells.length < 7) continue;
       lines.push({
         fag: cells[0].textContent?.trim() || '',
