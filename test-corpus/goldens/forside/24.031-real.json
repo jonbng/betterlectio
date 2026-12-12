@@ -1,0 +1,123 @@
+{
+  "page": "forside",
+  "fixture": "fixtures/forside/24.031-real.html",
+  "lectioVersion": "24.031",
+  "corrections": [],
+  "model": {
+    "aktuelInfo": [
+      {
+        "priority": 1,
+        "text": "Opdater 'Mine oplysninger'."
+      },
+      {
+        "priority": 1,
+        "text": "Tirsdag den 15.09.26"
+      },
+      {
+        "priority": 2,
+        "text": "Ru, EP, Ku, SO, IK, Mo, EV, AZ, ME, Ma, GA, AV, RA, ED ludilomig, EGA, ZEF rigu"
+      },
+      {
+        "priority": 3,
+        "text": "2g Ludilomig, Ranitavep fi akidoviz zelare"
+      },
+      {
+        "priority": 3,
+        "text": "Skolens fotabelufodosusumo"
+      },
+      {
+        "priority": 3,
+        "text": "Ololuvoruf Sorosasu - Sana va zel"
+      },
+      {
+        "priority": 3,
+        "text": "IT-hjælp: Tirsdag og torsdag samt mandag i ulige uger It-Katore gam. 3999 3977 IT-izogatine fuve."
+      }
+    ],
+    "lektier": [],
+    "opgaver": [
+      {
+        "title": "afipav 1 razitosegulusutifotiruli",
+        "holdCode": "2g LO 2",
+        "url": "/lectio/999/ElevAflevering.aspx?elevid=28574290060&exerciseid=65706291324&prevurl=forside.aspx",
+        "deadline": "2026-09-23T18:30",
+        "deadlineText": "23/9-2026 18:30"
+      },
+      {
+        "title": "002",
+        "holdCode": "2v BI",
+        "url": "/lectio/999/ElevAflevering.aspx?elevid=28574290060&exerciseid=28134250182&prevurl=forside.aspx",
+        "deadline": "2026-09-25T16:00",
+        "deadlineText": "25/9-2026 16:00"
+      },
+      {
+        "title": "Øvelse 3",
+        "holdCode": "2v Ma",
+        "url": "/lectio/999/ElevAflevering.aspx?elevid=28574290060&exerciseid=38496169297&prevurl=forside.aspx",
+        "deadline": "2026-09-25T20:00",
+        "deadlineText": "25/9-2026 20:00"
+      }
+    ],
+    "beskeder": {
+      "unreadCount": 5,
+      "entries": [
+        {
+          "subject": "livederesubufenedobed",
+          "subjectFull": "livederesubufenedobed",
+          "url": "/lectio/999/beskeder2.aspx?type=visbesked&id=67378104015",
+          "sender": "BU",
+          "senderFull": "Uvafemes Isogalef (BU)",
+          "senderType": "teacher",
+          "senderId": null,
+          "timeText": "ma 14/9 15:22",
+          "time": "2026-09-14T15:22"
+        },
+        {
+          "subject": "Fevoro ozezi",
+          "subjectFull": "Fevoro ozezi",
+          "url": "/lectio/999/beskeder2.aspx?type=visbesked&id=51725878203",
+          "sender": "Dor",
+          "senderFull": "Dosesegi Anenisi (Dor)",
+          "senderType": "teacher",
+          "senderId": null,
+          "timeText": "ma 14/9 14:28",
+          "time": "2026-09-14T14:28"
+        },
+        {
+          "subject": "Nore uzanetozo i morgen 🏸",
+          "subjectFull": "Nore uzanetozo i morgen 🏸",
+          "url": "/lectio/999/beskeder2.aspx?type=visbesked&id=72190208960",
+          "sender": "Apavimar A (3b)",
+          "senderFull": "Apavimar Zepupak Vegakipap (3b)",
+          "senderType": "student",
+          "senderId": null,
+          "timeText": "ma 14/9 12:23",
+          "time": "2026-09-14T12:23"
+        },
+        {
+          "subject": "OKILETILUT!!!!!!OKEG",
+          "subjectFull": "OKILETILUT!!!!!!OKEG",
+          "url": "/lectio/999/beskeder2.aspx?type=visbesked&id=93689082834",
+          "sender": "Orike Bino (3a)",
+          "senderFull": "Orike Tafirumuki Etesanub (3a)",
+          "senderType": "student",
+          "senderId": null,
+          "timeText": "ma 14/9 10:07",
+          "time": "2026-09-14T10:07"
+        },
+        {
+          "subject": "Ekevidupi uge 38 🦋",
+          "subjectFull": "Ekevidupi uge 38 🦋",
+          "url": "/lectio/999/beskeder2.aspx?type=visbesked&id=54863164355",
+          "sender": "Ru",
+          "senderFull": "Adanes Tatipir Idomu (Ru)",
+          "senderType": "teacher",
+          "senderId": null,
+          "timeText": "ma 14/9 08:08",
+          "time": "2026-09-14T08:08"
+        }
+      ]
+    },
+    "otherIslands": []
+  }
+}

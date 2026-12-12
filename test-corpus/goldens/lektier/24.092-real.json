@@ -1,0 +1,108 @@
+{
+  "page": "lektier",
+  "fixture": "fixtures/lektier/24.092-real.html",
+  "lectioVersion": "24.092",
+  "corrections": [],
+  "model": [
+    {
+      "id": "67023290531",
+      "dateText": "ma 14/12",
+      "date": "2026-12-14",
+      "activityUrl": "/lectio/999/aktivitet/aktivitetforside2.aspx?absid=67023290531&prevurl=material_lektieoversigt.aspx&elevid=26628860896",
+      "hold": "2g SP 2",
+      "teacherName": "Fokume Afepamu",
+      "teacherInitials": "RU",
+      "room": "20",
+      "timeRange": "10:05-11:45",
+      "module": "2. modul",
+      "activityTitle": null,
+      "items": [
+        {
+          "text": "pe etesi esez -utuz i Tulopan: kone 24-27",
+          "fileUrl": null,
+          "activityUrl": null,
+          "note": "ro fukifa lo evazok vudu al kiz pekonobiruram i otogu. ar igasoz lo nasesed"
+        }
+      ],
+      "note": null
+    },
+    {
+      "id": "21814148876",
+      "dateText": "ma 14/12",
+      "date": "2026-12-14",
+      "activityUrl": "/lectio/999/aktivitet/aktivitetforside2.aspx?absid=21814148876&prevurl=material_lektieoversigt.aspx&elevid=26628860896",
+      "hold": "2v BI",
+      "teacherName": "Reges Gogukinu-Togagisutiv",
+      "teacherInitials": "AZ",
+      "room": "UB-Fufep",
+      "timeRange": "12:25-14:05",
+      "module": "3. modul",
+      "activityTitle": null,
+      "items": [
+        {
+          "text": "Kironisisirato 2.udgave: side 212-219",
+          "fileUrl": null,
+          "activityUrl": null,
+          "note": "Guzo læs til \"Igafovuzib....\""
+        }
+      ],
+      "note": null
+    },
+    {
+      "id": "55920365325",
+      "dateText": "ti 15/12",
+      "date": "2026-12-15",
+      "activityUrl": "/lectio/999/aktivitet/aktivitetforside2.aspx?absid=55920365325&prevurl=material_lektieoversigt.aspx&elevid=26628860896",
+      "hold": "2v Ke",
+      "teacherName": "Pag Pitubi Ovadori",
+      "teacherInitials": "ME",
+      "room": "UB-Oredopu",
+      "timeRange": "08:10-09:50",
+      "module": "1. modul",
+      "activityTitle": null,
+      "items": [
+        {
+          "text": "Gov 40-43 ga apafil alise_ Bisaroreb B.idi",
+          "fileUrl": "/lectio/999//lc/43102625434/res/49249969085/Opg%2040-43%20pH%20st%C3%A6rke%20syrer_%20Basiskemi%20B.png",
+          "activityUrl": null,
+          "note": "Luz opgave 40"
+        },
+        {
+          "text": "Rusoti kob ubar (raz): kone 96-99",
+          "fileUrl": null,
+          "activityUrl": null,
+          "note": "Ufap"
+        }
+      ],
+      "note": null
+    },
+    {
+      "id": "75633796685",
+      "dateText": "on 16/12",
+      "date": "2026-12-16",
+      "activityUrl": "/lectio/999/aktivitet/aktivitetforside2.aspx?absid=75633796685&prevurl=material_lektieoversigt.aspx&elevid=26628860896",
+      "hold": "2v fy",
+      "teacherName": "Ruzot Kanoka",
+      "teacherInitials": "IP",
+      "room": "UB-Refo UB-Fipad - Muluva: Fukezoso mavonu",
+      "timeRange": "12:25-14:05",
+      "module": "3. modul",
+      "activityTitle": "Muluva: Fukezoso mavonu",
+      "items": [
+        {
+          "text": "Sugirada muluva",
+          "fileUrl": null,
+          "activityUrl": "/lectio/999/aktivitet/aktivitetforside2.aspx?id=13419954642&prevurl=material_lektieoversigt.aspx&elevid=26628860896#hw91075470192",
+          "note": null
+        },
+        {
+          "text": "Zokafefigudukovikelu fukezoso mavonu",
+          "fileUrl": null,
+          "activityUrl": "/lectio/999/aktivitet/aktivitetforside2.aspx?id=13419954642&prevurl=material_lektieoversigt.aspx&elevid=26628860896#hw49746599678",
+          "note": null
+        }
+      ],
+      "note": null
+    }
+  ]
+}

@@ -1,0 +1,117 @@
+{
+  "page": "grades-report",
+  "fixture": "fixtures/grades-report/24.031-real.html",
+  "lectioVersion": "24.031",
+  "corrections": [],
+  "model": {
+    "columns": [],
+    "rows": [],
+    "notes": [],
+    "remarks": [],
+    "diplomaTypes": [
+      {
+        "name": null,
+        "average": "Eksamensresultat ekskl. ekari: &#160;&#160;&#160;&#160;6,2 (minufad på sabuvofom eksamenskarakterer)\nEksamensresultat inkl. evt. ekari: 6,2 (minufad på sabuvofom eksamenskarakterer)",
+        "lines": [
+          {
+            "fag": "Billedkunst C",
+            "aarsVaegt": "1",
+            "aarsKarakter": "10",
+            "aarsECTS": "C",
+            "eksVaegt": "-",
+            "eksKarakter": "-",
+            "eksECTS": "-"
+          },
+          {
+            "fag": "Samfundsfag C",
+            "aarsVaegt": "1",
+            "aarsKarakter": "10",
+            "aarsECTS": "C",
+            "eksVaegt": "1",
+            "eksKarakter": "10",
+            "eksECTS": "C"
+          },
+          {
+            "fag": "Almen sprogforståelse, skr.",
+            "aarsVaegt": "0,25",
+            "aarsKarakter": "02",
+            "aarsECTS": "D",
+            "eksVaegt": "-",
+            "eksKarakter": "-",
+            "eksECTS": "-"
+          },
+          {
+            "fag": "Naturvidenskabeligt grundforløb",
+            "aarsVaegt": "0,25",
+            "aarsKarakter": "02",
+            "aarsECTS": "D",
+            "eksVaegt": "-",
+            "eksKarakter": "-",
+            "eksECTS": "-"
+          }
+        ]
+      }
+    ],
+    "protocolLines": [
+      {
+        "termin": "Vinter 2025/26",
+        "type": "Intern prøve",
+        "medtaeller": "Ja",
+        "xprsFag": "8068- Naturvidenskabeligt grundforløb",
+        "evalueringsform": "Mundtlig",
+        "hold": "2025 1g6 nv",
+        "vaegt": "0,25",
+        "karakter": "02",
+        "skala": "10-trinsskala"
+      },
+      {
+        "termin": "Vinter 2025/26",
+        "type": "Intern prøve",
+        "medtaeller": "Ja",
+        "xprsFag": "5731- Almen sprogforståelse",
+        "evalueringsform": "Skriftlig",
+        "hold": "2025 1g6 ap la",
+        "vaegt": "0,25",
+        "karakter": "02",
+        "skala": "10-trinsskala"
+      },
+      {
+        "termin": "Sommer 2026",
+        "type": "Afsl. Standpkt.",
+        "medtaeller": "Ja",
+        "xprsFag": "7932C Billedkunst",
+        "evalueringsform": "Mundtlig",
+        "hold": "2025 1v bk 1",
+        "vaegt": "1,00",
+        "karakter": "10",
+        "skala": "10-trinsskala"
+      },
+      {
+        "termin": "Sommer 2026",
+        "type": "Afsl. Standpkt.",
+        "medtaeller": "Ja",
+        "xprsFag": "6626C Samfundsfag",
+        "evalueringsform": "Mundtlig",
+        "hold": "2025v sa",
+        "vaegt": "1,00",
+        "karakter": "10",
+        "skala": "10-trinsskala"
+      },
+      {
+        "termin": "Sommer 2026",
+        "type": "Eksamenskar.",
+        "medtaeller": "Ja",
+        "xprsFag": "6626C Samfundsfag",
+        "evalueringsform": "Mundtlig",
+        "hold": "2025v sa",
+        "vaegt": "1,00",
+        "karakter": "10",
+        "skala": "10-trinsskala"
+      }
+    ],
+    "alerts": [
+      "Der er midlertidigt lukket for visning af skr. protokollinjer/eksamensresultater for terminen \"Vinter 2026/27\"",
+      "Der er midlertidigt lukket for visning af mdt. protokollinjer/eksamensresultater for terminen \"Vinter 2026/27\""
+    ]
+  }
+}
