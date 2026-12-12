@@ -15,6 +15,7 @@ import { MembersPage, parseMembersFromDOM } from "@/components/MembersPage";
 import { getGroupEditUrl, parseHoldGroupLinks } from "@/lib/group-admin";
 import { LektierPage, parseLektierFromDOM } from "@/components/LektierPage";
 import { OpgaverPage, parseOpgaverFromDOM, fetchAllOpgaver, type OpgaveEntry } from "@/components/OpgaverPage";
+import { readOpgaverShowAll, writeOpgaverShowAll } from "@/lib/opgaver-show-all";
 import { getCachedOpgaver, fetchAndCacheOpgaver } from "@/lib/opgaver-deadlines-cache";
 import { BeskederPage, parseBeskederFromDOM } from "@/components/BeskederPage";
 import { newMessage } from "@/lib/beskeder-parser";
@@ -3646,24 +3647,20 @@ async function injectOpgaverPage(schoolId: string) {
 
   document.body.classList.add("il-opgaver-page-active");
 
-  // Lectio's "Vis kun aktuelle" / "indeværende skoleår" filters. Unticking
-  // them is a real postback against the student's account, so we only do it
-  // when they ask for it with our "Vis alle opgaver" toggle (remembered per
-  // school as their own BetterLectio choice) — never as a page-load side effect.
+  // Lectio's "Vis kun aktuelle" / "indeværende skoleår" filters. Our "Vis alle
+  // opgaver" toggle (ON by default, remembered per school; a student who turns
+  // it off keeps that) unticks them with a postback from THIS page only, while
+  // the student is on Opgaver. Background features (forside missing scan,
+  // schedule deadline cache, notifications) never post back: they GET and
+  // reuse the full list this page caches.
   const isChecked = (id: string) => !!document.querySelector<HTMLInputElement>(`#${id}`)?.checked;
   const lectioFiltered =
     isChecked("s_m_Content_Content_CurrentExerciseFilterCB") || isChecked("s_m_Content_Content_ShowThisTermOnlyCB");
-  const showAllKey = `bl-opgaver-show-all:${schoolId}`;
-  const readShowAll = () => {
-    try { return localStorage.getItem(showAllKey) === "1"; } catch { return false; }
-  };
-  const writeShowAll = (on: boolean) => {
-    try { if (on) localStorage.setItem(showAllKey, "1"); else localStorage.removeItem(showAllKey); } catch { /* private mode */ }
-  };
 
   let allEntries: OpgaveEntry[] | null = null;
-  let showAll = false;
-  let loading = false;
+  const autoShowAll = lectioFiltered && readOpgaverShowAll(schoolId);
+  let showAll = autoShowAll;
+  let loading = autoShowAll;
   const draw = () => {
     const entries = showAll && allEntries ? allEntries : initialEntries;
     renderPage(
@@ -3671,13 +3668,14 @@ async function injectOpgaverPage(schoolId: string) {
       <OpgaverPage
         entries={entries}
         schoolId={schoolId}
-        lectioFilter={lectioFiltered ? { showAll: showAll && !!allEntries, loading, onChange: setShowAll } : undefined}
+        lectioFilter={lectioFiltered ? { showAll: showAll && !!allEntries, loading, onChange: (on) => void setShowAll(on, "user") } : undefined}
       />,
       opgaverContainer,
     );
   };
-  async function setShowAll(on: boolean, lane: "user" | "page" = "user") {
-    writeShowAll(on);
+  async function setShowAll(on: boolean, lane: "user" | "page") {
+    // Only an explicit click is stored; the default stays implicit.
+    if (lane === "user") writeOpgaverShowAll(schoolId, on);
     showAll = on;
     if (on && !allEntries) {
       loading = true;
@@ -3690,9 +3688,10 @@ async function injectOpgaverPage(schoolId: string) {
     draw();
   }
 
-  // Render immediately with what Lectio shows on the page.
+  // Render immediately with what Lectio shows on the page, then load the full
+  // list when the toggle is on.
   draw();
-  if (lectioFiltered && readShowAll()) await setShowAll(true, "page");
+  if (autoShowAll) await setShowAll(true, "page");
 }
 
 async function injectFravaerPage(schoolId: string) {

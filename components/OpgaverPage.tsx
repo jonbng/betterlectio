@@ -263,9 +263,12 @@ export function parseOpgaverFromDOM(root: Document | Element = document): Opgave
 
 /**
  * Post back to untick Lectio's "Vis kun aktuelle" / "indeværende skoleår"
- * filters and parse the full list. Only call this when the student asked for
- * it in our UI (the "Vis alle opgaver" toggle): it's a real postback against
- * their account, so it must never run as a side effect of a page load.
+ * filters and parse the full list. Lectio has no read-only (GET) way to get
+ * the unfiltered list. Only the Opgaver page may call this, while the student
+ * is on it and the "Vis alle opgaver" toggle is on (default ON, see
+ * lib/opgaver-show-all.ts). It's a real postback against their account, so
+ * background features (forside, schedule cache, notifications) must never
+ * call it; they read the full list this page caches.
  */
 export async function fetchAllOpgaver(lane: 'user' | 'page' = 'user'): Promise<OpgaveEntry[] | null> {
   const currentCB = document.querySelector<HTMLInputElement>(
