@@ -132,7 +132,7 @@ Browser extension that modernizes [Lectio](https://www.lectio.dk/), a Danish sch
 - `lib/supabase/resources/referrals.ts` - Wraps `get_referral_stats(student_id)` RPC. Used by `ReferralShareCard`. Exports `buildReferralUrl(studentId)`.
 - `lib/supabase/resources/profile-pictures.ts` - Shared extension client for `get_my_profile_picture_state` and the moderated `profile-picture-submit` Edge Function.
 - `lib/mobile-app.ts` - Shared promotion predicate plus `mobileAppDownloadUrlFor(studentId)` / `renderMobileAppQrSvg(studentId)` helpers used by the drawer, popup, and navigation. The public rollout ignores legacy `app_eligible`, `app_qr_scanned_at`, and `marked_android_at`; only `app_installed_at` or `dismissed_app_prompt_at` suppresses promotion. Owns the per-student 7-day invite snooze and bounded distinct-active-day set in localStorage.
-- `styles/globals.css` - Main styles, Lectio modernizer, page-specific styling
+- `styles/globals.css` - Main styles, Lectio modernizer, page-specific styling. Native un-rebuilt pages inherit `#il-root`'s 16px into DOM Lectio sizes for a 12px root (`html { font-size: 75% }`); `html.il-studieplan-page`, `html.il-modulregnskab-native-page` and `html.il-aktivitet-native-page` (set in `content.tsx`) scope the density fixes (13px base, heading scale, studieplan table without per-letter hyphenation). Forside masonry (`applyMasonryLayout`) lays out only visible islands within the main column; counting the hidden ones left an empty band.
 
 ### Build Tools
 
