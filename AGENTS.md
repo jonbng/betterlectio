@@ -139,6 +139,7 @@ Browser extension that modernizes [Lectio](https://www.lectio.dk/), a Danish sch
 
 - `tools/geocode-schools.mjs` - One-off Google Geocoding backfill for `public.schools.lat` / `public.schools.lon`. Queries `${name}, Denmark` against Google Maps Geocoding API v4, writes only single-result matches, reports misses for manual cleanup.
 - `tools/vendor-userjot.mjs` - Downloads UserJot SDK + chunks into `public/vendor/userjot/` for MV3-compliant local loading
+- `tools/radar-fixer/` + `.github/workflows/radar-fixer.yml` - **Radar D**: on a Lectio radar alert (manual `workflow_dispatch`, later `repository_dispatch` `lectio-radar-alert` from the canary) Claude (`claude-sonnet-5-5`, structured output, ≤ 2 attempts, per-run cost cap) drafts parser diffs per platform from **anonymized input only** (canary skeletons via GET-only reads of the three radar tables, or manifest-listed lectio-corpus fixtures), applies them on `radar/draft-*`, runs that platform's tests and opens a **draft** PR labelled `radar-draft`. Never merges, signs, releases, tags or pushes to main (static guard test). Closed-world leak check before every API call (`src/leak-check.ts`, mirrors the canary `HEADER_VOCABULARY`), egress guard (no lectio.dk), secret-free child env. Own `package.json` (SDK pinned); its tests run in `bun run test` without the SDK installed (only `src/claude.ts` imports it at runtime). Setup/secrets: `tools/radar-fixer/README.md`.
 
 ### Lectio CLI (`tools/lectio-cli/`)
 

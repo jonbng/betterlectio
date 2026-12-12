@@ -1,0 +1,196 @@
+name: Radar D (AI parser fix drafts)
+
+# When the Lectio radar sees a markup change, draft parser fixes and open
+# DRAFT pull requests for human review. This workflow never merges, signs,
+# releases or pushes to main. See tools/radar-fixer/README.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      page:
+        description: Lectio page key (canary key)
+        required: true
+        type: choice
+        options: [fravaer, fravaer_aarsager, karakterer, skema, opgaver, lektier, beskeder, forside, dokumenter]
+      alert_id:
+        description: lectio_radar_alerts id (optional; default = latest non-ok canary row for the page)
+        required: false
+        type: string
+      platforms:
+        description: Platforms to draft for
+        required: true
+        type: choice
+        default: all
+        options: [all, extension, android, ios]
+      source:
+        description: canary = skeletons from Supabase; fixture = two anonymized corpus fixtures
+        required: true
+        type: choice
+        default: canary
+        options: [canary, fixture]
+      old_fixture:
+        description: "fixture mode: old layout, e.g. fixtures/fravaer-overview/24.031-real.html"
+        required: false
+        type: string
+      new_fixture:
+        description: "fixture mode: new layout, e.g. fixtures/fravaer-overview/24.092-real.html"
+        required: false
+        type: string
+      max_cost_usd:
+        description: Anthropic API cost cap for the whole run (split across platforms)
+        required: false
+        type: string
+        default: "2.50"
+      dry_run:
+        description: Build and leak-check the request only (no API call, no PR)
+        required: false
+        type: boolean
+        default: false
+  # Later: the canary sends {"event_type":"lectio-radar-alert","client_payload":{"page":"fravaer","alert_id":123}}
+  repository_dispatch:
+    types: [lectio-radar-alert]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: radar-fixer-${{ github.event.inputs.page || github.event.client_payload.page || 'unknown' }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      page: ${{ steps.plan.outputs.page }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      alert_id: ${{ steps.plan.outputs.alert_id }}
+      source: ${{ steps.plan.outputs.source }}
+      old_fixture: ${{ steps.plan.outputs.old_fixture }}
+      new_fixture: ${{ steps.plan.outputs.new_fixture }}
+      cap_per_job: ${{ steps.plan.outputs.cap_per_job }}
+      dry_run: ${{ steps.plan.outputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      # Untrusted inputs reach the script only through env vars and are
+      # validated there (page/platform allowlists, numeric alert id, fixture
+      # path shape). repository_dispatch payloads are read from the event file.
+      - id: plan
+        name: Validate inputs
+        run: bun tools/radar-fixer/src/cli.ts plan
+        env:
+          RADAR_PAGE: ${{ github.event.inputs.page }}
+          RADAR_PLATFORMS: ${{ github.event.inputs.platforms }}
+          RADAR_ALERT_ID: ${{ github.event.inputs.alert_id }}
+          RADAR_SOURCE: ${{ github.event.inputs.source }}
+          RADAR_OLD_FIXTURE: ${{ github.event.inputs.old_fixture }}
+          RADAR_NEW_FIXTURE: ${{ github.event.inputs.new_fixture }}
+          RADAR_MAX_COST_USD: ${{ github.event.inputs.max_cost_usd }}
+          RADAR_DRY_RUN: ${{ github.event.inputs.dry_run }}
+          RADAR_DEFAULT_MAX_COST_USD: ${{ vars.RADAR_MAX_COST_USD || '2.50' }}
+
+  draft:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # Put the secrets in this environment (Settings → Environments → radar),
+    # optionally with required reviewers so every run needs a click.
+    environment: radar
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        platform: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    # Only used when RADAR_GH_TOKEN is absent (extension PRs via GITHUB_TOKEN;
+    # note those PRs do not trigger build.yml). The CLI refuses to push
+    # anything but a new radar/draft-* branch.
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      TARGET_REPO: ${{ matrix.platform == 'extension' && github.repository || matrix.platform == 'android' && (vars.RADAR_ANDROID_REPO || 'jonbng/betterlectio-android') || (vars.RADAR_IOS_REPO || 'Ell1ott/bettermobile-mobile') }}
+    steps:
+      # The fixer itself (and the extension's vendored corpus) at the workflow ref.
+      - name: Check out fixer
+        uses: actions/checkout@v4
+        with:
+          path: fixer
+          persist-credentials: false
+
+      # The repository the draft goes to, at its main branch. No credentials
+      # are persisted: drafted code runs in tests here and must not find a
+      # token in .git/config. The push passes the token per command.
+      - name: Check out target
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.TARGET_REPO }}
+          ref: main
+          path: target
+          token: ${{ secrets.RADAR_GH_TOKEN || github.token }}
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: fixer/package.json
+
+      - name: Install fixer dependencies
+        run: |
+          (cd fixer && bun install --frozen-lockfile)
+          (cd fixer/tools/radar-fixer && bun install --frozen-lockfile)
+
+      - name: Install target dependencies (extension)
+        if: matrix.platform == 'extension'
+        working-directory: target
+        run: bun install --frozen-lockfile
+
+      - name: Set up Java (android)
+        if: matrix.platform == 'android'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle (android)
+        if: matrix.platform == 'android'
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Draft fix
+        run: |
+          args=(draft
+            --platform "$PLATFORM"
+            --page "$RADAR_PAGE"
+            --source "$RADAR_SOURCE"
+            --target-dir target
+            --corpus-dir fixer/test-corpus
+            --repo "$TARGET_REPO"
+            --base main
+            --cap "$RADAR_CAP"
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")
+          if [ -n "$RADAR_ALERT_ID" ]; then args+=(--alert-id "$RADAR_ALERT_ID"); fi
+          if [ "$RADAR_SOURCE" = "fixture" ]; then args+=(--old-fixture "$RADAR_OLD_FIXTURE" --new-fixture "$RADAR_NEW_FIXTURE"); fi
+          if [ "$RADAR_DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          bun fixer/tools/radar-fixer/src/cli.ts "${args[@]}"
+        env:
+          # Validated by the plan job.
+          RADAR_PAGE: ${{ needs.plan.outputs.page }}
+          RADAR_SOURCE: ${{ needs.plan.outputs.source }}
+          RADAR_ALERT_ID: ${{ needs.plan.outputs.alert_id }}
+          RADAR_OLD_FIXTURE: ${{ needs.plan.outputs.old_fixture }}
+          RADAR_NEW_FIXTURE: ${{ needs.plan.outputs.new_fixture }}
+          RADAR_CAP: ${{ needs.plan.outputs.cap_per_job }}
+          RADAR_DRY_RUN: ${{ needs.plan.outputs.dry_run }}
+          # Secrets: only what this job needs. Child processes (tests, git,
+          # gradle) get a scrubbed environment without any of these.
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          SUPABASE_URL: ${{ secrets.RADAR_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.RADAR_SUPABASE_SERVICE_ROLE_KEY }}
+          RADAR_GH_TOKEN: ${{ secrets.RADAR_GH_TOKEN }}
+          GITHUB_TOKEN: ${{ matrix.platform == 'extension' && github.token || '' }}
+          RADAR_LEAK_DENYLIST: ${{ secrets.RADAR_LEAK_DENYLIST }}
