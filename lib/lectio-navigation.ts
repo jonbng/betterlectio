@@ -39,7 +39,7 @@ function itemFromAnchor(anchor: HTMLAnchorElement): LectioNavigationItem | null 
   if (!label) return null;
 
   const hrefAttr = anchor.getAttribute('href') || '#';
-  const wrapper = anchor.closest('.buttonlink, .buttonoutlined');
+  const wrapper = anchor.closest('.buttonlink, .buttonoutlined, .buttontext');
   return {
     label,
     href: hrefAttr,
@@ -55,7 +55,7 @@ function itemFromAnchor(anchor: HTMLAnchorElement): LectioNavigationItem | null 
 
 function itemsFrom(root: ParentNode | null): LectioNavigationItem[] {
   if (!root) return [];
-  return Array.from(root.querySelectorAll<HTMLAnchorElement>(':scope > .buttonlink > a, :scope > .buttonoutlined > a'))
+  return Array.from(root.querySelectorAll<HTMLAnchorElement>(':scope > .buttonlink > a, :scope > .buttonoutlined > a, :scope > .buttontext > a'))
     .map(itemFromAnchor)
     .filter((item): item is LectioNavigationItem => Boolean(item));
 }
@@ -69,7 +69,7 @@ export function parseLectioNavigation(doc: Document = document): LectioNavigatio
   const masterMenu = doc.querySelector<HTMLElement>('nav[id$="_mastermenu"]');
   const masterGroups = masterMenu ? Array.from(masterMenu.children) : [];
   const globalItems = masterGroups.flatMap((group) =>
-    Array.from(group.querySelectorAll<HTMLAnchorElement>('.buttonoutlined > a'))
+    Array.from(group.querySelectorAll<HTMLAnchorElement>('.buttonoutlined > a, .buttontext > a'))
       .map(itemFromAnchor)
       .filter((item): item is LectioNavigationItem => Boolean(item)),
   );

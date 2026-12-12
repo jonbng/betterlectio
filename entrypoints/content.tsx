@@ -1938,7 +1938,15 @@ function setupWeekendCollapse() {
   if (!localStorage.getItem(weekendCollapsedKey) && stored !== null) {
     localStorage.setItem(weekendCollapsedKey, stored);
   }
-  let isCollapsed = stored !== "false"; // default true
+  // Default: collapsed, unless the weekend actually has activities (Lectio
+  // 24.092 can render 7-day weeks, e.g. weekend exams) and the user has never
+  // chosen explicitly.
+  const weekendHasBricks = Array.from(tables).some((table) =>
+    Array.from(table.querySelectorAll<HTMLTableCellElement>("td[data-date]")).some(
+      (td) => weekendIndices.includes(td.cellIndex) && !!td.querySelector(".s2skemabrik.s2bgbox"),
+    ),
+  );
+  let isCollapsed = stored !== null ? stored !== "false" : !weekendHasBricks;
 
   function applyState() {
     tables.forEach((table) => {
@@ -2765,6 +2773,12 @@ function enhanceForsideSchedule(schoolId: string) {
                   detail: { url: fullUrl },
                 }),
               );
+              return;
+            }
+            // Exam bricks (s2bgboxeksamen) and other non-activity bricks link
+            // to proevehold.aspx etc. — let those navigate normally.
+            if (!isActivityDetailUrl(parsed)) {
+              window.location.href = fullUrl;
               return;
             }
           } catch { /* fall through to activity modal */ }

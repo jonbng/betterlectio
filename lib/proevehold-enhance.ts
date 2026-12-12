@@ -64,8 +64,12 @@ function highlightOwnRow(): void {
   if (!target) return;
 
   // The student list is the bordered table; the summary table has no border attr.
+  // Lectio 24.092 renamed `table.list` to `table.ls-table-layout6`, so match
+  // any bordered table in the prøvehold island (old class kept as fallback).
   const tables = document.querySelectorAll<HTMLTableElement>(
-    "#il-original-content table.list[border]",
+    "#il-original-content #m_Content_LectioDetailIslandProevehold_pa table[border], " +
+      "#il-original-content table.list[border], " +
+      "#il-original-content table.ls-table-layout6[border]",
   );
   tables.forEach((table) => {
     table.querySelectorAll<HTMLTableRowElement>("tr").forEach((row) => {
