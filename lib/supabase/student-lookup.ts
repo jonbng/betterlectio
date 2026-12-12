@@ -146,10 +146,52 @@ export function getPreferredStudentPictureUrl(
   return student?.custom_pfp_url || fallbackPictureUrl || null;
 }
 
+// ── Name protection (navnebeskyttelse) ─────────────────────────────────
+// Lectio withholds a name-protected student's name from other students.
+// BetterLectio must only ever *restyle* a name Lectio shows this viewer, never
+// fill one in from Supabase (feedback 0da63f53). We do not rely on Lectio's
+// exact placeholder markup: a Supabase name is used only when the name Lectio
+// rendered is a real name and, when we know the student's scraped Lectio first
+// name, actually contains it.
+
+const WITHHELD_NAME_PATTERN = /navne\s*beskyt|beskyttet|skjult|anonym|hemmelig|^\s*(ukendt|elev|unknown|n\/a)\s*$/i;
+
+function nameTokens(value: string | null | undefined): string[] {
+  return (value ?? '')
+    .toLocaleLowerCase('da')
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+}
+
+/** True when the name Lectio rendered is missing or a placeholder rather than a real name. */
+export function isLectioNameWithheld(lectioName: string | null | undefined): boolean {
+  const trimmed = lectioName?.trim() ?? '';
+  if (!trimmed) return true;
+  if (!/\p{L}/u.test(trimmed)) return true;
+  return WITHHELD_NAME_PATTERN.test(trimmed);
+}
+
+/**
+ * May Supabase identity (preferred name, scraped Lectio name, aliases) be shown
+ * for this student, given the name Lectio itself rendered to the viewer?
+ */
+export function canUseSupabaseIdentity(
+  student: Pick<Student, 'lectio_first_name'> | null | undefined,
+  lectioName: string | null | undefined,
+): boolean {
+  if (!student) return false;
+  if (isLectioNameWithheld(lectioName)) return false;
+  const firstToken = nameTokens(student.lectio_first_name)[0];
+  if (!firstToken) return true;
+  return nameTokens(lectioName).includes(firstToken);
+}
+
 export function getPreferredStudentDisplayName(
   student: Pick<Student, 'name' | 'lectio_first_name' | 'lectio_last_name'> | null | undefined,
   fallbackName: string,
 ): string {
+  if (!canUseSupabaseIdentity(student, fallbackName)) return fallbackName;
+
   const preferredName = student?.name?.trim();
   if (preferredName) return preferredName;
 
@@ -172,6 +214,8 @@ export function getStudentNameAliases(
   };
 
   addAlias(fallbackName);
+  if (!canUseSupabaseIdentity(student, fallbackName)) return [...aliases];
+
   addAlias(student?.name);
   addAlias(student?.lectio_first_name);
   addAlias(student?.lectio_last_name);
@@ -211,8 +255,14 @@ export function getPictureUrlFromLookupId(
   studentsMap: StudentsMap | null | undefined,
   lookupId: string | null | undefined,
   fallbackPictureUrl?: string | null,
+  /** Name Lectio rendered for this person; when given, a custom picture is only used if Lectio shows a real name. */
+  lectioName?: string | null,
 ): string | null {
-  return getPreferredStudentPictureUrl(getStudentFromLookupId(studentsMap, lookupId), fallbackPictureUrl);
+  const student = getStudentFromLookupId(studentsMap, lookupId);
+  if (lectioName !== undefined && !canUseSupabaseIdentity(student, lectioName)) {
+    return fallbackPictureUrl || null;
+  }
+  return getPreferredStudentPictureUrl(student, fallbackPictureUrl);
 }
 
 export function getDisplayNameFromLookupId(

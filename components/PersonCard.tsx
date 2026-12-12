@@ -108,7 +108,7 @@ export function PersonCard({
   const [pictureError, setPictureError] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
   const hasFetchedRef = useRef(false);
-  const preferredPictureUrl = getPictureUrlFromLookupId(studentsMap, id);
+  const preferredPictureUrl = getPictureUrlFromLookupId(studentsMap, id, undefined, name);
 
   useEffect(() => {
     setPictureLoaded(false);
