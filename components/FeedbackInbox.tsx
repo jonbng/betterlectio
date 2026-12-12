@@ -26,31 +26,37 @@ import {
   type MyFeedbackItem,
 } from "@/lib/supabase/resources/feedback";
 import { cn } from "@/lib/utils";
+import { getLocaleTag, t as translate, useTranslation, type TranslationKey } from "@/lib/i18n";
 
-const statusLabel: Record<string, string> = {
-  pending: "Modtaget",
-  review: "Under gennemgang",
-  planned: "Planlagt",
-  in_progress: "Vi arbejder på det",
-  completed: "Udgivet",
-  declined: "Ikke planlagt",
-  duplicate: "Samlet med en anden sag",
+const statusKeys: Record<string, TranslationKey> = {
+  pending: "feedbackInbox.statusPending",
+  review: "feedbackInbox.statusReview",
+  planned: "feedbackInbox.statusPlanned",
+  in_progress: "feedbackInbox.statusInProgress",
+  completed: "feedbackInbox.statusCompleted",
+  declined: "feedbackInbox.statusDeclined",
+  duplicate: "feedbackInbox.statusDuplicate",
 };
+
+function statusText(status: string): string {
+  const key = statusKeys[status];
+  return key ? translate(key) : status;
+}
 
 const conversationCopy: Record<
   string,
-  { label: string; icon: typeof Clock3 }
+  { labelKey: TranslationKey; icon: typeof Clock3 }
 > = {
   awaiting_staff: {
-    label: "Afventer BetterLectio",
+    labelKey: "feedbackInbox.stateAwaitingStaff",
     icon: Clock3,
   },
   awaiting_user: {
-    label: "Dit svar mangler",
+    labelKey: "feedbackInbox.stateAwaitingUser",
     icon: MessageCircle,
   },
   resolved: {
-    label: "Samtalen er afsluttet",
+    labelKey: "feedbackInbox.stateResolved",
     icon: Check,
   },
 };
@@ -68,7 +74,7 @@ function title(item: MyFeedbackItem) {
 }
 
 function formatDate(value: string, includeTime = false) {
-  return new Date(value).toLocaleString("da-DK", {
+  return new Date(value).toLocaleString(getLocaleTag(), {
     day: "numeric",
     month: "short",
     ...(includeTime ? { hour: "2-digit", minute: "2-digit" } : {}),
@@ -79,17 +85,18 @@ function formatListDate(value: string) {
   const date = new Date(value);
   const today = new Date();
   if (date.toDateString() === today.toDateString()) {
-    return date.toLocaleTimeString("da-DK", {
+    return date.toLocaleTimeString(getLocaleTag(), {
       hour: "2-digit",
       minute: "2-digit",
     });
   }
-  return date.toLocaleDateString("da-DK", { day: "numeric", month: "short" });
+  return date.toLocaleDateString(getLocaleTag(), { day: "numeric", month: "short" });
 }
 
 function InboxLoading() {
+  const { t } = useTranslation();
   return (
-    <div className="flex flex-col gap-1 p-2" aria-label="Henter samtaler">
+    <div className="flex flex-col gap-1 p-2" aria-label={t("feedbackInbox.loading")}>
       {[0, 1, 2, 3].map((item) => (
         <div key={item} className="flex items-center gap-3 rounded-xl p-3">
           <Skeleton className="size-10 shrink-0 rounded-xl" />
@@ -123,6 +130,8 @@ export function FeedbackInbox({
   onClose: () => void;
   onUnreadCountChange?: (count: number) => void;
 }) {
+  // Subscribes this tree to locale changes; strings use the non-hook translate().
+  useTranslation();
   const [items, setItems] = useState<MyFeedbackItem[]>([]);
   const [thread, setThread] = useState<FeedbackThread | null>(null);
   const [loading, setLoading] = useState(true);
@@ -138,7 +147,7 @@ export function FeedbackInbox({
     try {
       setItems(await listMyFeedback());
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Kunne ikke hente feedback");
+      setError(e instanceof Error ? e.message : translate("feedbackInbox.loadFailed"));
     } finally {
       setLoading(false);
     }
@@ -179,7 +188,7 @@ export function FeedbackInbox({
         ),
       );
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Kunne ikke hente beskeden");
+      setError(e instanceof Error ? e.message : translate("feedbackInbox.threadFailed"));
     } finally {
       setLoading(false);
     }
@@ -215,7 +224,7 @@ export function FeedbackInbox({
     } catch (e) {
       setThread(activeThread);
       setReply(body);
-      setError(e instanceof Error ? e.message : "Kunne ikke sende svaret");
+      setError(e instanceof Error ? e.message : translate("feedbackInbox.replyFailed"));
     } finally {
       setSending(false);
       requestAnimationFrame(() => replyRef.current?.focus());
@@ -245,7 +254,7 @@ export function FeedbackInbox({
               setReply("");
               void loadItems();
             }}
-            aria-label="Tilbage til samtaler"
+            aria-label={translate("feedbackInbox.back")}
           >
             <ArrowLeft />
           </Button>
@@ -258,7 +267,7 @@ export function FeedbackInbox({
               {title(thread.item)}
             </p>
             <p className="m-0 mt-1 text-[11px] leading-none text-muted-foreground">
-              Samtale med BetterLectio
+              {translate("feedbackInbox.conversationWith")}
             </p>
           </div>
           <Button
@@ -266,7 +275,7 @@ export function FeedbackInbox({
             variant="ghost"
             size="icon"
             onClick={onClose}
-            aria-label="Luk"
+            aria-label={translate("feedbackInbox.close")}
           >
             <X />
           </Button>
@@ -284,10 +293,10 @@ export function FeedbackInbox({
                 className="gap-1.5 px-2.5 py-1"
               >
                 <StateIcon />
-                {state.label}
+                {translate(state.labelKey)}
               </Badge>
               <Badge variant="outline">
-                {statusLabel[thread.item.status] ?? thread.item.status}
+                {statusText(thread.item.status)}
               </Badge>
             </div>
 
@@ -342,7 +351,7 @@ export function FeedbackInbox({
                     </div>
                     <time className="px-1 text-[10px] tabular-nums text-muted-foreground">
                       {pending
-                        ? "Sender…"
+                        ? translate("feedbackInbox.sending")
                         : formatDate(comment.created_at, true)}
                     </time>
                   </div>
@@ -353,7 +362,7 @@ export function FeedbackInbox({
             {thread.status_events.length > 1 ? (
               <details className="group self-center text-center text-xs text-muted-foreground">
                 <summary className="cursor-pointer select-none rounded-md px-2 py-1 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-                  Vis sagens historik
+                  {translate("feedbackInbox.history")}
                 </summary>
                 <div className="mt-2 flex min-w-52 flex-col gap-2 rounded-xl border border-border/70 bg-background p-3 text-left shadow-xs">
                   {thread.status_events.map((event) => (
@@ -362,7 +371,7 @@ export function FeedbackInbox({
                       className="flex items-center justify-between gap-4"
                     >
                       <span>
-                        {statusLabel[event.to_status] ?? event.to_status}
+                        {statusText(event.to_status)}
                       </span>
                       <time className="shrink-0 tabular-nums">
                         {formatDate(event.created_at)}
@@ -395,8 +404,8 @@ export function FeedbackInbox({
               }}
               rows={1}
               maxLength={4000}
-              placeholder="Skriv et svar…"
-              aria-label="Svar til BetterLectio"
+              placeholder={translate("feedbackInbox.replyPlaceholder")}
+              aria-label={translate("feedbackInbox.replyAria")}
               className="min-h-9 flex-1 resize-none bg-transparent py-2 text-sm leading-5 outline-none placeholder:text-muted-foreground"
             />
             <Button
@@ -404,7 +413,7 @@ export function FeedbackInbox({
               size="icon"
               disabled={!reply.trim() || sending}
               onClick={() => void sendReply()}
-              aria-label={sending ? "Sender svar" : "Send svar"}
+              aria-label={sending ? translate("feedbackInbox.sendingReply") : translate("feedbackInbox.sendReply")}
               className="rounded-xl"
             >
               <Send />
@@ -412,7 +421,7 @@ export function FeedbackInbox({
           </div>
           <div className="mx-auto mt-1.5 flex max-w-[38rem] items-center justify-between px-1">
             <p className="m-0 text-[10px] text-muted-foreground">
-              Enter sender · Shift+Enter laver ny linje
+              {translate("feedbackInbox.replyHint")}
             </p>
             {reply.length > 3600 ? (
               <span className="text-[10px] tabular-nums text-muted-foreground">
@@ -442,26 +451,26 @@ export function FeedbackInbox({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <h2 id="bl-feedback-title" className="m-0 text-sm font-semibold">
-              Dine samtaler
+              {translate("feedbackInbox.yourConversations")}
             </h2>
             {unreadCount > 0 ? (
               <Badge className="min-w-5 px-1.5">{unreadCount}</Badge>
             ) : null}
           </div>
           <p className="m-0 mt-0.5 text-[11px] text-muted-foreground">
-            Skriv direkte med BetterLectio
+            {translate("feedbackInbox.writeDirectly")}
           </p>
         </div>
         <Button type="button" size="sm" onClick={onCompose}>
           <Plus data-icon="inline-start" />
-          Ny besked
+          {translate("feedbackInbox.newMessage")}
         </Button>
         <Button
           type="button"
           variant="ghost"
           size="icon"
           onClick={onClose}
-          aria-label="Luk"
+          aria-label={translate("feedbackInbox.close")}
         >
           <X />
         </Button>
@@ -476,10 +485,10 @@ export function FeedbackInbox({
               <X className="size-5" />
             </div>
             <h3 className="m-0 mt-4 text-sm font-semibold">
-              Samtalerne kunne ikke hentes
+              {translate("feedbackInbox.listFailedTitle")}
             </h3>
             <p className="m-0 mt-1.5 max-w-64 text-xs leading-relaxed text-muted-foreground">
-              Prøv igen om et øjeblik. Din eksisterende feedback er ikke væk.
+              {translate("feedbackInbox.listFailedBody")}
             </p>
             <Button
               type="button"
@@ -487,7 +496,7 @@ export function FeedbackInbox({
               className="mt-4"
               onClick={() => void loadItems()}
             >
-              Prøv igen
+              {translate("feedbackInbox.retry")}
             </Button>
           </div>
         ) : items.length ? (
@@ -541,7 +550,7 @@ export function FeedbackInbox({
                           : "text-muted-foreground",
                       )}
                     >
-                      {state.label} · {statusLabel[item.status] ?? item.status}
+                      {translate(state.labelKey)} · {statusText(item.status)}
                     </span>
                   </span>
                   <ChevronRight className="size-4 shrink-0 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
@@ -557,14 +566,13 @@ export function FeedbackInbox({
               </div>
               <Sparkles className="absolute -right-3 -top-2 size-4 text-primary" />
             </div>
-            <h3 className="m-0 text-base font-semibold">Start en samtale</h3>
+            <h3 className="m-0 text-base font-semibold">{translate("feedbackInbox.emptyTitle")}</h3>
             <p className="m-0 mt-2 max-w-64 text-sm leading-relaxed text-muted-foreground">
-              Fortæl os om en fejl eller en idé. Når vi svarer, fortsætter
-              samtalen lige her.
+              {translate("feedbackInbox.emptyBody")}
             </p>
             <Button type="button" className="mt-5" onClick={onCompose}>
               <MessageCircle data-icon="inline-start" />
-              Skriv til os
+              {translate("feedbackInbox.writeToUs")}
             </Button>
           </div>
         )}
@@ -573,7 +581,7 @@ export function FeedbackInbox({
       {!loading ? (
         <footer className="shrink-0 border-t border-border/60 px-4 py-3 text-center">
           <p className="m-0 text-[11px] text-muted-foreground">
-            Beskederne er private mellem dig og BetterLectio.
+            {translate("feedbackInbox.privateNote")}
           </p>
         </footer>
       ) : null}

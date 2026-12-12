@@ -23,8 +23,9 @@ import {
 } from "@/lib/supabase/resources/feedback";
 import { canCaptureScreen, captureScreenSnapshot } from "@/lib/screen-capture";
 import { capture, getDistinctId } from "@/lib/posthog";
-import { useTranslation } from "@/lib/i18n";
+import { useTranslation, type TranslationKey } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { FEEDBACK_IMAGE_MAX_BYTES, prepareFeedbackImage } from "@/lib/feedback-image";
 import { FeedbackInbox } from "@/components/FeedbackInbox";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -41,26 +42,26 @@ type Props = {
 
 const CATEGORIES: {
   id: FeedbackCategory;
-  label: string;
-  hint: string;
+  label: TranslationKey;
+  hint: TranslationKey;
   icon: typeof Bug;
 }[] = [
   {
     id: "bug",
-    label: "Fejl",
-    hint: "Hvad gik galt, og hvad lavede du lige før?",
+    label: "feedbackWidget.catBug",
+    hint: "feedbackWidget.catBugHint",
     icon: Bug,
   },
   {
     id: "idea",
-    label: "Idé",
-    hint: "Hvad mangler eller kunne fungere bedre?",
+    label: "feedbackWidget.catIdea",
+    hint: "feedbackWidget.catIdeaHint",
     icon: Lightbulb,
   },
   {
     id: "other",
-    label: "Andet",
-    hint: "Skriv din besked her",
+    label: "feedbackWidget.catOther",
+    hint: "feedbackWidget.catOtherHint",
     icon: MoreHorizontal,
   },
 ];
@@ -76,8 +77,8 @@ async function fileToBase64(file: File): Promise<{
 }> {
   const buffer = await file.arrayBuffer();
   const bytes = new Uint8Array(buffer);
-  if (bytes.byteLength > 1_500_000) {
-    throw new Error("Billedet er for stort (max ~1,5 MB)");
+  if (bytes.byteLength > FEEDBACK_IMAGE_MAX_BYTES * 1.4) {
+    throw new Error("image_too_large");
   }
   let binary = "";
   const chunk = 0x8000;
@@ -251,12 +252,13 @@ export function FeedbackWidget({
     };
   }, [open, busy, done]);
 
-  const hint = CATEGORIES.find((c) => c.id === category)?.hint ?? "";
+  const hintKey = CATEGORIES.find((c) => c.id === category)?.hint;
+  const hint = hintKey ? t(hintKey) : "";
 
   const acceptFile = (f: File | null | undefined) => {
     if (!f) return;
     if (!f.type.startsWith("image/")) {
-      setError("Kun billeder (JPEG, PNG, WebP)");
+      setError(t("feedbackWidget.onlyImages"));
       return;
     }
     setError(null);
@@ -291,7 +293,7 @@ export function FeedbackWidget({
       setError(null);
     } catch (e) {
       if (root) root.style.visibility = prevVisibility;
-      setError(e instanceof Error ? e.message : "Kunne ikke tage skærmbillede");
+      setError(e instanceof Error ? e.message : t("feedbackWidget.screenshotFailed"));
     } finally {
       if (root) root.style.visibility = prevVisibility;
       setCapturing(false);
@@ -305,13 +307,21 @@ export function FeedbackWidget({
     try {
       const authenticated = await ensureSupabaseSession(String(schoolIdNum), "unknown", studentId);
       if (!authenticated) {
-        setError("Kunne ikke oprette en sikker session. Prøv igen.");
+        setError(t("feedbackWidget.sessionFailed"));
         return;
       }
 
+      // Never let the image block the message: shrink/convert it, and if
+      // that fails send the text alone with a warning (feedback 9005e0b7).
       let screenshot: Awaited<ReturnType<typeof fileToBase64>> | null = null;
+      let imagePrepFailed = false;
       if (file) {
-        screenshot = await fileToBase64(file);
+        try {
+          screenshot = await fileToBase64(await prepareFeedbackImage(file));
+        } catch (imageError) {
+          console.warn("[feedback] could not prepare image:", imageError);
+          imagePrepFailed = true;
+        }
       }
 
       const result = await submitFeedback({
@@ -325,7 +335,7 @@ export function FeedbackWidget({
       });
 
       if (!result.ok) {
-        setError(result.error || "Kunne ikke sende");
+        setError(result.error || t("feedbackWidget.sendFailed"));
         return;
       }
 
@@ -334,12 +344,12 @@ export function FeedbackWidget({
         category,
         platform: "extension",
         has_screenshot: Boolean(screenshot) && !result.attachmentError,
-        attachment_error: result.attachmentError ?? null,
+        attachment_error: result.attachmentError ?? (imagePrepFailed ? "image_prepare_failed" : null),
       });
 
       // Text landed; keep a soft warning if the image failed (text still saved).
-      if (result.attachmentError) {
-        setError("Beskeden er gemt, men skærmbilledet kunne ikke uploades.");
+      if (result.attachmentError || imagePrepFailed) {
+        setError(t("feedbackWidget.attachmentFailed"));
       } else {
         setError(null);
       }
@@ -347,7 +357,7 @@ export function FeedbackWidget({
       setMessage("");
       setFile(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Kunne ikke sende");
+      setError(e instanceof Error ? e.message : t("feedbackWidget.sendFailed"));
     } finally {
       setSending(false);
     }
@@ -420,7 +430,7 @@ export function FeedbackWidget({
               onClick={() => setView("inbox")}
               className="mt-2 min-h-10 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
             >
-              Se mine beskeder
+              {t("feedbackWidget.seeMyMessages")}
             </button>
             <button
               type="button"
@@ -453,7 +463,7 @@ export function FeedbackWidget({
                 onClick={() => setView("inbox")}
                 className="ml-auto min-h-9 rounded-lg px-2.5 text-xs font-medium text-primary transition-colors hover:bg-primary/10"
               >
-                Mine beskeder
+                {t("feedbackWidget.myMessages")}
               </button>
               <button
                 type="button"
@@ -474,7 +484,7 @@ export function FeedbackWidget({
               <div
                 className="grid shrink-0 grid-cols-3 gap-1 rounded-xl bg-muted/70 p-1"
                 role="tablist"
-                aria-label="Kategori"
+                aria-label={t("feedbackWidget.categoryAria")}
               >
                 {CATEGORIES.map((c) => {
                   const Icon = c.icon;
@@ -494,7 +504,7 @@ export function FeedbackWidget({
                       )}
                     >
                       <Icon className="size-3.5 shrink-0" />
-                      {c.label}
+                      {t(c.label)}
                     </button>
                   );
                 })}
@@ -547,7 +557,7 @@ export function FeedbackWidget({
                       onClick={() => setFile(null)}
                       disabled={busy}
                       className="absolute inset-0 flex items-center justify-center bg-[oklch(0_0_0/0.45)] text-white opacity-0 transition-opacity hover:opacity-100"
-                      aria-label="Fjern skærmbillede"
+                      aria-label={t("feedbackWidget.removeScreenshot")}
                     >
                       <X className="size-3.5" />
                     </button>
@@ -559,7 +569,7 @@ export function FeedbackWidget({
                     type="button"
                     disabled={busy}
                     onClick={onCaptureScreen}
-                    title="Tag skærmbillede af denne fane"
+                    title={t("feedbackWidget.captureTitle")}
                     className={cn(
                       "inline-flex h-10 items-center gap-1.5 rounded-xl border border-border px-3 text-xs font-medium",
                       "text-foreground transition-[color,background-color,border-color] duration-150",
@@ -575,10 +585,10 @@ export function FeedbackWidget({
                       <Camera className="size-3.5" />
                     )}
                     {capturing
-                      ? "Tager…"
+                      ? t("feedbackWidget.capturing")
                       : previewUrl
-                        ? "Tag nyt"
-                        : "Tag skærm"}
+                        ? t("feedbackWidget.captureAgain")
+                        : t("feedbackWidget.capture")}
                   </button>
                 ) : null}
 
@@ -586,7 +596,7 @@ export function FeedbackWidget({
                   type="button"
                   disabled={busy}
                   onClick={() => fileInputRef.current?.click()}
-                  title="Upload billede fra fil"
+                  title={t("feedbackWidget.uploadTitle")}
                   className={cn(
                     "inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-dashed border-border text-muted-foreground",
                     "transition-[color,background-color,border-color] duration-150",
@@ -595,7 +605,7 @@ export function FeedbackWidget({
                   )}
                 >
                   <ImagePlus className="size-3.5" />
-                  <span className="sr-only">Upload billede</span>
+                  <span className="sr-only">{t("feedbackWidget.upload")}</span>
                 </button>
 
                 <div className="min-w-0 flex-1">
@@ -603,14 +613,14 @@ export function FeedbackWidget({
                     <p className="truncate text-[11px] text-muted-foreground m-0">
                       <Paperclip className="mr-0.5 inline size-3 align-[-1px]" />
                       {file.name.startsWith("screenshot-")
-                        ? "Skærmbillede"
+                        ? t("feedbackWidget.screenshot")
                         : file.name}
                     </p>
                   ) : (
                     <p className="text-[11px] text-muted-foreground/70 m-0">
                       {screenCaptureAvailable
-                        ? "Valgfrit"
-                        : "Skærmbillede valgfrit"}
+                        ? t("feedbackWidget.optional")
+                        : t("feedbackWidget.screenshotOptional")}
                     </p>
                   )}
                 </div>
@@ -628,7 +638,7 @@ export function FeedbackWidget({
 
             <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 px-4 py-3">
               <p className="m-0 text-[10px] text-muted-foreground">
-                Ctrl/⌘ + Enter sender
+                {t("feedbackWidget.sendHint")}
               </p>
               <button
                 type="button"
@@ -645,12 +655,12 @@ export function FeedbackWidget({
                 {sending ? (
                   <>
                     <Loader2 className="size-4 animate-spin" />
-                    Sender…
+                    {t("feedbackWidget.sending")}
                   </>
                 ) : (
                   <>
                     <Send className="size-4" />
-                    Send besked
+                    {t("feedbackWidget.send")}
                   </>
                 )}
               </button>
@@ -670,7 +680,7 @@ export function FeedbackWidget({
         aria-label={
           open
             ? t("feedbackWidget.closeAria")
-            : `${t("feedbackWidget.openAria")}${unreadCount > 0 ? `, ${unreadCount} ulæste beskeder` : ""}`
+            : `${t("feedbackWidget.openAria")}${unreadCount > 0 ? t("feedbackWidget.unreadSuffix", { n: unreadCount }) : ""}`
         }
         title={t("feedbackWidget.tooltip")}
         className={cn(
