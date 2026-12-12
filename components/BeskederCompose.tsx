@@ -390,9 +390,9 @@ export function BeskederComposePage({ data, schoolId }: BeskederComposePageProps
       return;
     }
 
-    const contextIds = recipientsWithContext
-      .map((r) => r.contextId)
-      .filter((id): id is string => id !== null);
+    // Unresolved recipients (null) count as non-students, so the signature
+    // is only added when every recipient is a known student.
+    const contextIds = recipientsWithContext.map((r) => r.contextId);
     const skipSig = shouldSkipSignature(document, contextIds);
 
     sendMessageViaIframe(

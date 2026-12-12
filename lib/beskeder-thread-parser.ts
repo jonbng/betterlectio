@@ -545,35 +545,57 @@ const BETTERLECTIO_SIGNATURE =
   '\n\n[url=https://betterlectio.dk/download]Sendt med BetterLectio[/url]';
 
 /**
- * Returns true when the signature should be skipped — i.e. the only recipient
- * is a single teacher (context card ID starts with "T").
+ * True only when every recipient is an individual student. Lectio context
+ * card ids: `S<digits>` = student, `T…` = teacher, `H…`/`HE…` = hold,
+ * `G…`/`GE…` = group, `SC…` = class, `U…` = user. Unknown/unresolved
+ * recipients (null) count as non-students.
  */
-export function shouldSkipSignature(doc: Document = document, recipientContextIds?: string[]): boolean {
+export function isStudentOnlyRecipientList(ids: ReadonlyArray<string | null | undefined>): boolean {
+  if (ids.length === 0) return false;
+  return ids.every((id) => typeof id === 'string' && /^S\d/.test(id.trim()));
+}
+
+/**
+ * Returns true when the "Sendt med BetterLectio" signature should be skipped.
+ * The signature is only added to direct messages between students: any
+ * teacher, hold, group or unidentified recipient (or the user setting)
+ * disables it.
+ */
+export function shouldSkipSignature(
+  doc: Document = document,
+  recipientContextIds?: ReadonlyArray<string | null>,
+): boolean {
   // User setting to always disable signature
   if (isFeatureEnabled('behavior', 'disableSignature')) return true;
 
   // If caller provides recipient context IDs directly (e.g. compose view), use those
   if (recipientContextIds) {
-    return recipientContextIds.some((id) => id.startsWith('T'));
+    return !isStudentOnlyRecipientList(recipientContextIds);
   }
 
   const profile = getCachedProfile();
   const ownName = (profile?.fullName || profile?.name || '').trim().toLowerCase();
+  const ownContextId = profile?.studentId ? `S${profile.studentId}` : '';
 
-  const isOwnRecipient = (name: string): boolean => {
+  const isOwnRecipient = (name: string, contextId: string): boolean => {
+    if (ownContextId && contextId === ownContextId) return true;
     if (!ownName) return false;
     const normalized = name.replace(/\s*\([^)]*\)/g, '').trim().toLowerCase();
     return normalized.startsWith(ownName);
   };
+
+  const contextIdOf = (el: Element) =>
+    el.getAttribute('data-lectioContextCard') || el.getAttribute('data-lectiocontextcard') || '';
 
   // Thread view (read-only recipients)
   const readMode = doc.getElementById(
     's_m_Content_Content_MessageThreadCtrl_RecipientsReadMode',
   );
   if (readMode) {
-    const spans = Array.from(readMode.querySelectorAll('span[data-lectioContextCard]'));
-    const filtered = spans.filter((span) => !isOwnRecipient((span.textContent || '').trim()));
-    return filtered.some((span) => (span.getAttribute('data-lectioContextCard') || '').startsWith('T'));
+    const ids = Array.from(readMode.querySelectorAll('[data-lectioContextCard], [data-lectiocontextcard]'))
+      .filter((el) => !isOwnRecipient((el.textContent || '').trim(), contextIdOf(el)))
+      .map(contextIdOf);
+    return !isStudentOnlyRecipientList(ids);
   }
 
   // Compose view (editable recipients table)
@@ -581,11 +603,14 @@ export function shouldSkipSignature(doc: Document = document, recipientContextId
     's_m_Content_Content_MessageThreadCtrl_ThreadRecipientsGV',
   ) as HTMLTableElement | null;
   if (table && !table.querySelector('.noRecord')) {
-    const cards = Array.from(table.querySelectorAll('[data-lectioContextCard]'));
-    return cards.some((card) => (card.getAttribute('data-lectioContextCard') || '').startsWith('T'));
+    const ids = Array.from(table.querySelectorAll('[data-lectioContextCard], [data-lectiocontextcard]'))
+      .filter((el) => !isOwnRecipient((el.textContent || '').trim(), contextIdOf(el)))
+      .map(contextIdOf);
+    return !isStudentOnlyRecipientList(ids);
   }
 
-  return false;
+  // Recipients unknown: don't sign.
+  return true;
 }
 
 export function sendReply(replyForm: ThreadReplyForm, title: string, body: string): void {
