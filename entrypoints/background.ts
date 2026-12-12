@@ -9,7 +9,9 @@ import {
   getDistinctId,
   isLectioStudentDistinctId,
   loadOptOutFlag,
+  setPostHogSink,
 } from '@/lib/posthog';
+import { createNodeSink, installPostHogMessageHandler } from '@/lib/posthog-node-sink';
 import { queueLifecycleEvent } from '@/lib/posthog-lifecycle';
 import { maybeFinalizeReferral } from '@/lib/referral';
 import {
@@ -1336,6 +1338,13 @@ function initLifecycleTracking(): void {
 
 export default defineBackground(() => {
   console.log('[BetterLectio] Background script loaded');
+
+  // This context owns the only posthog-node client. Content scripts forward
+  // their already-gated calls here (lib/posthog-wire.ts) so the SDK is not
+  // bundled into, and re-parsed by, every Lectio page load.
+  const posthogSink = createNodeSink();
+  setPostHogSink(posthogSink);
+  installPostHogMessageHandler(posthogSink);
 
   // Load analytics opt-out flag from extension storage (no localStorage in service workers)
   loadOptOutFlag();

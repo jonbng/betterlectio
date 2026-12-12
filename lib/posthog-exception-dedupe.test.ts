@@ -1,17 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PostHog } from 'posthog-node';
-
 const captured: Array<{ error: unknown; properties: Record<string, unknown> | undefined }> = [];
-PostHog.prototype.captureException = function (
-  error: unknown,
-  _distinctId?: string,
-  properties?: Record<string, unknown>,
-) {
-  captured.push({ error, properties });
-} as PostHog['captureException'];
-
-const { captureException } = await import('./posthog');
+const { captureException, setPostHogSink } = await import('./posthog');
+setPostHogSink({
+  capture() {},
+  identify() {},
+  captureException(error, _distinctId, properties) {
+    captured.push({ error, properties });
+  },
+  async flush() {},
+});
 const distinctId = 'lectio:12345';
 
 test('reports a rethrown error object once, with the first reporter source', () => {

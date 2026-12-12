@@ -1,4 +1,3 @@
-import { PostHog } from 'posthog-node';
 import { getCachedProfile } from '@/lib/profile-cache';
 import { getRecentUrls } from '@/lib/url-history';
 import { safeGetManifest } from '@/lib/safe-runtime';
@@ -7,9 +6,8 @@ import {
   isTransientNetworkError,
 } from '@/lib/supabase-error-noise';
 import { sanitizeTelemetryProperties, toPathnameOnly } from './telemetry-sanitize';
+import { POSTHOG_MESSAGE_TYPE, encodeError, type PostHogWireCall } from './posthog-wire';
 
-const POSTHOG_KEY = import.meta.env.VITE_POSTHOG_KEY as string;
-const POSTHOG_HOST = import.meta.env.VITE_POSTHOG_HOST as string;
 const IS_DEV = import.meta.env.DEV;
 
 // ── Analytics opt-out ────────────────────────────────────────────────
@@ -62,11 +60,73 @@ export async function loadOptOutFlag(): Promise<void> {
   }
 }
 
-// ── Singleton client ─────────────────────────────────────────────────
+// ── Sink (where finished calls go) ───────────────────────────────────
+// posthog-node lives only in the background (lib/posthog-node-sink.ts), which
+// installs itself with setPostHogSink(). Every other context forwards the
+// final, already-gated and sanitised calls there by message, so content
+// scripts do not bundle or parse the SDK on every Lectio navigation.
 
-let _client: PostHog | null = null;
-let _flushHandlersRegistered = false;
+export interface PostHogSink {
+  capture(msg: {
+    distinctId: string;
+    event: string;
+    properties: Record<string, unknown>;
+    /** ISO time of the original call; the sink's own clock when omitted. */
+    timestamp?: string;
+  }): void;
+  identify(msg: { distinctId: string; properties: Record<string, unknown> }): void;
+  captureException(error: unknown, distinctId: string, properties: Record<string, unknown>): void;
+  flush(): Promise<void>;
+}
+
+let _client: PostHogSink | null = null;
 const _identifyFingerprints = new Map<string, string>();
+
+/** Install the sink for this context (background: the posthog-node client). */
+export function setPostHogSink(sink: PostHogSink | null): void {
+  _client = sink;
+}
+
+function postToBackground(call: PostHogWireCall): Promise<unknown> {
+  try {
+    const pending = browser.runtime.sendMessage({ type: POSTHOG_MESSAGE_TYPE, call });
+    return Promise.resolve(pending).catch(() => undefined);
+  } catch {
+    // Extension context invalidated (orphaned content script) — drop.
+    return Promise.resolve(undefined);
+  }
+}
+
+function createMessageSink(): PostHogSink {
+  return {
+    capture(msg) {
+      void postToBackground({
+        op: 'capture',
+        distinctId: msg.distinctId,
+        event: msg.event,
+        properties: msg.properties,
+        timestamp: msg.timestamp ?? new Date().toISOString(),
+      });
+    },
+    identify(msg) {
+      void postToBackground({ op: 'identify', distinctId: msg.distinctId, properties: msg.properties });
+    },
+    captureException(error, distinctId, properties) {
+      const g = globalThis as { _posthogChunkIds?: Record<string, string>; _debugIds?: Record<string, string> };
+      void postToBackground({
+        op: 'exception',
+        error: encodeError(error),
+        distinctId,
+        properties,
+        chunkIds: g._posthogChunkIds,
+        debugIds: g._debugIds,
+      });
+    },
+    async flush() {
+      await postToBackground({ op: 'flush' });
+    },
+  };
+}
 
 export const ANALYTICS_EVENTS = {
   appActive: 'app_active',
@@ -153,16 +213,6 @@ function shouldCaptureEvent(event: string, distinctId: string): boolean {
   return sampleFraction(`${month}:${distinctId}`) < FEATURE_SAMPLE_RATE;
 }
 
-function flushClient(): void {
-  try {
-    const client = _client as any;
-    if (!client) return;
-    void client.flush?.();
-  } catch {
-    // Non-critical
-  }
-}
-
 /**
  * Await PostHog flush — guarantees enqueued events reach the server before a
  * caller-initiated navigation (e.g. `window.location.reload()` that would
@@ -170,44 +220,16 @@ function flushClient(): void {
  */
 export async function flushAnalytics(): Promise<void> {
   try {
-    const client = _client as any;
-    if (!client) return;
-    if (typeof client.flush === 'function') {
-      await client.flush();
-    }
+    if (!_client) return;
+    await _client.flush();
   } catch {
     // Non-critical
   }
 }
 
-function registerFlushHandlers(): void {
-  if (_flushHandlersRegistered) return;
-
-  try {
-    if (typeof window === 'undefined') return;
-
-    window.addEventListener('pagehide', flushClient, { capture: true });
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') {
-        flushClient();
-      }
-    });
-    _flushHandlersRegistered = true;
-  } catch {
-    // Non-critical
-  }
-}
-
-function getClient(): PostHog {
+function getClient(): PostHogSink {
   if (_client) return _client;
-  _client = new PostHog(POSTHOG_KEY, {
-    host: POSTHOG_HOST,
-    // Keep request volume down while still flushing quickly in short-lived
-    // extension contexts. We also flush on page hide / tab backgrounding.
-    flushAt: 3,
-    flushInterval: 5000,
-  });
-  registerFlushHandlers();
+  _client = createMessageSink();
   return _client;
 }
 
@@ -434,7 +456,7 @@ export function reset(): void {
     }
     localStorage.removeItem('bl-posthog-identify');
     _identifyFingerprints.clear();
-    (_client as any)?.reset?.();
+    // posthog-node has no client-side reset state to clear.
   } catch {
     // Non-critical
   }

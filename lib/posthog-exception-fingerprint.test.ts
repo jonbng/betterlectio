@@ -1,17 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PostHog } from 'posthog-node';
-
 const captured: Array<Record<string, unknown> | undefined> = [];
-PostHog.prototype.captureException = function (
-  _error: unknown,
-  _distinctId?: string,
-  properties?: Record<string, unknown>,
-) {
-  captured.push(properties);
-} as PostHog['captureException'];
-
-const { captureException } = await import('./posthog');
+const { captureException, setPostHogSink } = await import('./posthog');
+setPostHogSink({
+  capture() {},
+  identify() {},
+  captureException(_error, _distinctId, properties) {
+    captured.push(properties);
+  },
+  async flush() {},
+});
 
 test('semantic fingerprints keep the action while separating unrelated failures', () => {
   captureException(
