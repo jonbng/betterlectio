@@ -3,13 +3,15 @@
 // all Supabase operations to the background script.
 
 import type { SupabaseMessage, SupabaseResponse } from './messages';
-import { fetchQrUrl } from '@/lib/profil-parser';
+import { fetchQrUrl, LectioLoggedOutError } from '@/lib/profil-parser';
+import { isAuthThrottledError } from './auth-backoff';
 
 type AuthSource =
   | 'bootstrap'
   | 'hold-mapping-sync'
   | 'settings-sync'
   | 'rpc-unauthorized-retry'
+  | 'rpc-no-session'
   | 'website-login'
   | 'unknown';
 
@@ -33,6 +35,39 @@ async function send(msg: SupabaseMessage): Promise<SupabaseResponse> {
   const resp = await browser.runtime.sendMessage(msg);
   if (!resp) return { ok: false, error: 'Background not ready' };
   return resp;
+}
+
+/**
+ * Mint a Lectio QR (a Lectio write) and return its ids, or null. When the
+ * user's own Lectio session is logged out, tell the background to pause auth
+ * until the next authenticated page load instead of retrying.
+ */
+async function mintQrData(schoolId: string): Promise<{ qrId: string; userId: string } | null> {
+  let qrUrl: string | null;
+  try {
+    qrUrl = await fetchQrUrl(schoolId);
+  } catch (err) {
+    if (err instanceof LectioLoggedOutError) {
+      await send({ type: 'bl-sb:auth:lectio-logged-out' }).catch(() => undefined);
+    }
+    return null;
+  }
+  if (!qrUrl) {
+    console.warn('[BetterLectio] Auto Supabase auth: could not fetch QR URL');
+    return null;
+  }
+  try {
+    const url = new URL(qrUrl);
+    const userId = url.searchParams.get('userId');
+    const qrId = url.searchParams.get('QrId');
+    if (!userId || !qrId) {
+      console.warn('[BetterLectio] Auto Supabase auth: invalid QR URL format');
+      return null;
+    }
+    return { qrId, userId };
+  } catch {
+    return null;
+  }
 }
 
 /** Current background session metadata, or null if signed out. */
@@ -78,21 +113,14 @@ export async function ensureSupabaseSession(
         source,
       });
       if (quick?.ok) return true;
+      // Backing off after failures, or the user's Lectio session is logged
+      // out: don't mint a QR (a Lectio write) just to fail again.
+      if (quick && !quick.ok && isAuthThrottledError(quick.error)) return false;
 
       // Fetch QR data from Lectio (requires page cookies — must run in content script)
-      const qrUrl = await fetchQrUrl(schoolId);
-      if (!qrUrl) {
-        console.warn('[BetterLectio] Auto Supabase auth: could not fetch QR URL');
-        return false;
-      }
-
-      const url = new URL(qrUrl);
-      const userId = url.searchParams.get('userId');
-      const qrId = url.searchParams.get('QrId');
-      if (!userId || !qrId) {
-        console.warn('[BetterLectio] Auto Supabase auth: invalid QR URL format');
-        return false;
-      }
+      const qrData = await mintQrData(schoolId);
+      if (!qrData) return false;
+      const { qrId, userId } = qrData;
 
       // Keep all Supabase auth in one background request so the one-time
       // magic link is only generated and consumed once per school.
@@ -124,8 +152,9 @@ export async function ensureSupabaseSession(
 }
 
 /**
- * Force a fresh Supabase auth cycle. Signs out the current session and
- * runs the full QR flow, validating ownership of the expected student.
+ * Re-establish a Supabase session owned by the expected student. Keeps the
+ * current session if the background confirms ownership; otherwise runs the
+ * QR flow (throttled by the background's backoff) without signing out first.
  *
  * Used as recovery when a security-definer RPC returns "Unauthorized" —
  * i.e. the existing session does not actually own the student the caller
@@ -153,41 +182,35 @@ export async function forceReauthenticate(
   if (existing) return existing;
 
   const promise = (async (): Promise<boolean> => {
+    // Never sign out before a replacement session exists: if the QR flow
+    // fails (Lectio logged out, backoff, edge error) the user would be left
+    // with no session at all, every tab's RPCs would go out as anon, and the
+    // resulting "permission denied" fed straight back into another reauth.
+    // The background keeps an owned session, signs out only a session that
+    // is confirmed to belong to another student, and otherwise lets
+    // verifyOtp replace the session in place.
     try {
-      // Sign out the stale session so `ensureSupabaseSession` doesn't
-      // short-circuit on the (broken) existing session. Errors here are
-      // non-fatal — the subsequent ensure call will detect a missing
-      // session and run the QR flow regardless.
-      await send({ type: 'bl-sb:auth:signout' });
-    } catch {
-      // Non-critical
-    }
-
-    let qrUrl: string | null;
-    try {
-      qrUrl = await fetchQrUrl(schoolId);
-    } catch {
-      return false;
-    }
-    if (!qrUrl) return false;
-
-    let qrId: string | null;
-    let userId: string | null;
-    try {
-      const url = new URL(qrUrl);
-      qrId = url.searchParams.get('QrId');
-      userId = url.searchParams.get('userId');
+      const quick = await send({
+        type: 'bl-sb:auth:ensure',
+        schoolId,
+        expectedStudentId: studentId,
+        source,
+      });
+      if (quick?.ok) return true;
+      if (quick && !quick.ok && isAuthThrottledError(quick.error)) return false;
     } catch {
       return false;
     }
-    if (!qrId || !userId) return false;
+
+    const qrData = await mintQrData(schoolId);
+    if (!qrData) return false;
 
     try {
       const result = await send({
         type: 'bl-sb:auth:ensure',
         schoolId,
         expectedStudentId: studentId,
-        qrData: { qrId, userId },
+        qrData,
         source,
       });
       return result.ok === true;

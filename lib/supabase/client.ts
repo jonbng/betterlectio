@@ -14,6 +14,7 @@ import type {
 } from './messages';
 import { cacheKey, queryFingerprint, readCache, writeCache, invalidateTable } from './cache';
 import { BACKGROUND_NOT_READY, extractSupabaseErrorMessage } from '../supabase-error-noise';
+import { NO_SESSION_ERROR } from './auth-backoff';
 
 // ── Message sender ──────────────────────────────────────────────────
 
@@ -54,10 +55,26 @@ export async function sendMutation(opts: Omit<MutateMessage, 'type'>): Promise<S
   return send({ type: 'bl-sb:mutate', ...opts });
 }
 
+/**
+ * Security-definer ownership rejection: a session exists but does not own
+ * the (student, school) tuple. Recover by re-establishing an owned session.
+ */
 export function isRpcAuthorizationError(resp: SupabaseResponse): boolean {
   if (resp.ok) return false;
   const message = typeof resp.error === 'string' ? resp.error : '';
-  return /\bunauthorized\b|\bpermission denied for function\b/i.test(message);
+  return /\bunauthorized\b/i.test(message);
+}
+
+/**
+ * No Supabase session at all: the background refused to send the RPC as
+ * anon (`no_session`), or PostgREST saw no JWT ("permission denied for
+ * function"). That is not an ownership problem, so it must never trigger a
+ * sign-out-first reauth — only a throttled ensure.
+ */
+export function isRpcNoSessionError(resp: SupabaseResponse): boolean {
+  if (resp.ok) return false;
+  const message = typeof resp.error === 'string' ? resp.error : '';
+  return message === NO_SESSION_ERROR || /\bpermission denied for function\b/i.test(message);
 }
 
 function extractRpcIdentity(args: Record<string, unknown>): {
@@ -116,20 +133,23 @@ export async function sendRpc(fn: FunctionName, args: Record<string, unknown>): 
   // Our security-definer RPCs (`upsert_user_lesson_override_v2`,
   // `reset_user_lesson_override_v2`, `upsert_student_homework_status`)
   // raise `'Unauthorized'` when the current Supabase session doesn't own
-  // the (student_id, school_id) tuple the caller is acting on. That
-  // usually means the session is stale (different Lectio user on a
-  // shared device, or a students row whose `supabase_id` never landed).
-  // Sign out + reauth via QR and retry the RPC once. The reauth helper
-  // PostgREST can also report `permission denied for function` while a stale
-  // or anonymous token is in flight; treat that as the same recoverable state.
-  // The reauth helper is deduped + cooldown-gated, so a burst of mutations (e.g. the
-  // 40-upsert hold-mapping seed loop) drives at most one reauth.
-  if (isRpcAuthorizationError(resp)) {
+  // the (student_id, school_id) tuple the caller is acting on (stale session
+  // from another Lectio user, or a students row whose `supabase_id` never
+  // landed). Re-establish an owned session and retry once.
+  //
+  // With no session at all (`no_session` / "permission denied for function")
+  // just run the normal, backoff-throttled ensure and retry once if it
+  // succeeds. Both helpers are deduped, so a burst of RPCs (e.g. the
+  // 40-upsert hold-mapping seed loop) drives at most one auth attempt.
+  const noSession = isRpcNoSessionError(resp);
+  if (noSession || isRpcAuthorizationError(resp)) {
     const { schoolId, studentId } = extractRpcIdentity(args);
     if (schoolId) {
-      const { forceReauthenticate } = await import('./session');
-      const reauthed = await forceReauthenticate(schoolId, 'rpc-unauthorized-retry', studentId);
-      if (reauthed) {
+      const session = await import('./session');
+      const recovered = noSession
+        ? await session.ensureSupabaseSession(schoolId, 'rpc-no-session', studentId)
+        : await session.forceReauthenticate(schoolId, 'rpc-unauthorized-retry', studentId);
+      if (recovered) {
         return send({ type: 'bl-sb:rpc', fn, args });
       }
     }

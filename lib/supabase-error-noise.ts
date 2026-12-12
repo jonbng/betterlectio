@@ -101,8 +101,15 @@ export function isSessionExpiredAuthError(error: unknown): boolean {
 // unauthorized ownership rejections, expired JWTs (incl. PGRST301), transient
 // network failures, and an unreachable background worker. Use this at capture
 // sites that report Supabase errors from the content script / sync libs.
+// The background refused to send an authenticated RPC without a session.
+// Expected while signed out/backing off; the caller simply skips the work.
+export function isNoSessionError(error: unknown): boolean {
+  return extractSupabaseErrorMessage(error) === 'no_session';
+}
+
 export function isNonActionableSupabaseError(error: unknown): boolean {
   return (
+    isNoSessionError(error) ||
     isTransientNetworkError(error) ||
     isExpiredJwtError(error) ||
     isAuthOwnershipError(error) ||

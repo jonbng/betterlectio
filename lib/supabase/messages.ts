@@ -69,7 +69,7 @@ export interface AuthEnsureMessage {
    * Raw Lectio `elevid` for the currently logged-in student on this page.
    * When present, the background will verify that any existing Supabase
    * session is actually owned by this student before accepting it, and
-   * otherwise sign the stale session out so the caller can re-auth.
+   * otherwise sign the confirmed-foreign session out so the caller can re-auth.
    */
   expectedStudentId?: string;
   qrData?: { qrId: string; userId: string };
@@ -82,6 +82,11 @@ export interface AuthGetSessionMessage {
 
 export interface AuthSignOutMessage {
   type: 'bl-sb:auth:signout';
+}
+
+/** The user's own Lectio session is logged out: pause auth until the next authenticated page load. */
+export interface AuthLectioLoggedOutMessage {
+  type: 'bl-sb:auth:lectio-logged-out';
 }
 
 /** Mint a fresh magic-link token_hash for betterlectio.dk SSR login. */
@@ -123,6 +128,7 @@ export type SupabaseMessage =
   | AuthEnsureMessage
   | AuthGetSessionMessage
   | AuthSignOutMessage
+  | AuthLectioLoggedOutMessage
   | AuthMintWebsiteOtpMessage
   | StorageUploadMessage
   | ProfilePictureSubmitMessage;

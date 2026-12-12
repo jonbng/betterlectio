@@ -20,6 +20,13 @@ import {
   isSessionExpiredAuthError,
 } from '@/lib/supabase-error-noise';
 import { waitForRealtimeChannelReady } from '@/lib/supabase/realtime-channel-ready';
+import {
+  ANON_ALLOWED_RPCS,
+  AUTH_BACKOFF_ERROR,
+  AUTH_LECTIO_LOGGED_OUT_ERROR,
+  NO_SESSION_ERROR,
+  isAuthBackoffActive,
+} from '@/lib/supabase/auth-backoff';
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string;
 const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string;
@@ -529,6 +536,16 @@ async function handleProfilePictureSubmit(
 async function handleRpc(msg: Extract<SupabaseMessage, { type: 'bl-sb:rpc' }>): Promise<SupabaseResponse> {
   await ensureSessionReady();
   const supabase = getSupabase();
+  // Never send an authenticated RPC as `anon`: PostgREST answers
+  // "permission denied for function" and callers used to treat that as a
+  // reason to sign out + re-auth, feeding a loop. Return a clean result and
+  // let the caller decide whether to (throttled) ensure a session first.
+  if (!ANON_ALLOWED_RPCS.has(String(msg.fn))) {
+    const { data: sessionData } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+    if (!sessionData.session) {
+      return { ok: false, error: NO_SESSION_ERROR };
+    }
+  }
   const { data, error } = await supabase.rpc(msg.fn as string, msg.args);
   if (error) {
     const studentId = typeof msg.args?.p_student_id === 'string' ? msg.args.p_student_id : undefined;
@@ -652,12 +669,18 @@ let inFlightAuth: {
   startedAt: number;
 } | null = null;
 
-function getBackoffMs(failures: number): number {
-  if (failures <= 0) return 0;
-  if (failures === 1) return 15_000; // 15s
-  if (failures === 2) return 60_000; // 1 min
-  if (failures === 3) return 5 * 60_000; // 5 min
-  return 15 * 60_000; // 15 min cap
+// Backoff: exponential (30 s doubling, 6 h cap) via lib/supabase/auth-backoff.
+// The old 15 min cap — combined with the REAUTH bypass — let persistently
+// failing users retry hundreds of times a week, each attempt minting a QR.
+
+// Set when the content script saw that the user's own Lectio session is
+// logged out (QR page redirected to login). No auth attempts until the next
+// authenticated Lectio page load (`source: 'bootstrap'`) clears it.
+const LECTIO_LOGGED_OUT_KEY = 'bl-supabase-lectio-logged-out';
+
+async function isLectioLoggedOutPaused(): Promise<boolean> {
+  const result = await browser.storage.local.get(LECTIO_LOGGED_OUT_KEY);
+  return typeof result[LECTIO_LOGGED_OUT_KEY] === 'number';
 }
 
 async function getFailures(): Promise<FailureState> {
@@ -898,6 +921,11 @@ async function runEnsureSupabaseSession(
 ): Promise<SupabaseResponse> {
   try {
     const supabase = getSupabase();
+    // Bootstrap only runs on an authenticated Lectio page, so the user's
+    // Lectio session is alive again: lift the logged-out pause.
+    if (source === 'bootstrap') {
+      await browser.storage.local.remove(LECTIO_LOGGED_OUT_KEY).catch(() => {});
+    }
     const existingSessionExpiry = await getUsableSessionExpiry();
     if (existingSessionExpiry) {
       const ownershipOk = await isSessionOwnedByExpected(expectedStudentId, schoolId, !!qrData?.userId);
@@ -913,15 +941,11 @@ async function runEnsureSupabaseSession(
         }
         return { ok: true, session: { expires_at: existingSessionExpiry } };
       }
-      // Session is stale for the caller's Lectio user. Sign it out so any
-      // subsequent reauth (or short-circuit below) sees a clean slate — if
-      // we skipped this, the `sessionExpiryAfterSignout` fallback further
-      // down would accept the stale session again when no qrData is given.
-      await supabase.auth.signOut().catch(() => {});
-    }
-
-    const { data } = await supabase.auth.getSession();
-    if (data.session && qrData?.userId) {
+      // The session is confirmed to belong to a DIFFERENT Lectio user
+      // (shared browser). Sign it out so that user's data is never served to
+      // this one — this is the only case where we sign out before a
+      // replacement exists. Otherwise verifyOtp below simply replaces the
+      // session, and a failed attempt leaves the current one in place.
       await supabase.auth.signOut().catch(() => {});
     }
 
@@ -939,19 +963,19 @@ async function runEnsureSupabaseSession(
       return { ok: true, session: { expires_at: sessionExpiryAfterSignout } };
     }
 
-    if (!qrData) {
-      return { ok: false, error: 'No QR data provided and session expired.' };
+    // Throttle before the content script mints a QR: the quick (no-QR)
+    // call reports backoff/pause so no Lectio write happens at all. The
+    // REAUTH flag (set on every SIGNED_OUT) no longer bypasses backoff —
+    // that bypass is what turned failures into a retry storm.
+    if (await isLectioLoggedOutPaused()) {
+      return { ok: false, error: AUTH_LECTIO_LOGGED_OUT_ERROR };
+    }
+    if (isAuthBackoffActive(await getFailures())) {
+      return { ok: false, error: AUTH_BACKOFF_ERROR };
     }
 
-    const reauthResult = await browser.storage.local.get(REAUTH_KEY);
-    const needsReauth = !!reauthResult[REAUTH_KEY];
-
-    if (!needsReauth) {
-      const failures = await getFailures();
-      const backoff = getBackoffMs(failures.count);
-      if (backoff > 0 && Date.now() - failures.lastAttempt < backoff) {
-        return { ok: false, error: 'Backoff active.' };
-      }
+    if (!qrData) {
+      return { ok: false, error: 'No QR data provided and session expired.' };
     }
 
     // If another auth attempt is in progress, wait for it to finish
@@ -968,6 +992,10 @@ async function runEnsureSupabaseSession(
       }
       if (await isLocked()) {
         return { ok: false, error: 'Auth in progress' };
+      }
+      // The attempt we waited for failed: respect the backoff it recorded.
+      if (isAuthBackoffActive(await getFailures())) {
+        return { ok: false, error: AUTH_BACKOFF_ERROR };
       }
     }
 
@@ -1347,6 +1375,13 @@ export default defineBackground(() => {
       case 'bl-sb:auth:ensure':
         ensureSupabaseSession(msg.qrData, msg.schoolId, msg.source, msg.expectedStudentId)
           .then(sendResponse)
+          .catch(() => sendResponse({ ok: false }));
+        return true;
+
+      case 'bl-sb:auth:lectio-logged-out':
+        browser.storage.local
+          .set({ [LECTIO_LOGGED_OUT_KEY]: Date.now() })
+          .then(() => sendResponse({ ok: true }))
           .catch(() => sendResponse({ ok: false }));
         return true;
 

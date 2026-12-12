@@ -40,6 +40,7 @@ let sendMessageOverride: ((message: { type: string }) => Promise<unknown>) | nul
 const {
   cachedQuery,
   isRpcAuthorizationError,
+  isRpcNoSessionError,
   isSessionUsable,
   sendRpc,
 } = await import('./client');
@@ -72,15 +73,27 @@ test('cachedQuery bypassCache fetches and overwrites the query cache entry', asy
   assert.deepEqual((storage.get(key) as { data: unknown }).data, [{ id: 'network-result' }]);
 });
 
-test('isRpcAuthorizationError recognizes ownership and function grant failures', () => {
+test('isRpcAuthorizationError recognizes only ownership rejections', () => {
   assert.equal(isRpcAuthorizationError({ ok: false, error: 'Unauthorized' }), true);
+  // "permission denied for function" means no JWT at all, never a reason to
+  // sign out and re-auth.
   assert.equal(
     isRpcAuthorizationError({
       ok: false,
       error: 'permission denied for function touch_student_last_seen',
     }),
+    false,
+  );
+});
+
+test('isRpcNoSessionError recognizes missing-session failures', () => {
+  assert.equal(isRpcNoSessionError({ ok: false, error: 'no_session' }), true);
+  assert.equal(
+    isRpcNoSessionError({ ok: false, error: 'permission denied for function get_student_lesson_mappings_v2' }),
     true,
   );
+  assert.equal(isRpcNoSessionError({ ok: false, error: 'Unauthorized' }), false);
+  assert.equal(isRpcNoSessionError({ ok: true }), false);
 });
 
 test('isRpcAuthorizationError does not retry unrelated RPC failures', () => {

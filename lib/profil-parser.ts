@@ -1,4 +1,5 @@
 import jsQR from 'jsqr';
+import { isSessionExpired } from '@/lib/iframe-post';
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -148,6 +149,14 @@ export async function fetchStudiekortData(schoolId: string): Promise<StudiekortD
 // ── QR code (studentIndstillinger.aspx postback) ──────────────────
 
 /** Fetch the QR URL by triggering the "Vis QR kode" postback. */
+/** Thrown by fetchQrUrl when the user's own Lectio session is logged out. */
+export class LectioLoggedOutError extends Error {
+  constructor() {
+    super('Lectio session is logged out');
+    this.name = 'LectioLoggedOutError';
+  }
+}
+
 export async function fetchQrUrl(schoolId: string): Promise<string | null> {
   const pageUrl = `${window.location.origin}/lectio/${schoolId}/indstillinger/studentIndstillinger.aspx`;
 
@@ -155,6 +164,11 @@ export async function fetchQrUrl(schoolId: string): Promise<string | null> {
   const html = await getResp.text();
   const parser = new DOMParser();
   const doc = parser.parseFromString(html, 'text/html');
+
+  // Logged out of Lectio: don't POST the QR button against the login page.
+  if ((getResp.redirected && /login\.aspx/i.test(getResp.url)) || isSessionExpired(doc)) {
+    throw new LectioLoggedOutError();
+  }
 
   const form = doc.getElementById('aspnetForm') as HTMLFormElement | null;
   if (!form) return null;
