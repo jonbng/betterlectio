@@ -12,6 +12,8 @@ import {
   setPostHogSink,
 } from '@/lib/posthog';
 import { createNodeSink, installPostHogMessageHandler } from '@/lib/posthog-node-sink';
+import jsQR from 'jsqr';
+import { QR_DECODE_MESSAGE_TYPE, readQrDecodeMessage, type QrDecodeResponse } from '@/lib/qr-decode';
 import { queueLifecycleEvent } from '@/lib/posthog-lifecycle';
 import { maybeFinalizeReferral } from '@/lib/referral';
 import {
@@ -1403,6 +1405,23 @@ export default defineBackground(() => {
         error: error instanceof Error ? error.message : 'Update check failed',
       }));
     return true;
+  });
+
+  // QR decoding for content-script Supabase auth (keeps jsQR out of them).
+  browser.runtime.onMessage.addListener((message: any, _sender: any, sendResponse: (response?: any) => void) => {
+    if (message?.type !== QR_DECODE_MESSAGE_TYPE) return false;
+    let response: QrDecodeResponse = { ok: false, data: null };
+    try {
+      const image = readQrDecodeMessage(message);
+      if (image) {
+        const result = jsQR(image.data, image.width, image.height);
+        response = { ok: true, data: result?.data || null };
+      }
+    } catch {
+      // Treated like an undecodable image by the caller.
+    }
+    sendResponse(response);
+    return false;
   });
 
   // Remote kill switch config for content scripts (stale-while-revalidate).

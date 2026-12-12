@@ -1,4 +1,4 @@
-import jsQR from 'jsqr';
+import { QR_DECODE_MESSAGE_TYPE, bytesToBase64, type QrDecodeMessage, type QrDecodeResponse } from '@/lib/qr-decode';
 import { isSessionExpired } from '@/lib/iframe-post';
 import { lectioFetch } from '@/lib/lectio-fetch';
 import { headerMatches } from './header-match';
@@ -236,8 +236,16 @@ async function decodeQrImage(imageUrl: string): Promise<string | null> {
   ctx.drawImage(img, 0, 0);
 
   const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  const result = jsQR(imageData.data, imageData.width, imageData.height);
-  return result?.data || null;
+  // jsQR runs in the background (lib/qr-decode.ts) to keep it out of the
+  // content-script bundle.
+  const message: QrDecodeMessage = {
+    type: QR_DECODE_MESSAGE_TYPE,
+    width: imageData.width,
+    height: imageData.height,
+    rgba: bytesToBase64(imageData.data),
+  };
+  const response = (await browser.runtime.sendMessage(message)) as QrDecodeResponse | undefined;
+  return response?.data || null;
 }
 
 // ── Session helpers ─────────────────────────────────────────────────────
