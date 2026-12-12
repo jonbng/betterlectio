@@ -17,6 +17,7 @@ import {
   CollapsibleContent,
 } from '@/components/ui/collapsible';
 import { getHoldHue, getHoldDisplayName } from '@/lib/hold-mapping';
+import { GradeInsights } from '@/components/GradeInsights';
 import { cn } from '@/lib/utils';
 
 // ── Types ──────────────────────────────────────────────────────────────
@@ -776,7 +777,7 @@ function computeColumnAverages(
 
 // ── Main component ─────────────────────────────────────────────────────
 
-export function KaraktererPage({ data }: { data: KaraktererData }) {
+export function KaraktererPage({ data, schoolId = '' }: { data: KaraktererData; schoolId?: string }) {
   const { t } = useTranslation();
   const columns = data.columns;
   // Short header label for the well-known columns; falls back to the full
@@ -818,6 +819,9 @@ export function KaraktererPage({ data }: { data: KaraktererData }) {
         columnAverages={columnAverages}
         diplomaTypes={data.diplomaTypes}
       />
+
+      {/* Computed averages, kvotient and what-if (client-side only) */}
+      <GradeInsights data={data} schoolId={schoolId} />
 
       {/* Alert banners */}
       {data.alerts.length > 0 && (

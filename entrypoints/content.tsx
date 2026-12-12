@@ -3262,7 +3262,7 @@ function injectLokalerPage(schoolId: string) {
   renderPage("lokaler", <LokalerPage schoolId={schoolId} />, container);
 }
 
-function injectKaraktererPage(_schoolId: string) {
+function injectKaraktererPage(schoolId: string) {
   trackFeatureUsed("karakterer_page");
 
   const data = parseKaraktererFromDOM();
@@ -3276,7 +3276,7 @@ function injectKaraktererPage(_schoolId: string) {
 
   document.body.classList.add("il-karakterer-page-active");
 
-  renderPage("karakterer", <KaraktererPage data={data} />, container);
+  renderPage("karakterer", <KaraktererPage data={data} schoolId={schoolId} />, container);
 
   console.log(
     "[BetterLectio] Karakterer page injected with",
