@@ -126,7 +126,8 @@ function parseTooltip(tooltip: string) {
   // "25/2-2026 08:10 til 09:50"
   // "25/2-2026 08:10 - 09:50"
   // "25/2 08:10 til 09:50"
-  const dateTimeRe = /^(\d{1,2})\/(\d{1,2})(?:-(\d{4}))?\s+(\d{1,2}:\d{2})\s*(?:til|-)\s*(\d{1,2}:\d{2})$/i;
+  // "25/2-2026 08:10 til 27/2-2026 16:00" (multi-day)
+  const dateTimeRe = /^(\d{1,2})\/(\d{1,2})(?:-(\d{4}))?\s+(\d{1,2}:\d{2})\s*(?:til|-)\s*(?:(\d{1,2}\/\d{1,2})(?:-\d{4})?\s+)?(\d{1,2}:\d{2})$/i;
   let dateLineIdx = -1;
   let dateMatch: RegExpMatchArray | null = null;
 
@@ -143,7 +144,8 @@ function parseTooltip(tooltip: string) {
   const day = parseInt(dateMatch[1]);
   const month = parseInt(dateMatch[2]);
   const year = dateMatch[3] ? parseInt(dateMatch[3]) : inferYearForDayMonth(month, day);
-  const timeRange = `${dateMatch[4]}-${dateMatch[5]}`;
+  // Multi-day: show the end date too ("08:00-27/2 16:00").
+  const timeRange = dateMatch[5] ? `${dateMatch[4]}-${dateMatch[5]} ${dateMatch[6]}` : `${dateMatch[4]}-${dateMatch[6]}`;
   const date = new Date(year, month - 1, day);
 
   let hold = '';

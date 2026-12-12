@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { fetchLectioPage } from './engine';
 import { resetLectioQueue } from '../lectio-fetch';
-import { isLoginHtml, pageElevId, parseHtml } from './parse';
+import { extractScheduleWeek, isLoginHtml, pageElevId, parseHtml } from './parse';
 import { parseHTML } from 'linkedom';
 import { setHtmlParser } from './parse';
 
@@ -57,5 +57,26 @@ describe('fetchLectioPage', () => {
     resetLectioQueue({ pageSettled: async () => {} });
     globalThis.fetch = (async () => { throw new TypeError('Failed to fetch'); }) as unknown as typeof fetch;
     expect(await fetchLectioPage('https://x/')).toEqual({ kind: 'error', reason: 'network', transient: true });
+  });
+});
+
+describe('extractScheduleWeek brick times', () => {
+  const cell = (date: string, tip: string, id: string) =>
+    `<td data-date="${date}"><a class="s2skemabrik s2brik" data-brikid="${id}" data-tooltip="${tip}" href="/lectio/94/aktivitet/aktivitetforside2.aspx?absid=1"></a></td>`;
+  const week = (cells: string) =>
+    parseHtml(`<table class="s2skema"><tr>${cells}${['2026-12-17', '2026-12-18'].map((d) => `<td data-date="${d}"></td>`).join('')}</tr></table>`);
+
+  test('parses same-day and multi-day tooltip times', () => {
+    const doc = week(
+      cell('2026-12-14', 'Matematik\n14/12-2026 8:10 til 9:50\nHold: 1x MA', 'ABS1')
+      + cell('2026-12-15', 'Ekskursion\n15/12-2026 08:00 til 16/12-2026 16:00\nHold: 2x', 'ABS2')
+      + `<td data-date="2026-12-16"></td>`,
+    );
+    const result = extractScheduleWeek(doc, 'https://www.lectio.dk');
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const byKey = Object.fromEntries(result.items.lessons.map((l) => [l.key, l]));
+    expect(byKey.ABS1).toMatchObject({ start: '08:10', end: '09:50' });
+    expect(byKey.ABS2).toMatchObject({ date: '2026-12-15', start: '08:00', end: '23:59' });
   });
 });

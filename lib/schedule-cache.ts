@@ -1,4 +1,5 @@
 import { getHoldDisplayName, hasHoldMapping } from '@/lib/hold-mapping';
+import { parseBrickTimesOnDay } from '@/lib/brick-time';
 import { lectioFetch } from '@/lib/lectio-fetch';
 
 const CACHE_KEY = 'bl-schedule-today';
@@ -30,11 +31,6 @@ function getLegacyCacheKey(schoolId: string): string {
 }
 
 /** Parse "8:10" → 490 */
-function parseTime(s: string): number {
-  const [h, m] = s.split(':').map(Number);
-  return h * 60 + m;
-}
-
 /** Get today as YYYY-MM-DD in local timezone */
 function todayISO(): string {
   const d = new Date();
@@ -87,13 +83,15 @@ function parseScheduleFromDoc(doc: Document): ScheduleBlock[] {
 
     const isCancelled = brick.classList.contains('s2cancelled');
 
-    // Parse time from tooltip: "27/2-2026 08:10 til 09:50"
+    // Parse time from tooltip: "27/2-2026 08:10 til 09:50", or the multi-day
+    // form "26/2-2026 08:00 til 28/2-2026 16:00" (clamped to today).
     const tooltip = brick.getAttribute('data-tooltip') || '';
-    const timeMatch = tooltip.match(/(\d{1,2}:\d{2})\s+til\s+(\d{1,2}:\d{2})/);
-    if (!timeMatch) return;
+    const times = parseBrickTimesOnDay(tooltip, today);
+    // A day fully inside a multi-day range is an all-day item, like "Hele dagen".
+    if (!times || times.coversWholeDay) return;
 
-    const start = parseTime(timeMatch[1]);
-    const end = parseTime(timeMatch[2]);
+    const start = times.startMinutes;
+    const end = times.endMinutes;
 
     // Extract hold code from tooltip: "Hold: 1x En" or from context card spans
     let holdCode = '';

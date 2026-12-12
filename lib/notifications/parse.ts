@@ -6,6 +6,7 @@
 // into content.js.
 
 import { parseThreadsFromDOM } from '@/lib/beskeder-parser';
+import { parseBrickTimesOnDay } from '@/lib/brick-time';
 import { parseOpgaveRowsFromDOM } from '@/lib/opgaver-parser';
 import { parseKaraktererFromDOM } from '@/lib/karakterer-parser';
 import { parseTooltip } from '@/lib/schedule-tooltip';
@@ -75,14 +76,15 @@ export function extractScheduleWeek(doc: Document, origin: string): ExtractResul
       if (!/^ABS\d+$/i.test(key)) continue;
       const classes = (brick.getAttribute('class') || '').split(/\s+/);
       const tip = parseTooltip(brick.getAttribute('data-tooltip') || '');
-      const times = tip.time.match(/(\d{1,2}:\d{2})\s+til\s+(\d{1,2}:\d{2})/);
-      const pad = (t: string) => t.padStart(5, '0');
+      // Same-day and multi-day ("d/M-yyyy HH:mm til d/M-yyyy HH:mm") forms,
+      // clamped to this day column.
+      const times = parseBrickTimesOnDay(`${tip.date} ${tip.time}`, date);
       const title = tip.title.replace(/^(Aflyst!|Ændret!)\s*/i, '').trim();
       lessons.set(key, {
         key,
         date,
-        start: times ? pad(times[1]) : '',
-        end: times ? pad(times[2]) : '',
+        start: times ? times.startTime : '',
+        end: times ? times.endTime : '',
         title,
         hold: tip.hold.join(', '),
         teachers: [...tip.teachers].sort(),

@@ -9,6 +9,8 @@
  * whenever an app user and an extension user share a lesson.
  */
 
+import { parseBrickTimesOnDay } from '@/lib/brick-time';
+
 export type SyncLessonStatus = 'normal' | 'cancelled' | 'changed';
 
 export interface SyncLesson {
@@ -49,8 +51,13 @@ function padClock(value: string): string {
   return `${h.padStart(2, '0')}:${m}`;
 }
 
-/** Port of iOS `ScheduleParser.parseTooltip`. */
-export function parseLessonTooltip(tooltip: string): ParsedTooltip {
+/**
+ * Port of iOS `ScheduleParser.parseTooltip`. With `columnDate` (the brick's
+ * `data-date`), the multi-day form "d/M-yyyy HH:mm til d/M-yyyy HH:mm" is
+ * clamped to that day like iOS `brickTimes`: first day ends 23:59, last day
+ * starts 00:00, and a fully covered middle day becomes all-day.
+ */
+export function parseLessonTooltip(tooltip: string, columnDate?: string): ParsedTooltip {
   const lines = tooltip.split(/\r?\n/).map((line) => line.trim());
   let title: string | null = null;
   let timeInfo = '';
@@ -67,7 +74,7 @@ export function parseLessonTooltip(tooltip: string): ParsedTooltip {
     if (line === 'Ændret!' || line === 'Aflyst!') continue;
     if (line.includes('Hele dagen')) {
       isAllDay = true;
-    } else if (!timeInfo && /\d{2}:\d{2}\s+(til|-)\s+\d{2}:\d{2}/.test(line)) {
+    } else if (!timeInfo && /\d{1,2}:\d{2}\s+(til|-)\s+(\d{1,2}\/\d{1,2}-\d{4}\s+)?\d{1,2}:\d{2}/.test(line)) {
       timeInfo = line;
     } else if (line.startsWith('Hold:')) {
       holdName = line.slice('Hold:'.length).trim();
@@ -101,10 +108,18 @@ export function parseLessonTooltip(tooltip: string): ParsedTooltip {
   let startTime = '';
   let endTime = '';
   if (!isAllDay) {
-    const range = TIME_RANGE.exec(timeInfo) ?? TIME_RANGE.exec(tooltip);
-    if (range) {
-      startTime = padClock(range[1]);
-      endTime = padClock(range[2]);
+    const onDay = columnDate && timeInfo ? parseBrickTimesOnDay(timeInfo, columnDate) : null;
+    if (onDay?.coversWholeDay) {
+      isAllDay = true;
+    } else if (onDay) {
+      startTime = onDay.startTime;
+      endTime = onDay.endTime;
+    } else {
+      const range = TIME_RANGE.exec(timeInfo) ?? TIME_RANGE.exec(tooltip);
+      if (range) {
+        startTime = padClock(range[1]);
+        endTime = padClock(range[2]);
+      }
     }
   }
 
@@ -140,7 +155,7 @@ async function contentBasedKey(date: string, tooltip: string): Promise<string> {
 async function toLesson(brick: Element, date: string): Promise<SyncLesson | null> {
   const tooltip = brick.getAttribute('data-tooltip') ?? '';
   if (!tooltip.trim()) return null;
-  const parsed = parseLessonTooltip(tooltip);
+  const parsed = parseLessonTooltip(tooltip, date);
   if (!parsed.isAllDay && !parsed.startTime) return null;
   const key = resolveLessonKey(brick.getAttribute('data-brikid'), brick.getAttribute('href'))
     ?? await contentBasedKey(date, tooltip);

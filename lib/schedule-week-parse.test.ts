@@ -67,6 +67,19 @@ describe('parseLessonTooltip (iOS parity)', () => {
     expect(parsed.startTime).toBe('');
     expect(parsed.endTime).toBe('');
   });
+
+  test('multi-day times are clamped to the column day (iOS brickTimes parity)', () => {
+    const tip = 'Studietur\n14/12-2026 08:00 til 16/12-2026 16:00\nHold: 2x';
+    expect(parseLessonTooltip(tip, '2026-12-14')).toMatchObject({ startTime: '08:00', endTime: '23:59', isAllDay: false });
+    expect(parseLessonTooltip(tip, '2026-12-15')).toMatchObject({ startTime: '', endTime: '', isAllDay: true });
+    expect(parseLessonTooltip(tip, '2026-12-16')).toMatchObject({ startTime: '00:00', endTime: '16:00', isAllDay: false });
+  });
+
+  test('same-day times are unchanged with a column date', () => {
+    const parsed = parseLessonTooltip('Matematik\n14/12-2026 8:10 til 9:50\nHold: 1x MA', '2026-12-14');
+    expect(parsed.startTime).toBe('08:10');
+    expect(parsed.endTime).toBe('09:50');
+  });
 });
 
 describe('resolveLessonKey', () => {
