@@ -5928,16 +5928,23 @@ html {
     line-height: 1.25;
   }
 
-  /* Words never break mid-word ("Nationa/lisme"): with overflow-wrap:break-word
-     the table's min-content width shrank to a few letters per column, so the
-     width:100% table squeezed every hold column to fit the viewport. With
-     overflow-wrap:normal each column is at least as wide as its longest word;
-     when that no longer fits, #contenttable scrolls sideways (see above). */
   html.il-studieplan-page #il-original-content .yeartable :is(td, th, a, span, div) {
     hyphens: manual;
     -webkit-hyphens: manual;
     word-break: normal;
-    overflow-wrap: normal;
+    /* Last resort only, for a word longer than the (widened) column below. */
+    overflow-wrap: break-word;
+  }
+
+  /* Phase boxes (.phase) are absolutely positioned inside td.phaseCol, so
+     their text never widens the column: the table squeezed every hold column
+     to fit the viewport and words broke mid-word ("Nationa/lisme"). Give phase
+     columns a width that fits ordinary Danish compounds; when the holds no
+     longer fit, #contenttable scrolls sideways (see above). Exercise columns
+     (diamond + number) keep their compact width. */
+  html.il-studieplan-page #il-original-content .yeartable.timevertical td.phaseCol {
+    width: 9em;
+    min-width: 9em;
   }
 
   /* The floating "Hjælp & Feedback" button sits bottom-right over the content
