@@ -25,6 +25,7 @@ import {
 import { FeatureToggle } from "@/components/settings/FeatureToggle";
 import { SettingsSection } from "@/components/settings/SettingsSection";
 import { HoldMappingEditor } from "@/components/settings/HoldMappingEditor";
+import { CalendarFeedCard } from "@/components/settings/CalendarFeedCard";
 import {
   getSettings,
   saveSettings,
@@ -87,6 +88,7 @@ import {
   Sparkles,
   Loader2,
   UserPlus,
+  CalendarSync,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DesignPlayground } from "@/components/DesignPlayground";
@@ -233,6 +235,7 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
     { id: "appearance", name: t('settings.nav.appearance'), icon: Palette },
     { id: "sidebar", name: t('settings.nav.sidebar'), icon: PanelLeft },
     { id: "subjects", name: t('settings.nav.subjects'), icon: GraduationCap },
+    { id: "calendar", name: t('settings.nav.calendar'), icon: CalendarSync },
     { id: "invite", name: "Inviter", icon: UserPlus },
     { id: "sessions", name: t('settings.nav.sessions'), icon: Shield },
     { id: "advanced", name: t('settings.nav.advanced'), icon: Wrench },
@@ -1151,6 +1154,18 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
             hiddenSubjectKeys={settings.assignments.hiddenSubjectKeys}
             onHiddenSubjectKeysChange={(keys) => handleSettingChange('assignments', 'hiddenSubjectKeys', keys)}
           />
+        );
+
+      case "calendar":
+        return (
+          <div className="space-y-6">
+            <SettingsSection
+              title={t('settings.calendar.title')}
+              description={t('settings.calendar.description')}
+            >
+              <CalendarFeedCard schoolId={schoolId} studentId={studentId} />
+            </SettingsSection>
+          </div>
         );
 
       case "invite":
