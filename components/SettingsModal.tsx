@@ -98,6 +98,10 @@ import { ReferralShareCard } from "@/components/ReferralShareCard";
 import { ProfilePictureEditor } from "@/components/ProfilPage";
 import { keyEventRoot } from '@/lib/key-events';
 
+// Developer tool: only in `wxt dev` and admin builds. A compile-time constant,
+// so production bundles drop DesignPlayground entirely.
+const SHOW_DESIGN_PLAYGROUND = import.meta.env.DEV || import.meta.env.MODE === 'admin';
+
 interface SettingsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -1429,25 +1433,27 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
               />
             </SettingsSection>
 
-            <SettingsSection title={t('settings.advanced.designSystemTitle')}>
-              <div className="flex items-center justify-between py-3 px-4">
-                <div className="space-y-0.5">
-                  <Label className="font-medium">{t('settings.advanced.designSystemPlaygroundLabel')}</Label>
-                  <p className="text-sm text-muted-foreground">
-                    {t('settings.advanced.designSystemPlaygroundDescription')}
-                  </p>
+            {SHOW_DESIGN_PLAYGROUND && (
+              <SettingsSection title={t('settings.advanced.designSystemTitle')}>
+                <div className="flex items-center justify-between py-3 px-4">
+                  <div className="space-y-0.5">
+                    <Label className="font-medium">{t('settings.advanced.designSystemPlaygroundLabel')}</Label>
+                    <p className="text-sm text-muted-foreground">
+                      {t('settings.advanced.designSystemPlaygroundDescription')}
+                    </p>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPlaygroundOpen(true)}
+                    className="cursor-pointer"
+                  >
+                    <FlaskConical className="size-4" />
+                    {t('settings.advanced.openButton')}
+                  </Button>
                 </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setPlaygroundOpen(true)}
-                  className="cursor-pointer"
-                >
-                  <FlaskConical className="size-4" />
-                  {t('settings.advanced.openButton')}
-                </Button>
-              </div>
-            </SettingsSection>
+              </SettingsSection>
+            )}
 
             <SettingsSection title={t('settings.advanced.cacheTitle')} description={t('settings.advanced.cacheDescription')}>
               <div className="flex items-center justify-between py-3 px-4">
@@ -1623,7 +1629,9 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
   return createPortal(
     <>
       {modalContent}
-      <DesignPlayground open={playgroundOpen} onOpenChange={setPlaygroundOpen} />
+      {SHOW_DESIGN_PLAYGROUND && (
+        <DesignPlayground open={playgroundOpen} onOpenChange={setPlaygroundOpen} />
+      )}
     </>,
     portalTarget,
   );
