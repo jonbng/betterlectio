@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from './settings-schema';
 import { syncOptOutToExtensionStorage } from '@/lib/posthog';
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES, isSupportedLocale } from '@/lib/i18n/locales';
 import { setLocale } from '@/lib/i18n/state';
@@ -14,9 +14,9 @@ const VisualSettingsSchema = z.object({
 
 const InterfaceSettingsSchema = z.object({
   language: z
-    .enum(SUPPORTED_LOCALES as unknown as [string, ...string[]])
+    .enumOf(SUPPORTED_LOCALES as readonly string[])
     .default(DEFAULT_LOCALE),
-  navigationLayout: z.enum(['sidebar', 'horizontal']).default('sidebar'),
+  navigationLayout: z.enumOf(['sidebar', 'horizontal']).default('sidebar'),
 });
 
 const ScheduleSettingsSchema = z.object({
@@ -34,8 +34,8 @@ const BehaviorSettingsSchema = z.object({
   continueToLastSchool: z.boolean().default(true),
   disableSignature: z.boolean().default(false),
   analyticsOptOut: z.boolean().default(false),
-  activityViewMode: z.enum(['modal', 'sheet']).default('modal'),
-  opgaveViewMode: z.enum(['modal', 'sheet']).default('sheet'),
+  activityViewMode: z.enumOf(['modal', 'sheet']).default('modal'),
+  opgaveViewMode: z.enumOf(['modal', 'sheet']).default('sheet'),
   /** Beta: swap allowlisted read-only pages in place instead of reloading. */
   instantNavigation: z.boolean().default(false),
 });
@@ -99,7 +99,7 @@ export const FeatureSettingsSchema = z.object({
   sidebar: SidebarSettingsSchema.default(DEFAULT_SIDEBAR),
 });
 
-export type FeatureSettings = z.infer<typeof FeatureSettingsSchema>;
+export type FeatureSettings = z.Infer<typeof FeatureSettingsSchema>;
 
 /**
  * Settings that require a page reload to take effect.
@@ -145,7 +145,7 @@ export function getSettings(): FeatureSettings {
       return migrateSettings(parsed);
     }
 
-    // Parse through Zod to apply defaults for any missing fields
+    // Parse through the schema to apply defaults for any missing fields
     const settings = FeatureSettingsSchema.parse(parsed);
     return settings;
   } catch (err) {
@@ -161,7 +161,7 @@ export function getSettings(): FeatureSettings {
  */
 export function saveSettings(settings: FeatureSettings): void {
   try {
-    // Re-parse through Zod to ensure all fields have valid values
+    // Re-parse through the schema to ensure all fields have valid values
     // This fills in any missing fields with defaults
     const validated = FeatureSettingsSchema.parse({
       ...settings,
