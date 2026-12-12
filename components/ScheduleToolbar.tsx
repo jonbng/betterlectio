@@ -11,6 +11,7 @@ import {
 import { cn } from "@/lib/utils";
 import { PrivatAftaleDialog } from "@/components/PrivatAftaleDialog";
 import { useTranslation } from "@/lib/i18n";
+import { keyEventRoot } from '@/lib/key-events';
 
 // ── Data ─────────────────────────────────────────────────────────────────
 
@@ -140,10 +141,10 @@ export function ScheduleToolbar({ data }: { data: ScheduleToolbarData }) {
     };
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") closeMenu(); };
     document.addEventListener("mousedown", onClick);
-    document.addEventListener("keydown", onKey);
+    keyEventRoot().addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("mousedown", onClick);
-      document.removeEventListener("keydown", onKey);
+      keyEventRoot().removeEventListener("keydown", onKey);
     };
   }, [menuOpen, closeMenu]);
 

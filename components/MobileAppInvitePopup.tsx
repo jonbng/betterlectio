@@ -25,6 +25,7 @@ import {
 } from '@/lib/mobile-app';
 import { getCachedSchedule, getTodaySchedule, type ScheduleBlock } from '@/lib/schedule-cache';
 import { getCountdownState } from '@/components/ScheduleCountdown';
+import { keyEventRoot } from '@/lib/key-events';
 
 type Student = Tables<'students'>;
 
@@ -381,8 +382,8 @@ function PopupInner({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closeSoft();
     };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    keyEventRoot().addEventListener('keydown', onKey);
+    return () => keyEventRoot().removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, view]);
 

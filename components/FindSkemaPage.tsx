@@ -30,6 +30,7 @@ import { getFullHoldDisplayName } from '../lib/hold-mapping';
 import { classGroupsMatch, transformYearBasedClassName, transformYearBasedHoldName } from '../lib/class-name';
 import { useSchoolStudents, getStudentIdFromPersonId, getStudentFromLookupId, getNameAliasesFromLookupId } from '../lib/supabase/student-lookup';
 import { hasBetterLectio } from '../lib/active-user';
+import { keyEventRoot } from '@/lib/key-events';
 
 type SearchType = 'elev' | 'laerer' | 'stamklasse' | 'lokale' | 'ressource' | 'hold' | 'gruppe' | 'all';
 
@@ -234,8 +235,8 @@ export function FindSkemaPage({ schoolId, searchType = 'all' }: FindSkemaPagePro
         inputRef.current?.focus();
       }
     }
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
+    keyEventRoot().addEventListener('keydown', handleKeyDown);
+    return () => keyEventRoot().removeEventListener('keydown', handleKeyDown);
   }, []);
 
   // Filter items based on search query and active filters using fuzzy search

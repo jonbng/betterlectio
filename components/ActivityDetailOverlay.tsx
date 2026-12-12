@@ -49,6 +49,7 @@ import {
   extensionFromUrlOrName,
   lightboxKindForExtension,
 } from "@/components/Lightbox";
+import { keyEventRoot } from '@/lib/key-events';
 
 export type ActivityDetailViewMode = "modal" | "sheet";
 
@@ -154,11 +155,11 @@ export function ActivityDetailOverlay({
         first.focus();
       }
     };
-    document.addEventListener("keydown", onKeyDown);
+    keyEventRoot().addEventListener("keydown", onKeyDown);
     document.body.style.overflow = "hidden";
     requestAnimationFrame(() => dialogRef.current?.focus());
     return () => {
-      document.removeEventListener("keydown", onKeyDown);
+      keyEventRoot().removeEventListener("keydown", onKeyDown);
       document.body.style.overflow = "";
       restoreFocusRef.current?.focus();
       restoreFocusRef.current = null;

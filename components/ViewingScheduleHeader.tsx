@@ -10,6 +10,7 @@ import { buildViewedEntityTitle, setCustomPageTitle } from '@/lib/page-titles';
 import { getSettings } from '@/lib/settings-storage';
 import { PersonCard } from './PersonCard';
 import { useSchoolStudents } from '@/lib/supabase/student-lookup';
+import { keyEventRoot } from '@/lib/key-events';
 
 interface ViewingScheduleHeaderProps {
   name: string;
@@ -247,8 +248,8 @@ export function ViewingScheduleHeader({
       }
     }
     if (imageEnlarged) {
-      document.addEventListener('keydown', handleKeyDown);
-      return () => document.removeEventListener('keydown', handleKeyDown);
+      keyEventRoot().addEventListener('keydown', handleKeyDown);
+      return () => keyEventRoot().removeEventListener('keydown', handleKeyDown);
     }
   }, [imageEnlarged]);
 

@@ -28,6 +28,7 @@ import {
 import { cn } from '@/lib/utils';
 import { getIsoWeekKey } from '@/lib/iso-week';
 import { useTranslation, formatMonth, formatWeekday } from '@/lib/i18n';
+import { keyEventRoot } from '@/lib/key-events';
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -614,8 +615,8 @@ export function OpgaverPage({ entries: entriesProp, schoolId }: OpgaverPageProps
         searchRef.current?.focus();
       }
     };
-    document.addEventListener('keydown', handler);
-    return () => document.removeEventListener('keydown', handler);
+    keyEventRoot().addEventListener('keydown', handler);
+    return () => keyEventRoot().removeEventListener('keydown', handler);
   }, []);
 
   const openDetail = (e: MouseEvent, entry: OpgaveEntry) => {

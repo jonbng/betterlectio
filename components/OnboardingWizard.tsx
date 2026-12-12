@@ -43,6 +43,7 @@ import { formatInstagramHandle, normalizeInstagramHandle } from '@/lib/instagram
 import { renderMobileAppQrSvg } from '@/lib/mobile-app';
 import { useTranslation } from '@/lib/i18n';
 import type { Tables } from '@/database.types';
+import { keyEventRoot } from '@/lib/key-events';
 
 type Student = Tables<'students'>;
 
@@ -266,8 +267,8 @@ export function OnboardingWizard({
       if (e.key === 'ArrowRight') goNext();
       else if (e.key === 'ArrowLeft') goBack();
     };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
+    keyEventRoot().addEventListener('keydown', handleKeyDown);
+    return () => keyEventRoot().removeEventListener('keydown', handleKeyDown);
   }, [open, step]);
 
   // Prevent body scroll

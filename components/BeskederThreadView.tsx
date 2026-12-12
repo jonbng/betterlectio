@@ -52,6 +52,7 @@ import { fetchUnreadCount, broadcastUnreadCount } from '@/lib/unread-messages';
 import { cn } from '@/lib/utils';
 import { getDisplayNameFromLookupId, getPictureUrlFromLookupId, useSchoolStudents, type StudentsMap } from '@/lib/supabase/student-lookup';
 import { useTranslation } from '@/lib/i18n';
+import { keyEventRoot } from '@/lib/key-events';
 
 /** Extract short display name: "Jonathan Arthur Hojer Bangert(k) (1x 17)" → "Jonathan Bangert" */
 function shortName(fullName: string): string {
@@ -466,10 +467,10 @@ function MessageItem({
       }
     };
     document.addEventListener('pointerdown', close);
-    document.addEventListener('keydown', closeOnEscape);
+    keyEventRoot().addEventListener('keydown', closeOnEscape);
     return () => {
       document.removeEventListener('pointerdown', close);
-      document.removeEventListener('keydown', closeOnEscape);
+      keyEventRoot().removeEventListener('keydown', closeOnEscape);
     };
   }, [pickerOpen, menuOpen]);
 
@@ -1023,8 +1024,8 @@ export function BeskederThreadView({ data, schoolId }: BeskederThreadViewProps) 
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setLightboxItem(null);
     };
-    document.addEventListener('keydown', handleKey);
-    return () => document.removeEventListener('keydown', handleKey);
+    keyEventRoot().addEventListener('keydown', handleKey);
+    return () => keyEventRoot().removeEventListener('keydown', handleKey);
   }, [lightboxItem]);
 
   const handleFileSelect = useCallback((e: Event) => {

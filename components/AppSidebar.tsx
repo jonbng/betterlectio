@@ -74,6 +74,7 @@ import { useQuery } from '@/lib/supabase/hooks';
 import { getPreferredStudentDisplayName, getPreferredStudentPictureUrl, type Student } from '@/lib/supabase/student-lookup';
 import { ScheduleCountdown } from './ScheduleCountdown';
 import { SupabaseAuthDot } from './SupabaseAuthDot';
+import { keyEventRoot } from '@/lib/key-events';
 
 function getSchoolIdFromUrl(): string {
   const match = window.location.pathname.match(/\/lectio\/(\d+)\//);
@@ -347,8 +348,8 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
       }
     }
     if (imageEnlarged) {
-      document.addEventListener('keydown', handleKeyDown);
-      return () => document.removeEventListener('keydown', handleKeyDown);
+      keyEventRoot().addEventListener('keydown', handleKeyDown);
+      return () => keyEventRoot().removeEventListener('keydown', handleKeyDown);
     }
   }, [imageEnlarged]);
 

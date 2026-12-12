@@ -1197,7 +1197,10 @@ function initLayoutUnsafe() {
 
   // Disable Lectio's Combokeys keyboard shortcuts (o c, o d, alt+x, ?, etc.).
   // Combokeys binds on document.documentElement in the bubble phase. Stopping
-  // propagation at <body> prevents key events from ever reaching it.
+  // propagation at <body> prevents key events from ever reaching it. Our own
+  // bubble-phase key listeners therefore attach to <body> via keyEventRoot()
+  // (lib/key-events.ts) — same-node listeners still run after this — or use
+  // the capture phase. Never add bubble-phase key listeners to document/window.
   for (const evt of ["keydown", "keypress", "keyup"] as const) {
     document.body.addEventListener(evt, (e) => e.stopPropagation());
   }

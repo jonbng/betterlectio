@@ -23,6 +23,7 @@ import { normalizeString, fuzzyMatch } from '@/lib/fuzzy-search';
 import { cn } from '@/lib/utils';
 import { getDisplayNameFromLookupId, getNameAliasesFromLookupId, getPictureUrlFromLookupId, useSchoolStudents } from '@/lib/supabase/student-lookup';
 import { useTranslation } from '@/lib/i18n';
+import { keyEventRoot } from '@/lib/key-events';
 
 interface BeskederComposePageProps {
   data: ComposeFormData;
@@ -552,8 +553,8 @@ export function BeskederComposePage({ data, schoolId }: BeskederComposePageProps
         handleSend();
       }
     };
-    document.addEventListener('keydown', handler);
-    return () => document.removeEventListener('keydown', handler);
+    keyEventRoot().addEventListener('keydown', handler);
+    return () => keyEventRoot().removeEventListener('keydown', handler);
   }, [handleSend]);
 
   const isBusy = sending || !!uploadingFileName || removingAttachIndex !== null || !!addingRecipientId;

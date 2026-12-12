@@ -50,6 +50,7 @@ import { useTranslation, type TFunction } from '@/lib/i18n';
 // ── Types ──────────────────────────────────────────────────────────────
 
 import type { OpgaveEntry } from '@/components/OpgaverPage';
+import { keyEventRoot } from '@/lib/key-events';
 
 interface OpgaveDetailSheetProps {
   open: boolean;
@@ -232,7 +233,7 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onOpenChange(false);
     };
-    document.addEventListener('keydown', handleKeyDown);
+    keyEventRoot().addEventListener('keydown', handleKeyDown);
 
     // Lock body scroll in modal mode so the centered dialog feels like a modal.
     let prevOverflow: string | null = null;
@@ -242,7 +243,7 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
     }
 
     return () => {
-      document.removeEventListener('keydown', handleKeyDown);
+      keyEventRoot().removeEventListener('keydown', handleKeyDown);
       if (isModal) document.body.style.overflow = prevOverflow ?? '';
     };
   }, [open, onOpenChange, isModal]);

@@ -60,6 +60,7 @@ import {
 import { useSchoolStudents } from '@/lib/supabase/student-lookup';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+import { keyEventRoot } from '@/lib/key-events';
 
 // ── File icon mapping ───────────────────────────────────────────────────
 
@@ -1650,8 +1651,8 @@ export function DokumenterPage({
   );
 
   useEffect(() => {
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
+    keyEventRoot().addEventListener('keydown', handleKeyDown);
+    return () => keyEventRoot().removeEventListener('keydown', handleKeyDown);
   }, [handleKeyDown]);
 
   // Debounced Lectio server search — fires automatically after typing stops

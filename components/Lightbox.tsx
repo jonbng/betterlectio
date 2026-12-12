@@ -2,6 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { Download, FileImage, FileText, Loader2, X } from "lucide-react";
 import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { keyEventRoot } from '@/lib/key-events';
 
 export interface LightboxItem {
   url: string;
@@ -114,8 +115,8 @@ export function Lightbox({ item, onClose }: LightboxProps) {
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
-    document.addEventListener("keydown", handleKey);
-    return () => document.removeEventListener("keydown", handleKey);
+    keyEventRoot().addEventListener("keydown", handleKey);
+    return () => keyEventRoot().removeEventListener("keydown", handleKey);
   }, [item, onClose]);
 
   if (!item) return null;

@@ -18,6 +18,7 @@ import {
   submitEditReason,
 } from '@/lib/fravaer-parse';
 import { getHoldHue, getHoldDisplayName } from '@/lib/hold-mapping';
+import { keyEventRoot } from '@/lib/key-events';
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -69,8 +70,8 @@ export function FravaerEditSheet({ open, onOpenChange, record, onSaved }: Fravae
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onOpenChange(false);
     };
-    document.addEventListener('keydown', handleKey);
-    return () => document.removeEventListener('keydown', handleKey);
+    keyEventRoot().addEventListener('keydown', handleKey);
+    return () => keyEventRoot().removeEventListener('keydown', handleKey);
   }, [open, onOpenChange]);
 
   const handleSubmit = useCallback(async () => {

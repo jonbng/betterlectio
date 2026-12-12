@@ -48,6 +48,7 @@ import { cn } from '@/lib/utils';
 import { getUnreadCount, getCachedUnreadCount, broadcastUnreadCount } from '@/lib/unread-messages';
 import { getDisplayNameFromLookupId, getPictureUrlFromLookupId, useSchoolStudents, type StudentsMap } from '@/lib/supabase/student-lookup';
 import { useTranslation } from '@/lib/i18n';
+import { keyEventRoot } from '@/lib/key-events';
 // ── Helpers ────────────────────────────────────────────────────────────
 
 function normalizePersonLabel(value: string): string {
@@ -561,8 +562,8 @@ export function BeskederPage({ data, schoolId }: BeskederPageProps) {
         searchRef.current?.focus();
       }
     };
-    document.addEventListener('keydown', handler);
-    return () => document.removeEventListener('keydown', handler);
+    keyEventRoot().addEventListener('keydown', handler);
+    return () => keyEventRoot().removeEventListener('keydown', handler);
   }, []);
 
   useEffect(() => {

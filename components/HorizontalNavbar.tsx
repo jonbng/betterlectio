@@ -77,6 +77,7 @@ import {
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { getRecentUrls } from '@/lib/url-history';
+import { keyEventRoot } from '@/lib/key-events';
 
 interface HorizontalNavbarProps {
   snapshot: LectioNavigationSnapshot;
@@ -266,8 +267,8 @@ export function HorizontalNavbar({ snapshot }: HorizontalNavbarProps) {
   useEffect(() => {
     if (!imageOpen) return;
     const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setImageOpen(false); };
-    document.addEventListener('keydown', close);
-    return () => document.removeEventListener('keydown', close);
+    keyEventRoot().addEventListener('keydown', close);
+    return () => keyEventRoot().removeEventListener('keydown', close);
   }, [imageOpen]);
 
   const lectioProfilePicture = (window as any).__IL_PROFILE_PIC__ ?? profile?.pictureUrl ?? null;

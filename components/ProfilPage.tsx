@@ -44,6 +44,7 @@ import {
   type ProfilePictureState,
 } from '@/lib/supabase/resources/profile-pictures';
 import { buildReferralUrl } from '@/lib/supabase/resources/referrals';
+import { keyEventRoot } from '@/lib/key-events';
 
 type Student = Tables<'students'>;
 
@@ -103,8 +104,8 @@ function StudiekortDialog({ schoolId }: { schoolId: string }) {
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
     };
-    document.addEventListener('keydown', handleKey);
-    return () => document.removeEventListener('keydown', handleKey);
+    keyEventRoot().addEventListener('keydown', handleKey);
+    return () => keyEventRoot().removeEventListener('keydown', handleKey);
   }, [open]);
 
   // Prevent body scroll when open

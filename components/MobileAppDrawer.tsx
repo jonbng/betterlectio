@@ -8,6 +8,7 @@ import { capture, captureFeatureUsedOncePerSession, getDistinctId } from '@/lib/
 import { useTranslation } from '@/lib/i18n';
 import { renderMobileAppQrSvg, shouldPromoteMobileApp } from '@/lib/mobile-app';
 import { MOBILE_APP_INVITE_OPEN_EVENT } from '@/components/MobileAppInvitePopup';
+import { keyEventRoot } from '@/lib/key-events';
 
 type Student = Tables<'students'>;
 
@@ -151,10 +152,10 @@ function DrawerInner({ schoolId, studentId }: { schoolId: string; studentId: str
       if (e.key === 'Escape') setOpen(false);
     };
     document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
+    keyEventRoot().addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
+      keyEventRoot().removeEventListener('keydown', onKey);
     };
   }, [open]);
 

@@ -8,6 +8,7 @@ import {
 import { fetchAvanceretSkemaDropdownItems } from '../lib/findskema-cache';
 import { getFindSkemaTypeKeyFromId, type FindSkemaTypeKey } from '../lib/findskema-types';
 import { useTranslation } from '@/lib/i18n';
+import { keyEventRoot } from '@/lib/key-events';
 
 interface RecentSearch {
   name: string;
@@ -242,8 +243,8 @@ export function StudentSearch({ schoolId, searchType = 'all' }: SearchProps) {
         inputRef.current?.blur();
       }
     }
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
+    keyEventRoot().addEventListener('keydown', handleKeyDown);
+    return () => keyEventRoot().removeEventListener('keydown', handleKeyDown);
   }, []);
 
   // Create a filter set from the allowed prefixes for this search type

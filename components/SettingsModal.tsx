@@ -92,6 +92,7 @@ import { cn } from "@/lib/utils";
 import { DesignPlayground } from "@/components/DesignPlayground";
 import { ReferralShareCard } from "@/components/ReferralShareCard";
 import { ProfilePictureEditor } from "@/components/ProfilPage";
+import { keyEventRoot } from '@/lib/key-events';
 
 interface SettingsModalProps {
   open: boolean;
@@ -352,8 +353,8 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
 
     contentRef.current?.focus();
 
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
+    keyEventRoot().addEventListener("keydown", handleKeyDown);
+    return () => keyEventRoot().removeEventListener("keydown", handleKeyDown);
   }, [open, onOpenChange]);
 
   // Prevent body scroll when modal is open

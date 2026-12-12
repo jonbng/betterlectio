@@ -9,6 +9,7 @@ import { ensureSupabaseSession } from '@/lib/supabase/session';
 import { getCachedSchedule, getTodaySchedule } from '@/lib/schedule-cache';
 import { getCountdownState } from '@/components/ScheduleCountdown';
 import { cn } from '@/lib/utils';
+import { keyEventRoot } from '@/lib/key-events';
 
 const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
 function blocked() {
@@ -111,7 +112,7 @@ export function AnnouncementHost() {
   }, [item, entered]);
   useEffect(() => {
     if (!item) return; const key = (event: KeyboardEvent) => { if (event.key === 'Escape') close('dismissed'); };
-    document.addEventListener('keydown', key); return () => document.removeEventListener('keydown', key);
+    keyEventRoot().addEventListener('keydown', key); return () => keyEventRoot().removeEventListener('keydown', key);
   }, [item]);
   if (!item) return null;
   const [defaultEyebrow, Icon] = looks[item.kind];

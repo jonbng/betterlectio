@@ -29,6 +29,7 @@ import { buildViewedEntityTitle, setCustomPageTitle } from '@/lib/page-titles';
 import { getSettings } from '@/lib/settings-storage';
 import { formatInstagramHandle, getInstagramProfileUrl } from '@/lib/instagram';
 import { getStudentProfile, type PublicStudentProfile } from '@/lib/supabase/resources/student';
+import { keyEventRoot } from '@/lib/key-events';
 
 interface ProfilePageProps {
   name: string;
@@ -483,8 +484,8 @@ export function ProfilePage({
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') setImageEnlarged(false);
     }
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
+    keyEventRoot().addEventListener('keydown', handleKeyDown);
+    return () => keyEventRoot().removeEventListener('keydown', handleKeyDown);
   }, [imageEnlarged]);
 
   const messageHref = `/lectio/${schoolId}/beskeder2.aspx?mappeid=-70`;

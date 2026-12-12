@@ -19,6 +19,7 @@ import {
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { useTranslation } from "@/lib/i18n";
+import { keyEventRoot } from '@/lib/key-events';
 
 // ── Helpers ─────────────────────────────────────────────────────────────
 
@@ -140,11 +141,11 @@ export function PrivatAftaleDialog({
       }
     };
 
-    document.addEventListener("keydown", onKeyDown);
+    keyEventRoot().addEventListener("keydown", onKeyDown);
     document.body.style.overflow = "hidden";
 
     return () => {
-      document.removeEventListener("keydown", onKeyDown);
+      keyEventRoot().removeEventListener("keydown", onKeyDown);
       document.body.style.overflow = "";
     };
   }, [open, onOpenChange]);
