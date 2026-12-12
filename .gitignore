@@ -13,7 +13,10 @@ pnpm-lock.yaml
 .wxt
 dist
 
-lectio-html
+# Real Lectio page snapshots: sensitive personal data, never commit
+lectio-html*/
+after.html
+messages-after.html
 
 # Packaged extensions
 *.zip
