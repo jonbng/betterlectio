@@ -1,0 +1,215 @@
+/**
+ * Parse a fetched Lectio `SkemaNy.aspx` week into the `sync_student_week`
+ * payload shape.
+ *
+ * Lessons in Supabase are shared per school (`lessons` is keyed by
+ * `(school_id, lesson_key)`), so this deliberately mirrors the iOS
+ * `ScheduleParser.parseTooltip` / `resolvedEventId` output field for field.
+ * Diverging from the apps would make rows flip between two representations
+ * whenever an app user and an extension user share a lesson.
+ */
+
+export type SyncLessonStatus = 'normal' | 'cancelled' | 'changed';
+
+export interface SyncLesson {
+  lesson_key: string;
+  lesson_date: string; // YYYY-MM-DD
+  start_time: string; // "HH:MM" or "" for all-day
+  end_time: string;
+  title: string;
+  teacher: string | null;
+  room: string | null;
+  status: SyncLessonStatus;
+  notes: string | null;
+  homework: string | null;
+}
+
+export interface ParsedTooltip {
+  title: string;
+  startTime: string;
+  endTime: string;
+  teacher: string | null;
+  room: string | null;
+  notes: string | null;
+  homework: string | null;
+  isAllDay: boolean;
+}
+
+export class ScheduleParseError extends Error {
+  constructor(public readonly code: string) {
+    super(code);
+    this.name = 'ScheduleParseError';
+  }
+}
+
+const TIME_RANGE = /(\d{1,2}:\d{2})\s+(?:til|-)\s+(\d{1,2}:\d{2})/;
+
+function padClock(value: string): string {
+  const [h, m] = value.split(':');
+  return `${h.padStart(2, '0')}:${m}`;
+}
+
+/** Port of iOS `ScheduleParser.parseTooltip`. */
+export function parseLessonTooltip(tooltip: string): ParsedTooltip {
+  const lines = tooltip.split(/\r?\n/).map((line) => line.trim());
+  let title: string | null = null;
+  let timeInfo = '';
+  let teacher: string | null = null;
+  let room: string | null = null;
+  let notes: string | null = null;
+  let homework: string | null = null;
+  let holdName: string | null = null;
+  let isAllDay = false;
+  let section: 'note' | 'homework' | 'other' | null = null;
+
+  for (const line of lines) {
+    if (!line) continue;
+    if (line === 'Ændret!' || line === 'Aflyst!') continue;
+    if (line.includes('Hele dagen')) {
+      isAllDay = true;
+    } else if (!timeInfo && /\d{2}:\d{2}\s+(til|-)\s+\d{2}:\d{2}/.test(line)) {
+      timeInfo = line;
+    } else if (line.startsWith('Hold:')) {
+      holdName = line.slice('Hold:'.length).trim();
+    } else if (line.startsWith('Lærer:') || line.startsWith('Lærere:')) {
+      teacher = line.replace('Lærer:', '').replace('Lærere:', '').trim();
+    } else if (line.startsWith('Lokale:')) {
+      room = line.slice('Lokale:'.length).trim();
+    } else if (line.startsWith('Lokaler:')) {
+      room = line.slice('Lokaler:'.length).trim();
+    } else if (line.startsWith('Note:')) {
+      section = 'note';
+      notes = '';
+    } else if (line.startsWith('Lektier:')) {
+      section = 'homework';
+      homework = '';
+    } else if (line.startsWith('Øvrigt indhold:')) {
+      section = 'other';
+    } else if (section === 'note') {
+      notes = `${notes ?? ''}${line}\n`;
+    } else if (section === 'homework') {
+      homework = `${homework ?? ''}${line}\n`;
+    } else if (title === null && section === null && !line.includes('/') && !line.includes(':')) {
+      title = line;
+    }
+  }
+
+  // Hold names starting with a digit ("1x Fy") are real subjects; generic
+  // groups ("Alle 1. G. elever") fall back to the activity title.
+  const finalTitle = holdName && /^\d/.test(holdName) ? holdName : title ?? holdName ?? 'Ukendt';
+
+  let startTime = '';
+  let endTime = '';
+  if (!isAllDay) {
+    const range = TIME_RANGE.exec(timeInfo) ?? TIME_RANGE.exec(tooltip);
+    if (range) {
+      startTime = padClock(range[1]);
+      endTime = padClock(range[2]);
+    }
+  }
+
+  return {
+    title: finalTitle,
+    startTime,
+    endTime,
+    teacher,
+    room,
+    notes: notes?.trim() ?? null,
+    homework: homework?.trim() ?? null,
+    isAllDay,
+  };
+}
+
+/** Port of iOS `resolvedEventId`: brikid, then absid/aftaleid from href. */
+export function resolveLessonKey(brikId: string | null, href: string | null): string | null {
+  const trimmed = brikId?.trim();
+  if (trimmed) return trimmed;
+  const abs = /absid=(\d+)/.exec(href ?? '');
+  if (abs) return `ABS${abs[1]}`;
+  const aft = /aftaleid=(\d+)/.exec(href ?? '');
+  if (aft) return `AFT${aft[1]}`;
+  return null;
+}
+
+async function contentBasedKey(date: string, tooltip: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${date}|${tooltip}`));
+  const hex = Array.from(new Uint8Array(digest).slice(0, 16), (b) => b.toString(16).padStart(2, '0')).join('');
+  return `AD${hex}`;
+}
+
+async function toLesson(brick: Element, date: string): Promise<SyncLesson | null> {
+  const tooltip = brick.getAttribute('data-tooltip') ?? '';
+  if (!tooltip.trim()) return null;
+  const parsed = parseLessonTooltip(tooltip);
+  if (!parsed.isAllDay && !parsed.startTime) return null;
+  const key = resolveLessonKey(brick.getAttribute('data-brikid'), brick.getAttribute('href'))
+    ?? await contentBasedKey(date, tooltip);
+  if (key.length > 256) return null;
+  const status: SyncLessonStatus = brick.classList.contains('s2cancelled')
+    ? 'cancelled'
+    : brick.classList.contains('s2changed')
+      ? 'changed'
+      : 'normal';
+  return {
+    lesson_key: key,
+    lesson_date: date,
+    start_time: parsed.startTime,
+    end_time: parsed.endTime,
+    title: parsed.title.slice(0, 1000),
+    teacher: parsed.teacher,
+    room: parsed.room,
+    status,
+    notes: parsed.notes,
+    homework: parsed.homework,
+  };
+}
+
+/**
+ * Parse one week. Throws `ScheduleParseError` when the document does not look
+ * like the expected student's schedule, so a login page, error page or
+ * someone else's schedule can never replace the stored week (sync_student_week
+ * deletes lessons missing from the payload).
+ */
+export async function parseScheduleWeek(doc: Document, expectedStudentId: string): Promise<SyncLesson[]> {
+  const html = doc.documentElement?.outerHTML ?? '';
+  if (!new RegExp(`elevid=${expectedStudentId}(?:[&'"]|$)`).test(html)) {
+    throw new ScheduleParseError('schedule_identity_mismatch');
+  }
+  const table = doc.querySelector('table.s2skema');
+  if (!table) throw new ScheduleParseError('schedule_table_missing');
+  const days = Array.from(table.querySelectorAll('td[data-date]'));
+  if (days.length < 5 || days.length > 8) throw new ScheduleParseError('schedule_day_shape_invalid');
+
+  const lessons = new Map<string, SyncLesson>();
+  const dateByColumn = new Map<number, string>();
+
+  for (const day of days) {
+    const date = day.getAttribute('data-date') ?? '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new ScheduleParseError('schedule_date_invalid');
+    const parent = day.parentElement;
+    if (parent) dateByColumn.set(Array.from(parent.children).indexOf(day), date);
+    for (const brick of Array.from(day.querySelectorAll('a.s2skemabrik.s2brik'))) {
+      const lesson = await toLesson(brick, date);
+      if (lesson && !lessons.has(lesson.lesson_key)) lessons.set(lesson.lesson_key, lesson);
+    }
+  }
+
+  // All-day ("Hele dagen") chips live in the info row above the grid, matched
+  // to dates by column index.
+  const infoRow = days[0]?.parentElement?.previousElementSibling;
+  if (infoRow) {
+    for (const [index, cell] of Array.from(infoRow.children).entries()) {
+      if (!cell.classList.contains('s2infoHeader')) continue;
+      const date = dateByColumn.get(index);
+      if (!date) continue;
+      for (const brick of Array.from(cell.querySelectorAll('a.s2skemabrik'))) {
+        if (!(brick.getAttribute('data-tooltip') ?? '').includes('Hele dagen')) continue;
+        const lesson = await toLesson(brick, date);
+        if (lesson && !lessons.has(lesson.lesson_key)) lessons.set(lesson.lesson_key, lesson);
+      }
+    }
+  }
+
+  if (lessons.size > 250) throw new ScheduleParseError('schedule_event_shape_invalid');
+  return Array.from(lessons.values());
+}

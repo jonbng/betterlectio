@@ -9,6 +9,7 @@ import { isAuthThrottledError } from './auth-backoff';
 type AuthSource =
   | 'bootstrap'
   | 'hold-mapping-sync'
+  | 'calendar-feed'
   | 'settings-sync'
   | 'rpc-unauthorized-retry'
   | 'rpc-no-session'

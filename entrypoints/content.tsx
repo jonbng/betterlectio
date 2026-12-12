@@ -52,7 +52,9 @@ import {
   extractViewedEntity,
   isViewingOwnPage,
   getViewedEntityId,
+  getLoggedInUserId,
 } from "@/lib/profile-cache";
+import { maybeSyncCalendarFeed } from "@/lib/calendar-feed";
 import { updatePageTitle, observeTitleChanges } from "@/lib/page-titles";
 import { getSettings } from "@/lib/settings-storage";
 import { parseLectioNavigation, type LectioNavigationSnapshot } from "@/lib/lectio-navigation";
@@ -1348,6 +1350,14 @@ function layoutAfterRender(
       // `betterlectio:settings-hydrated` so the sidebar re-reads, and
       // shows a reload toast for settings that need it.
       void hydrateSettingsFromSupabase().catch(() => {});
+
+      // Kalender-abonnement: no-op unless enabled; when enabled, refreshes
+      // the current + next 3 schedule weeks in Supabase at most every 3h.
+      // (`schoolId` is re-declared later in this block, so derive it here.)
+      maybeSyncCalendarFeed(
+        window.location.pathname.match(/\/lectio\/(\d+)\//)?.[1],
+        getLoggedInUserId(),
+      );
       void hydrateSchoolThemesFromSupabase().then((activeChanged) => {
         if (activeChanged) applyThemeForSchool(schoolId ?? null);
       }).catch(() => {});

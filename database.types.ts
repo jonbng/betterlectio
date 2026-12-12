@@ -1201,6 +1201,32 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      sync_student_week: {
+        Args: { p_student_id: string; p_week_key: string; p_lessons: Json }
+        Returns: Json
+      }
+      create_calendar_feed_token: {
+        Args: { p_student_id: string; p_school_id: number }
+        Returns: string
+      }
+      get_calendar_feed_status: {
+        Args: { p_student_id: string; p_school_id: number }
+        Returns: Json
+      }
+      update_calendar_feed_extras: {
+        Args: {
+          p_student_id: string
+          p_school_id: number
+          p_subject_names?: Json | null
+          p_assignments?: Json | null
+          p_include_homework?: boolean | null
+        }
+        Returns: boolean
+      }
+      revoke_calendar_feed: {
+        Args: { p_student_id: string; p_school_id: number }
+        Returns: boolean
+      }
       admin_set_announcement_status: {
         Args: { p_actor: string; p_announcement_id: string; p_status: string }
         Returns: Json
