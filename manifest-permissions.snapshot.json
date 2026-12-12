@@ -50,7 +50,18 @@
         "exclude_matches": []
       }
     ],
-    "gecko_id": null
+    "web_accessible_resources": [
+      {
+        "resources": [
+          "assets/*"
+        ],
+        "matches": [
+          "*://*.lectio.dk/*"
+        ]
+      }
+    ],
+    "gecko_id": null,
+    "gecko_data_collection_permissions": null
   },
   "firefox-mv2": {
     "manifest_version": 2,
@@ -102,7 +113,15 @@
         "exclude_matches": []
       }
     ],
-    "gecko_id": "{c3b94c3b-a7d2-4130-9adc-75cc174b0aaa}"
+    "web_accessible_resources": [
+      "assets/*"
+    ],
+    "gecko_id": "{c3b94c3b-a7d2-4130-9adc-75cc174b0aaa}",
+    "gecko_data_collection_permissions": {
+      "required": [
+        "none"
+      ]
+    }
   },
   "safari-mv3": {
     "manifest_version": 3,
@@ -155,6 +174,17 @@
         "exclude_matches": []
       }
     ],
-    "gecko_id": null
+    "web_accessible_resources": [
+      {
+        "resources": [
+          "assets/*"
+        ],
+        "matches": [
+          "*://*.lectio.dk/*"
+        ]
+      }
+    ],
+    "gecko_id": null,
+    "gecko_data_collection_permissions": null
   }
 }

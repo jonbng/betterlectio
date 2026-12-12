@@ -45,9 +45,20 @@ function extract(manifest) {
         exclude_matches: sorted(cs.exclude_matches),
       }))
       .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+    // Which pages may load extension assets. MV2 lists bare resource paths.
+    web_accessible_resources: (manifest.web_accessible_resources ?? [])
+      .map((war) =>
+        typeof war === 'string'
+          ? war
+          : { resources: sorted(war.resources), matches: sorted(war.matches) },
+      )
+      .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
     // Changing the Gecko ID publishes a different add-on: existing Firefox
     // users would stop receiving updates.
     gecko_id: manifest.browser_specific_settings?.gecko?.id ?? null,
+    // Firefox asks users to consent again when required data collection grows.
+    gecko_data_collection_permissions:
+      manifest.browser_specific_settings?.gecko?.data_collection_permissions ?? null,
   };
 }
 
