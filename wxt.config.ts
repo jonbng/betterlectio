@@ -7,10 +7,19 @@ import { spawn } from 'node:child_process';
 const isAdminBuild = process.env.BETTERLECTIO_ADMIN_BUILD === 'true';
 const isAnonymizedAdminBuild = isAdminBuild && process.env.BETTERLECTIO_ANONYMIZED_BUILD === 'true';
 const uploadPostHogSourceMaps = process.env.POSTHOG_UPLOAD_SOURCEMAPS === 'true';
-const adminApiOrigin = process.env.VITE_ADMIN_API_ORIGIN?.replace(/\/$/, '') || 'http://localhost:3000';
 const adminChromePublicKey = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1jb6R9h8tEiyHAsEzouUaoY8BGMJrqDc7g4jbMKvZzxABDMkx43V46Q7aD6mIO1sBClitguOEgQoLPj9iKMNJJIk+ZUHUQTifCfQH7tOEYHKzono//E2FhlQfLgOY+mQ+T9hF32CQo93ha/w4xenFqQNdnOB4nLDUxmvaYQ+/Iwi/ok6B36/0mqJiUp42+OC6YD+ISiAWao/6PE0FMCywwAOA6ozSuutaG3RkhehhL5rCZey6wcvv03dcjvVdt0rJbClWjN/4YsFoj77fYMVP2zYi37L+iE3FrMgrM/UvdlKj/vYXdCB8HFlEc8bsH37UzE5iOJJ+49IhnTZ4PUf4QIDAQAB';
 
+// Read lazily: WXT loads .env / .env.<mode> into process.env only after this
+// file has been imported, so anything taken from .env must be read inside
+// the `manifest` function below, never at module top level. Reading it
+// eagerly made local builds fall back to the wildcard Supabase host while CI
+// (which sets the variables in the job env) produced the pinned one.
+function supabaseHostPermission(): string {
+  return `${process.env.VITE_SUPABASE_URL || 'https://*.supabase.co'}/*`;
+}
+
 function adminHostPermission(): string {
+  const adminApiOrigin = process.env.VITE_ADMIN_API_ORIGIN?.replace(/\/$/, '') || 'http://localhost:3000';
   const url = new URL(adminApiOrigin);
   if (url.protocol !== 'https:' && url.hostname !== 'localhost') {
     throw new Error('VITE_ADMIN_API_ORIGIN must use HTTPS (except localhost)');
@@ -71,7 +80,9 @@ export default defineConfig({
   // Admin builds are intentionally written outside the release workflow's
   // .output directory so they cannot be picked up by a store upload.
   outDir: isAnonymizedAdminBuild ? '.output-admin-anonymized' : isAdminBuild ? '.output-admin' : '.output',
-  manifest: {
+  // A function so it is evaluated after WXT has loaded the .env files (see
+  // supabaseHostPermission). Local builds must produce the same manifest as CI.
+  manifest: () => ({
     name: isAnonymizedAdminBuild
       ? 'Better Lectio Admin (Anonymized)'
       : isAdminBuild ? 'Better Lectio Admin' : 'Better Lectio',
@@ -90,7 +101,7 @@ export default defineConfig({
       ? ['storage', 'cookies']
       : ['storage'],
     host_permissions: [
-      `${process.env.VITE_SUPABASE_URL || 'https://*.supabase.co'}/*`,
+      supabaseHostPermission(),
       'https://eu.i.posthog.com/*',
       ...(isAdminBuild
         ? ['https://*.lectio.dk/*', adminHostPermission()]
@@ -116,7 +127,7 @@ export default defineConfig({
         },
       },
     },
-  },
+  }),
   hooks: {
     'zip:start': async (wxt) => {
       if (uploadPostHogSourceMaps) {
