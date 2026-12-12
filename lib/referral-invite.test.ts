@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 import { DOMParser as LinkedomDOMParser } from 'linkedom';
 
@@ -158,12 +158,14 @@ describe('referral invite message and cooldown', () => {
   });
 });
 
+// Real Lectio snapshots are gitignored (personal data), so CI and fresh
+// checkouts skip this block instead of failing on a missing file.
+const COMPOSE_FIXTURE = new URL('../lectio-html/lectio/94/beskeder2-compose.html', import.meta.url);
+const composeFixtureTest = existsSync(COMPOSE_FIXTURE) ? test : test.skip;
+
 describe('referral invite Lectio compose fixtures', () => {
-  test('parses compose controls and fetches only the student recipient cache', async () => {
-    const html = readFileSync(
-      new URL('../lectio-html/lectio/94/beskeder2-compose.html', import.meta.url),
-      'utf8',
-    );
+  composeFixtureTest('parses compose controls and fetches only the student recipient cache', async () => {
+    const html = readFileSync(COMPOSE_FIXTURE, 'utf8');
     const doc = new LinkedomDOMParser().parseFromString(html, 'text/html') as unknown as Document;
     assert.ok(parseComposeFromDOM(doc));
 

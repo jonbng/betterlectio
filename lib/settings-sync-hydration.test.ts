@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+// Bun exposes some browser globals (for example localStorage) as read-only
+// accessors, so Object.assign(globalThis, ...) throws. Define them instead.
+function defineGlobals(values: Record<string, unknown>) {
+  for (const [key, value] of Object.entries(values)) {
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+  }
+}
+
 const {
   createHydrationRequestCoordinator,
   hydrateSettingsFromSupabase,
@@ -81,7 +89,7 @@ const hydrationLocalStorage = new Map<string, string>();
   },
 };
 
-Object.assign(globalThis, {
+defineGlobals({
   window: Object.assign(new EventTarget(), {
     location: { pathname: '/lectio/94/forside.aspx' },
   }),
