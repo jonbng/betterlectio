@@ -10,6 +10,53 @@
 const prefetchedUrls = new Set<string>();
 
 /**
+ * Read-only Lectio pages that are safe to fetch speculatively. Anything else
+ * (logout.aspx, opening a message thread which marks it read, postback-ish
+ * pages, file downloads, ...) can have side effects and must never be
+ * prefetched on hover. Matched on the lowercased last path segment.
+ */
+const SAFE_PREFETCH_PAGES = new Set([
+  'forside.aspx',
+  'skemany.aspx',
+  'material_lektieoversigt.aspx',
+  'opgaverelev.aspx',
+  'beskeder2.aspx',
+  'fravaerelev.aspx',
+  'fravaerelev_fravaersaarsager.aspx',
+  'grade_report.aspx',
+  'dokumentoversigt.aspx',
+  'findskema.aspx',
+  'studieplan.aspx',
+]);
+
+/** Query params that turn an otherwise safe page into one with side effects. */
+const UNSAFE_PREFETCH_PARAMS = ['id', 'type', 'action', 'delete', 'logout'];
+
+/** True only for same-origin, allowlisted, read-only Lectio pages. */
+export function isSafePrefetchUrl(href: string, origin: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(href, origin);
+  } catch {
+    return false;
+  }
+  if (url.origin !== origin) return false;
+  const path = url.pathname.toLowerCase();
+  if (!path.startsWith('/lectio/')) return false;
+  if (path.includes('logout') || path.includes('login')) return false;
+  const page = path.split('/').pop() || '';
+  if (!SAFE_PREFETCH_PAGES.has(page)) return false;
+  for (const key of url.searchParams.keys()) {
+    if (UNSAFE_PREFETCH_PARAMS.includes(key.toLowerCase())) {
+      // SkemaNy uses type=elev/hold/... purely for viewing; allow it there.
+      if (page === 'skemany.aspx' && key.toLowerCase() === 'type') continue;
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
  * Check if the browser supports Speculation Rules API
  */
 export function supportsSpeculationRules(): boolean {
@@ -58,9 +105,9 @@ export function setupHoverPrefetching(): void {
 
     const href = link.href;
 
-    // Only prefetch same-origin lectio links
-    if (!href || !href.startsWith(window.location.origin)) return;
-    if (!href.includes('/lectio/')) return;
+    // Only prefetch allowlisted, read-only same-origin Lectio pages.
+    // Never logout.aspx or anything else with side effects.
+    if (!href || !isSafePrefetchUrl(href, window.location.origin)) return;
 
     // Skip if already on this page or already prefetched
     if (href === window.location.href) return;
