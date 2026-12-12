@@ -1,6 +1,9 @@
 import type { DaDictionary } from './da';
 
 export const en = {
+  instantNav: {
+    updating: 'Updating…',
+  },
   settings: {
     breadcrumb: 'Settings',
     closeLabel: 'Close',
@@ -105,6 +108,8 @@ export const en = {
       messagesDescription: "Open messages in 'Newest' folder by default",
       lastSchoolLabel: 'Continue to last used school',
       lastSchoolDescription: 'Show button for quick login on the login page',
+      instantNavLabel: 'Instant navigation (beta)',
+      instantNavDescription: 'Switch between Homework, Assignments, Grades and Absence without reloading the page. Shows your latest data immediately and refreshes in the background.',
       dataTitle: 'Data',
       starredLabel: 'Starred people',
       starredDescription: 'Save starred people for quick access ({count} saved)',

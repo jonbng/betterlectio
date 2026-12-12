@@ -1,4 +1,7 @@
 export const da = {
+  instantNav: {
+    updating: 'Opdaterer…',
+  },
   settings: {
     breadcrumb: 'Indstillinger',
     closeLabel: 'Luk',
@@ -103,6 +106,8 @@ export const da = {
       messagesDescription: "Åbn beskeder i 'Nyeste' mappe som standard",
       lastSchoolLabel: 'Fortsæt til sidst brugte skole',
       lastSchoolDescription: 'Vis knap til hurtigt login på login-siden',
+      instantNavLabel: 'Øjeblikkelig navigation (beta)',
+      instantNavDescription: 'Skift mellem Lektier, Opgaver, Karakterer og Fravær uden at genindlæse siden. Viser seneste data med det samme og opdaterer i baggrunden.',
       dataTitle: 'Data',
       starredLabel: 'Fastgjorte personer',
       starredDescription: 'Gem fastgjorte personer til hurtig adgang ({count} gemt)',

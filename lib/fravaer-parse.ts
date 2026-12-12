@@ -644,6 +644,15 @@ export async function fetchCombinedFravaerData(): Promise<FravaerPageData> {
 // Cache form fields from POST responses so subsequent period changes use fresh ViewState
 let cachedOversigtFields: Record<string, string> | null = null;
 
+/**
+ * Forget cached period-form fields. Instant navigation re-enters the page
+ * without a reload, so the next period change must start from the freshly
+ * swapped-in form instead of a ViewState from an earlier visit.
+ */
+export function resetFravaerFormCache(): void {
+  cachedOversigtFields = null;
+}
+
 function extractFormFields(root: Document | Element): Record<string, string> | null {
   const form = root.querySelector<HTMLFormElement>('#aspnetForm');
   if (!form) return null;

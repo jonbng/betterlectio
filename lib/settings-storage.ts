@@ -36,6 +36,8 @@ const BehaviorSettingsSchema = z.object({
   analyticsOptOut: z.boolean().default(false),
   activityViewMode: z.enum(['modal', 'sheet']).default('modal'),
   opgaveViewMode: z.enum(['modal', 'sheet']).default('sheet'),
+  /** Beta: swap allowlisted read-only pages in place instead of reloading. */
+  instantNavigation: z.boolean().default(false),
 });
 
 const ForsideSettingsSchema = z.object({
@@ -109,6 +111,7 @@ export const SETTINGS_REQUIRING_RELOAD = [
   'schedule.currentTimeIndicator',
   'schedule.currentTimeLabel',
   'schedule.subjectColors',
+  'behavior.instantNavigation',
 ] as const;
 
 /**

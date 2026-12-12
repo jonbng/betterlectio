@@ -28,7 +28,7 @@ import {
   parseComposeFromDOM,
 } from "@/lib/beskeder-thread-parser";
 import { FravaerPage } from "@/components/FravaerPage";
-import { fetchCombinedFravaerData } from "@/lib/fravaer-parse";
+import { fetchCombinedFravaerData, resetFravaerFormCache } from "@/lib/fravaer-parse";
 import { KaraktererPage, parseKaraktererFromDOM } from "@/components/KaraktererPage";
 import { ModulregnskaberPage } from "@/components/ModulregnskaberPage";
 import { LokalerPage } from "@/components/LokalerPage";
@@ -44,7 +44,9 @@ import { ForsideDashboard, parseAktuelInfo, parseLektier, parseBeskeder, parseGe
 import { ForsideSchedulePanel, fetchScheduleWeek } from "@/components/ForsideScheduleCard";
 import { Toaster } from "@/components/ui/sonner";
 import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar";
-import { initPreloading } from "@/lib/preload";
+import { initPreloading, isSafePrefetchUrl } from "@/lib/preload";
+import { installInstantNavigation, purgeInstantNavData, type InstantNavMetric } from "@/lib/instant-nav/controller";
+import { classifyInstantUrl, type InstantTargetPage } from "@/lib/instant-nav/routes";
 import {
   updateProfileCache,
   updateLoginState,
@@ -675,7 +677,7 @@ function restoreNativePage(addedNodes: Element[]) {
  * Run a page injector. On a sync throw or async rejection, report it and
  * fall back to the native Lectio page instead of leaving a broken redesign.
  */
-function safeInject(page: string, fn: () => unknown) {
+function safeInject(page: string, fn: () => unknown): Promise<unknown> | void {
   const container = document.getElementById('il-lectio-content');
   const before = new Set(container ? Array.from(container.children) : []);
   const fail = (err: unknown) => {
@@ -689,7 +691,7 @@ function safeInject(page: string, fn: () => unknown) {
   try {
     const result = fn();
     if (result && typeof (result as Promise<unknown>).catch === 'function') {
-      (result as Promise<unknown>).catch(fail);
+      return (result as Promise<unknown>).catch(fail);
     }
   } catch (err) {
     fail(err);
@@ -754,6 +756,8 @@ function initLayoutUnsafe() {
     window.location.pathname,
   );
   if (isLoginAspx) {
+    // Never keep rendered student data (instant-nav snapshots) past a logout.
+    purgeInstantNavData();
     const hasReturnUrl = new URLSearchParams(window.location.search).has('ReturnUrl');
     if (hasReturnUrl) {
       // Auth redirect in progress, keeping state
@@ -921,7 +925,11 @@ function initLayoutUnsafe() {
       'success',
       performance.now(),
       phDistinctId,
-      pageProps,
+      {
+        ...pageProps,
+        navigation_mode: 'full',
+        instant_nav_enabled: currentSettings.behavior.instantNavigation ?? false,
+      },
     );
     void consumeLifecycleEvents().then((events) => {
       for (const lifecycleEvent of events) {
@@ -1317,6 +1325,8 @@ function layoutAfterRender(
         window.addEventListener(
           "betterlectio:opgaveDeadlinesToggled",
           () => {
+            // Instant navigation may have swapped the schedule away since.
+            if (!/skemany\.aspx|\/skema\/skema1dag\.aspx/i.test(window.location.pathname)) return;
             injectDeadlineBricks();
             refreshDeadlines();
           },
@@ -1336,7 +1346,19 @@ function layoutAfterRender(
       // Initialize preloading for faster navigation
       const schoolId = window.location.pathname.match(/\/lectio\/(\d+)\//)?.[1];
       if (schoolId) {
-        safeStep("initPreloading", () => initPreloading(schoolId));
+        const instantNavEnabled =
+          (settings.behavior.instantNavigation ?? false) &&
+          (settings.interface?.navigationLayout ?? 'sidebar') === 'sidebar';
+        const instantStudentId = getCachedProfile()?.studentId ?? null;
+        safeStep("initPreloading", () => initPreloading(schoolId, {
+          skipHover: instantNavEnabled && instantStudentId
+            ? (href) => Boolean(classifyInstantUrl(href, {
+                origin: window.location.origin,
+                schoolId,
+                ownStudentId: instantStudentId,
+              })?.target)
+            : undefined,
+        }));
 
         // Inject FindSkema page
         if (window.location.pathname.toLowerCase().includes("findskema.aspx")) {
@@ -1476,9 +1498,121 @@ function layoutAfterRender(
       // Inject dark mode into CKEditor iframes (activity/elevfeedback pages)
       safeStep("initCKEditorDarkMode", () => initCKEditorDarkMode());
 
+      if (schoolId) {
+        safeStep("installInstantNavigation", () => maybeInstallInstantNavigation(settings, schoolId));
+      }
+
       console.log("[BetterLectio] Dashboard layout injected");
     }
   }
+}
+
+// ── Instant navigation (beta) ───────────────────────────────────────────
+// Behind `behavior.instantNavigation` (default off). See
+// lib/instant-nav/controller.ts for the swap model and its fallbacks.
+
+/** Clear module-level state of the page being swapped away. */
+function teardownPageGlobals() {
+  if (timeIndicatorIntervalId !== null) {
+    window.clearInterval(timeIndicatorIntervalId);
+    timeIndicatorIntervalId = null;
+  }
+  timeCalibration = null;
+  masonryResizeObserver?.disconnect();
+  masonryResizeObserver = null;
+  if (masonryRelayoutHandler) {
+    window.removeEventListener('betterlectio:relayoutMasonry', masonryRelayoutHandler);
+    masonryRelayoutHandler = null;
+  }
+  // Brick tooltip cards live on <body> (schedule/forside); hide any open one.
+  // Source-only pages are never swapped back in without a reload.
+  for (const id of ['bl-brick-tooltip', 'bl-brick-tooltip-bridge']) {
+    const el = document.getElementById(id);
+    if (el) el.style.display = 'none';
+  }
+}
+
+function runInstantInjector(page: InstantTargetPage, schoolId: string): unknown {
+  switch (page) {
+    case 'lektier':
+      return safeInject('lektier', () => injectLektierPage(schoolId));
+    case 'karakterer':
+      return safeInject('karakterer', () => injectKaraktererPage(schoolId));
+    case 'opgaver':
+      return safeInject('opgaver', () => injectOpgaverPage(schoolId));
+    case 'fravaer':
+      resetFravaerFormCache();
+      return safeInject('fravaer', () => injectFravaerPage(schoolId));
+  }
+}
+
+function reportInstantNavigation(metric: InstantNavMetric, schoolId: string) {
+  const studentId = getCachedProfile()?.studentId;
+  if (!studentId) return;
+  const pathname = window.location.pathname;
+  captureLoadCompleted(
+    // One sample per page and paint mode (cold vs stale-while-revalidate).
+    `instant_nav:${metric.page}:${metric.snapshotHit ? 'swr' : 'cold'}`,
+    metric.outcome === 'success' ? 'success' : 'failure',
+    metric.durationMs,
+    getDistinctId(studentId),
+    {
+      school_id: schoolId,
+      page: getPageSlug(pathname),
+      navigation_mode: 'instant',
+      history_mode: metric.mode,
+      fallback_reason: metric.reason,
+      first_paint_ms: Math.round(metric.firstPaintMs),
+      settled_ms: metric.settledMs !== undefined ? Math.round(metric.settledMs) : undefined,
+      snapshot_hit: metric.snapshotHit,
+      prefetch_hit: metric.prefetchHit,
+      extension_version: safeGetManifest()?.version,
+      // Page path only: never the query string (elevid etc.).
+      $current_url: window.location.origin + pathname,
+      $pathname: pathname,
+    },
+  );
+}
+
+function maybeInstallInstantNavigation(
+  settings: ReturnType<typeof getSettings>,
+  schoolId: string,
+) {
+  if (!(settings.behavior.instantNavigation ?? false)) return;
+  // The horizontal navbar renders a per-page snapshot of Lectio's native
+  // navigation rows; it is not swap-aware yet, so keep full reloads there.
+  if ((settings.interface?.navigationLayout ?? 'sidebar') !== 'sidebar') return;
+  if (!isViewingOwnPage()) return;
+  const studentId = getCachedProfile()?.studentId;
+  if (!studentId) return;
+  installInstantNavigation({
+    schoolId,
+    studentId,
+    inject: runInstantInjector,
+    unmount: (el) => render(null, el),
+    teardownGlobals: teardownPageGlobals,
+    afterSwap: (wrapper) => {
+      scanDOMForHolds(wrapper);
+      replaceHoldCodesInDOM(wrapper, false);
+      pushUrlToHistory();
+      recordAuthenticatedActivity({
+        schoolId,
+        studentId,
+        path: window.location.pathname,
+        timestamp: Date.now(),
+      });
+      void loadTeacherNames(schoolId).then((cache) => {
+        if (cache && wrapper.isConnected) replaceTeacherInitialsInDOM(cache, wrapper);
+      }).catch(() => {});
+    },
+    updateTitle: (fetchedTitle) => {
+      if (fetchedTitle) document.title = fetchedTitle;
+      updatePageTitle();
+    },
+    onMetric: (metric) => reportInstantNavigation(metric, schoolId),
+    isSafePrefetchUrl: (href) => isSafePrefetchUrl(href, window.location.origin),
+    updatingLabel: tLocale('instantNav.updating'),
+  });
 }
 
 function removeActivityTitleTooltip() {
