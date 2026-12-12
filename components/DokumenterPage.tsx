@@ -443,12 +443,12 @@ function DeleteFileButton({ file }: { file: DocFile }) {
 
   const handleDelete = async () => {
     setDeleting(true);
-    const success = await deleteDocument(file.editUrl);
-    if (success) {
+    const outcome = await deleteDocument(file.editUrl);
+    if (outcome === 'landed') {
       toast.success(t('dokumenterPage.success.documentDeleted'));
       window.location.reload();
     } else {
-      toast.error(t('dokumenterPage.errors.deleteFailed'));
+      toast.error(t(outcome === 'unknown' ? 'dokumenterPage.errors.unconfirmed' : 'dokumenterPage.errors.deleteFailed'));
       setDeleting(false);
       setConfirming(false);
     }
@@ -672,12 +672,12 @@ function PreviewOverlay({
   const handleDelete = async () => {
     if (!file.editUrl) return;
     setDeleting(true);
-    const success = await deleteDocument(file.editUrl);
-    if (success) {
+    const outcome = await deleteDocument(file.editUrl);
+    if (outcome === 'landed') {
       toast.success(t('dokumenterPage.success.documentDeleted'));
       window.location.reload();
     } else {
-      toast.error(t('dokumenterPage.errors.deleteFailed'));
+      toast.error(t(outcome === 'unknown' ? 'dokumenterPage.errors.unconfirmed' : 'dokumenterPage.errors.deleteFailed'));
       setDeleting(false);
       setConfirmDelete(false);
     }
@@ -817,11 +817,11 @@ function AffiliationRow({
 
   const handleRemove = async () => {
     setRemoving(true);
-    const success = await removeAffiliation(detail, affiliation.rowIndex);
-    if (success) {
+    const outcome = await removeAffiliation(detail, affiliation.rowIndex);
+    if (outcome === 'landed') {
       onRemoved();
     } else {
-      toast.error(t('dokumenterPage.errors.removeSharingFailed'));
+      toast.error(t(outcome === 'unknown' ? 'dokumenterPage.errors.unconfirmed' : 'dokumenterPage.errors.removeSharingFailed'));
       setRemoving(false);
     }
   };
@@ -904,12 +904,12 @@ function EditDocumentModal({
   const handleSave = async () => {
     if (!detail) return;
     setSaving(true);
-    const success = await saveDocumentEdits(detail, comment, isPublic);
-    if (success) {
+    const outcome = await saveDocumentEdits(detail, comment, isPublic);
+    if (outcome === 'landed') {
       toast.success(t('dokumenterPage.success.documentSaved'));
       onSaved();
     } else {
-      toast.error(t('dokumenterPage.errors.saveFailed'));
+      toast.error(t(outcome === 'unknown' ? 'dokumenterPage.errors.unconfirmed' : 'dokumenterPage.errors.saveFailed'));
       setSaving(false);
     }
   };
@@ -917,12 +917,12 @@ function EditDocumentModal({
   const handleDelete = async () => {
     if (!file.editUrl) return;
     setDeleting(true);
-    const success = await deleteDocument(file.editUrl);
-    if (success) {
+    const outcome = await deleteDocument(file.editUrl);
+    if (outcome === 'landed') {
       toast.success(t('dokumenterPage.success.documentDeleted'));
       onDeleted();
     } else {
-      toast.error(t('dokumenterPage.errors.deleteFailed'));
+      toast.error(t(outcome === 'unknown' ? 'dokumenterPage.errors.unconfirmed' : 'dokumenterPage.errors.deleteFailed'));
       setDeleting(false);
       setConfirmDelete(false);
     }
@@ -1164,12 +1164,12 @@ function EditFolderModal({
   const handleSave = async () => {
     if (!detail || !name.trim()) return;
     setSaving(true);
-    const success = await saveFolderEdits(detail, name.trim(), comment, isPublic);
-    if (success) {
+    const outcome = await saveFolderEdits(detail, name.trim(), comment, isPublic);
+    if (outcome === 'landed') {
       toast.success(t('dokumenterPage.success.folderSaved'));
       onSaved();
     } else {
-      toast.error(t('dokumenterPage.errors.saveFolderFailed'));
+      toast.error(t(outcome === 'unknown' ? 'dokumenterPage.errors.unconfirmed' : 'dokumenterPage.errors.saveFolderFailed'));
       setSaving(false);
     }
   };
@@ -1177,12 +1177,12 @@ function EditFolderModal({
   const handleDelete = async () => {
     if (!detail) return;
     setDeleting(true);
-    const success = await deleteFolder(detail);
-    if (success) {
+    const outcome = await deleteFolder(detail);
+    if (outcome === 'landed') {
       toast.success(t('dokumenterPage.success.folderDeleted'));
       onDeleted();
     } else {
-      toast.error(t('dokumenterPage.errors.deleteFailed'));
+      toast.error(t(outcome === 'unknown' ? 'dokumenterPage.errors.unconfirmed' : 'dokumenterPage.errors.deleteFailed'));
       setDeleting(false);
       setConfirmDelete(false);
     }
@@ -1410,12 +1410,12 @@ function DropZone({
       setIsUploading(true);
       setUploadFileName(file.name);
 
-      const success = await uploadDocumentToFolder(file, folderId, schoolId);
-      if (success) {
+      const outcome = await uploadDocumentToFolder(file, folderId, schoolId);
+      if (outcome === 'landed') {
         toast.success(t('dokumenterPage.success.fileUploaded', { name: file.name }));
         window.location.reload();
       } else {
-        toast.error(t('dokumenterPage.errors.uploadFailed'));
+        toast.error(t(outcome === 'unknown' ? 'dokumenterPage.errors.unconfirmed' : 'dokumenterPage.errors.uploadFailed'));
         setIsUploading(false);
         setUploadFileName('');
       }
@@ -1681,21 +1681,16 @@ export function DokumenterPage({
     async (file: File) => {
       if (!currentFolder.folderId) return;
       setIsUploading(true);
-      const success = await uploadDocumentToFolder(
+      const outcome = await uploadDocumentToFolder(
         file,
         currentFolder.folderId,
         schoolId,
-        (status) => {
-          if (status === 'error') {
-            toast.error(t('dokumenterPage.errors.uploadFailed'));
-            setIsUploading(false);
-          }
-        },
       );
-      if (success) {
+      if (outcome === 'landed') {
         toast.success(t('dokumenterPage.success.fileUploaded', { name: file.name }));
         window.location.reload();
       } else {
+        toast.error(t(outcome === 'unknown' ? 'dokumenterPage.errors.unconfirmed' : 'dokumenterPage.errors.uploadFailed'));
         setIsUploading(false);
       }
     },
@@ -1722,17 +1717,17 @@ export function DokumenterPage({
   const handleCreateFolder = useCallback(async () => {
     if (!folderName.trim() || !currentFolder.folderId) return;
     setIsCreatingFolder(true);
-    const success = await createDocumentFolder(
+    const outcome = await createDocumentFolder(
       folderName.trim(),
       currentFolder.folderId,
       schoolId,
       folderComment.trim() || undefined,
     );
-    if (success) {
+    if (outcome === 'landed') {
       toast.success(t('dokumenterPage.success.folderCreated', { name: folderName.trim() }));
       window.location.reload();
     } else {
-      toast.error(t('dokumenterPage.errors.createFolderFailed'));
+      toast.error(t(outcome === 'unknown' ? 'dokumenterPage.errors.unconfirmed' : 'dokumenterPage.errors.createFolderFailed'));
       setIsCreatingFolder(false);
     }
   }, [folderName, folderComment, currentFolder.folderId, schoolId]);

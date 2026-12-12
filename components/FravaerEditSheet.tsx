@@ -79,10 +79,14 @@ export function FravaerEditSheet({ open, onOpenChange, record, onSaved }: Fravae
 
     setSubmitting(true);
     try {
-      const success = await submitEditReason(formData, selectedAarsag, note);
-      if (success) {
+      const outcome = await submitEditReason(formData, selectedAarsag, note);
+      if (outcome === 'landed') {
         toast.success(t('fravaerEditSheet.success'));
         onOpenChange(false);
+        onSaved();
+      } else if (outcome === 'unknown') {
+        // May have been saved: refresh the list so the real state is shown.
+        toast.warning(t('fravaerEditSheet.maybeSaved'));
         onSaved();
       } else {
         toast.error(t('fravaerEditSheet.saveError'));

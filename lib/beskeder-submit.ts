@@ -22,6 +22,7 @@ import type {
   ComposeFormData,
 } from './beskeder-thread-parser';
 import { lectioFetch } from '@/lib/lectio-fetch';
+import { isWriteOutcomeUnknown } from './write-verify';
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -85,10 +86,9 @@ function collectSelectedThreadFields(doc: Document = document): Record<string, s
 }
 
 function handleError(err: unknown): SubmitResult<never> {
-  if (err instanceof Error) {
-    if (err.message === 'Submission timeout') {
-      return { success: false, error: { kind: 'timeout' } };
-    }
+  // 'timeout' means "may have been sent": the UI must verify before a resend.
+  if (isWriteOutcomeUnknown(err)) {
+    return { success: false, error: { kind: 'timeout' } };
   }
   captureException(err, undefined, { source: 'beskeder-submit' });
   const msg = err instanceof Error ? err.message : String(err);
@@ -783,6 +783,52 @@ export function refreshThreadViaIframe(
       };
     } catch (err) {
       return handleError(err);
+    }
+  });
+}
+
+// ── Write verification ─────────────────────────────────────────────────
+
+const SENT_FOLDER_ID = '-80';
+
+function findSelectedFolderId(folders: BeskedFolder[]): string | null {
+  for (const f of folders) {
+    if (f.isSelected) return f.id;
+    const child = findSelectedFolderId(f.children ?? []);
+    if (child) return child;
+  }
+  return null;
+}
+
+/**
+ * Reads "Sendte beskeder" straight from Lectio so a send whose outcome is
+ * unknown can be verified before a resend is offered. Read-only: a GET, plus a
+ * folder-switch navigation postback when Lectio's session still points at
+ * another folder. Returns null when Lectio could not be read.
+ */
+export function fetchSentThreadsForVerification(schoolId: string): Promise<BeskedThread[] | null> {
+  return withMutex(async () => {
+    try {
+      const url = new URL(`/lectio/${schoolId}/beskeder2.aspx`, window.location.origin);
+      url.searchParams.set('mappeid', SENT_FOLDER_ID);
+      const resp = await lectioFetch(url.href, { credentials: 'include', lane: 'user', cache: 'no-store' });
+      if (!resp.ok) return null;
+      const doc = new DOMParser().parseFromString(await resp.text(), 'text/html');
+      if (isSessionExpired(doc)) return null;
+      if (findSelectedFolderId(parseFoldersFromDOM(doc)) === SENT_FOLDER_ID) return parseThreadsFromDOM(doc);
+
+      const state = parseNewFormState(doc);
+      if (!state) return null;
+      const switched = await postFormViaHiddenIframe(state.action, buildFields(state, {
+        __EVENTTARGET: 's$m$Content$Content$ListGridSelectionTree',
+        __EVENTARGUMENT: SENT_FOLDER_ID,
+      }));
+      if (isSessionExpired(switched)) return null;
+      if (findSelectedFolderId(parseFoldersFromDOM(switched)) !== SENT_FOLDER_ID) return null;
+      return parseThreadsFromDOM(switched);
+    } catch (err) {
+      if (!isWriteOutcomeUnknown(err)) captureException(err, undefined, { source: 'beskeder-verify-sent' });
+      return null;
     }
   });
 }

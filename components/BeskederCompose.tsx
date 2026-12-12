@@ -5,6 +5,7 @@ import { type ComposeFormData, type ComposeRecipient, shouldSkipSignature } from
 import { doPostBack, parseFormTokens } from '@/lib/beskeder-parser';
 import {
   sendMessageViaIframe,
+  fetchSentThreadsForVerification,
   isEmptyMessageBody,
   addRecipientViaIframe,
   removeRecipientViaIframe,
@@ -24,6 +25,7 @@ import { cn } from '@/lib/utils';
 import { getDisplayNameFromLookupId, getNameAliasesFromLookupId, getPictureUrlFromLookupId, useSchoolStudents } from '@/lib/supabase/student-lookup';
 import { useTranslation } from '@/lib/i18n';
 import { keyEventRoot } from '@/lib/key-events';
+import { composeLanded, type WriteOutcome } from '@/lib/write-verify';
 
 interface BeskederComposePageProps {
   data: ComposeFormData;
@@ -68,6 +70,8 @@ export function BeskederComposePage({ data, schoolId }: BeskederComposePageProps
     return { tokens, action };
   });
   const { studentsMap } = useSchoolStudents(schoolId);
+  /** Set when a send may have landed but Lectio could not be re-read. */
+  const pendingComposeCheckRef = useRef<{ subject: string; startedAt: Date; rechecked: boolean } | null>(null);
 
   // ASP.NET checkboxes aren't included in `parseFormTokens` (hidden-only), and
   // they only appear in POST data when checked. If we don't inject the current
@@ -374,10 +378,41 @@ export function BeskederComposePage({ data, schoolId }: BeskederComposePageProps
     }
   }, [data.cancelPostbackTarget, schoolId]);
 
-  const handleSend = useCallback(() => {
+  /** Re-reads "Sendte beskeder" and looks for the message just sent. */
+  const verifyComposeLanded = useCallback(async (subject: string, startedAt: Date): Promise<WriteOutcome> => {
+    const threads = await fetchSentThreadsForVerification(schoolId);
+    if (!threads) return 'unknown';
+    return composeLanded(threads, subject, startedAt) ? 'landed' : 'not_landed';
+  }, [schoolId]);
+
+  const goToSentMessage = useCallback(() => {
+    // Signal BeskederPage to auto-open the first (newest) thread
+    sessionStorage.setItem('bl-autoopen-thread', 'first');
+    window.location.href = `${window.location.origin}/lectio/${schoolId}/beskeder2.aspx?mappeid=-70`;
+  }, [schoolId]);
+
+  const handleSend = useCallback(async () => {
     if (sending) return;
     setSending(true);
     setError(null);
+
+    // A previous attempt may have landed: look in "Sendte beskeder" first.
+    const pending = pendingComposeCheckRef.current;
+    if (pending) {
+      const outcome = await verifyComposeLanded(pending.subject, pending.startedAt);
+      if (outcome === 'landed') {
+        pendingComposeCheckRef.current = null;
+        goToSentMessage();
+        return;
+      }
+      if (outcome === 'unknown' && !pending.rechecked) {
+        pending.rechecked = true;
+        setSending(false);
+        setError(t('beskeder.errors.sendMaybeSent'));
+        return;
+      }
+      pendingComposeCheckRef.current = null; // confirmed absent, or insisted twice
+    }
 
     // Force-sync WYSIWYG editor
     let finalBody = bodyBBCode;
@@ -395,7 +430,8 @@ export function BeskederComposePage({ data, schoolId }: BeskederComposePageProps
     const contextIds = recipientsWithContext.map((r) => r.contextId);
     const skipSig = shouldSkipSignature(document, contextIds);
 
-    sendMessageViaIframe(
+    const startedAt = new Date();
+    const result = await sendMessageViaIframe(
       formStateWithNoReply(formState),
       sendTarget,
       titleFieldName,
@@ -403,17 +439,32 @@ export function BeskederComposePage({ data, schoolId }: BeskederComposePageProps
       title,
       finalBody,
       skipSig,
-    ).then((result) => {
-      if (result.success) {
-        // Signal BeskederPage to auto-open the first (newest) thread
-        sessionStorage.setItem('bl-autoopen-thread', 'first');
-        window.location.href = `${window.location.origin}/lectio/${schoolId}/beskeder2.aspx?mappeid=-70`;
-      } else {
-        setSending(false);
-        setError(formatSendError(result.error, t));
-      }
-    });
-  }, [sending, title, bodyBBCode, formState, formStateWithNoReply, sendTarget, titleFieldName, bodyFieldName, schoolId, recipientsWithContext, t]);
+    );
+    if (result.success) {
+      goToSentMessage();
+      return;
+    }
+    if (result.error.kind !== 'timeout' && result.error.kind !== 'parse_failure') {
+      setSending(false);
+      setError(formatSendError(result.error, t));
+      return;
+    }
+
+    // Timed out or unconfirmed: the message may have been sent. Look in
+    // "Sendte beskeder" before offering a resend — never re-send blindly.
+    const outcome = await verifyComposeLanded(title, startedAt);
+    if (outcome === 'landed') {
+      goToSentMessage();
+      return;
+    }
+    setSending(false);
+    if (outcome === 'not_landed') {
+      setError(t('beskeder.errors.sendNotSent'));
+    } else {
+      pendingComposeCheckRef.current = { subject: title, startedAt, rechecked: false };
+      setError(t('beskeder.errors.sendMaybeSent'));
+    }
+  }, [sending, title, bodyBBCode, formState, formStateWithNoReply, sendTarget, titleFieldName, bodyFieldName, recipientsWithContext, verifyComposeLanded, goToSentMessage, t]);
 
   const handleRemoveRecipient = useCallback((targetAndArg: string) => {
     // Format: "eventTarget:eventArgument" (e.g. "s$m$...GV:DEL$0")

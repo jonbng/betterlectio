@@ -10,9 +10,100 @@
 // This preserves ASP.NET's __EVENTVALIDATION, ViewState, and session
 // cookies exactly as Lectio expects.
 
+//
+// Write safety: every action reports its REAL outcome (`WriteOutcome`). After
+// the POST, Lectio's answer is checked for validation errors and the page
+// state is re-read (the document/folder is gone, the comment is saved, the
+// new file is listed…). A timed-out submit is never reported as success or
+// plain failure — it is verified, and 'unknown' when Lectio can't be re-read.
+
 import { uploadFileToLectio } from './beskeder-submit';
-import { postFormViaHiddenIframe, parseFormTokensFromDoc } from './iframe-post';
-import { lectioExclusive } from './lectio-fetch';
+import { isSessionExpired } from './iframe-post';
+import { lectioExclusive, lectioFetch } from './lectio-fetch';
+import { sanitizeLectioUploadFilename } from './lectio-file-upload';
+import { findFolderById, parseDocumentGrid, parseFolderTree } from './dokumenter-parser';
+import {
+  WriteOutcomeUnknownError,
+  findPostbackError,
+  isWriteOutcomeUnknown,
+  normalizeFormValue,
+  type WriteOutcome,
+} from './write-verify';
+
+/** A failure before anything was submitted to Lectio. */
+class NotSentError extends Error {}
+
+/** GET a Lectio page for verification. Null when it could not be read. */
+async function fetchLectioDoc(url: string): Promise<Document | null> {
+  try {
+    const resp = await lectioFetch(new URL(url, window.location.origin).href, {
+      credentials: 'include', lane: 'user', cache: 'no-store',
+    });
+    if (resp.type === 'opaqueredirect') return null;
+    const doc = new DOMParser().parseFromString(await resp.text(), 'text/html');
+    return isSessionExpired(doc) ? null : doc;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Run a write and decide its outcome. `write` returns Lectio's final answer;
+ * `verify` re-reads the page state: true = the change is there, false = it is
+ * not, null = unreadable.
+ */
+export async function runVerifiedWrite(
+  write: () => Promise<Document | null>,
+  verify: () => Promise<boolean | null>,
+): Promise<WriteOutcome> {
+  try {
+    const doc = await write();
+    if (doc && (findPostbackError(doc) || isSessionExpired(doc))) return 'not_landed';
+  } catch (err) {
+    if (err instanceof NotSentError) return 'not_landed';
+    if (!isWriteOutcomeUnknown(err)) console.error('[BetterLectio] Document action failed:', err);
+    // Fall through: the POST may still have landed.
+  }
+  let verified: boolean | null = null;
+  try {
+    verified = await verify();
+  } catch {
+    verified = null;
+  }
+  if (verified === null) return 'unknown';
+  return verified ? 'landed' : 'not_landed';
+}
+
+function documentsOverviewUrl(schoolId: string, folderId: string): string {
+  const url = new URL(`/lectio/${schoolId}/DokumentOversigt.aspx`, window.location.origin);
+  const elevid = new URL(window.location.href).searchParams.get('elevid');
+  if (elevid) url.searchParams.set('elevid', elevid);
+  url.searchParams.set('folderid', folderId);
+  return url.href;
+}
+
+function folderEditUrl(schoolId: string, folderId: string): string {
+  const url = new URL(`/lectio/${schoolId}/DokumentFolderRediger.aspx`, window.location.origin);
+  url.searchParams.set('folderid', folderId);
+  return url.href;
+}
+
+function sameName(a: string, b: string): boolean {
+  const n = (v: string) => v.normalize('NFC').trim().toLowerCase();
+  return n(a) === n(b);
+}
+
+/** Folder still present on its edit page? (name field filled = exists). */
+function folderStillExists(doc: Document, name: string): boolean {
+  const nameInput = doc.querySelector<HTMLInputElement>('#m_Content_EditFolderName_tb, input[name$="$EditFolderName$tb"]');
+  const value = nameInput?.value ?? nameInput?.getAttribute('value') ?? '';
+  return !!value.trim() && (!name || sameName(value, name));
+}
+
+/** Document still present on its edit page? */
+function documentStillExists(doc: Document): boolean {
+  return !!doc.querySelector('#m_Content_GetDocumentlink')?.textContent?.trim();
+}
 
 // ── Helpers ─────────────────────────────────────────────────────────────
 
@@ -107,14 +198,16 @@ function submitIframeFormNow(
 
     const timer = setTimeout(() => {
       iframe.remove();
-      reject(new Error('Submit timeout'));
+      // Submitted but unanswered: the change may have landed. Callers verify.
+      reject(new WriteOutcomeUnknownError('Submit timeout', 'timeout'));
     }, timeoutMs);
 
     iframe.addEventListener('load', function onLoad() {
       iframe.removeEventListener('load', onLoad);
       try {
         const responseDoc = iframe.contentDocument;
-        if (!responseDoc) throw new Error('No response document');
+        // Cross-origin = the browser's own error page after submitting.
+        if (!responseDoc) throw new WriteOutcomeUnknownError('No response document', 'network_error_page');
         clearTimeout(timer);
         resolve(responseDoc);
       } catch (err) {
@@ -175,45 +268,74 @@ export async function uploadDocumentToFolder(
   folderId: string,
   schoolId: string,
   onStatus?: (status: 'uploading' | 'saving' | 'done' | 'error') => void,
-): Promise<boolean> {
-  try {
-    // Step 1: Upload file blob
-    onStatus?.('uploading');
-    const serializedId = await uploadFileToLectio(file, schoolId);
+): Promise<WriteOutcome> {
+  const overviewUrl = documentsOverviewUrl(schoolId, folderId);
+  const uploadedName = sanitizeLectioUploadFilename(file.name);
+  const snapshot = (doc: Document) => {
+    const files = parseDocumentGrid(doc).files;
+    return {
+      total: files.length,
+      named: files.filter((f) => sameName(f.name, uploadedName) || sameName(f.name, file.name)).length,
+    };
+  };
+  // Snapshot the folder first so an older file with the same name is not
+  // mistaken for this upload.
+  const beforeDoc = await fetchLectioDoc(overviewUrl);
+  const before = beforeDoc ? snapshot(beforeDoc) : null;
 
-    // Step 2: Load the new-document page in a hidden iframe
-    onStatus?.('saving');
-    const editPageUrl = new URL(
-      `/lectio/${schoolId}/dokumentrediger.aspx`,
-      window.location.origin,
-    );
-    editPageUrl.searchParams.set('folderid', folderId);
+  const outcome = await runVerifiedWrite(
+    async () => {
+      // Step 1: Upload file blob (creates no document on its own)
+      onStatus?.('uploading');
+      let serializedId: string;
+      try {
+        serializedId = await uploadFileToLectio(file, schoolId);
+      } catch (err) {
+        console.error('[BetterLectio] Document upload failed:', err);
+        throw new NotSentError('upload failed');
+      }
 
-    const { doc, iframe } = await loadInIframe(editPageUrl.href);
+      // Step 2: Load the new-document page in a hidden iframe
+      onStatus?.('saving');
+      const editPageUrl = new URL(`/lectio/${schoolId}/dokumentrediger.aspx`, window.location.origin);
+      editPageUrl.searchParams.set('folderid', folderId);
+      let iframe: HTMLIFrameElement;
+      try {
+        ({ iframe } = await loadInIframe(editPageUrl.href));
+      } catch {
+        throw new NotSentError('edit page did not load');
+      }
 
-    // Step 3: Set the document chooser field and submit
-    const responseDoc = await submitIframeForm(iframe, {
-      '__EVENTTARGET': 'm$Content$docChooser',
-      '__EVENTARGUMENT': 'documentId',
-      'm$Content$docChooser$selectedDocumentId': JSON.stringify({ serializedId }),
-      'm$Content$EditDocComments$tb': '',
-    });
+      try {
+        // Step 3: Set the document chooser field and submit
+        const chooserDoc = await submitIframeForm(iframe, {
+          '__EVENTTARGET': 'm$Content$docChooser',
+          '__EVENTARGUMENT': 'documentId',
+          'm$Content$docChooser$selectedDocumentId': JSON.stringify({ serializedId }),
+          'm$Content$EditDocComments$tb': '',
+        });
+        if (findPostbackError(chooserDoc)) throw new NotSentError('document chooser rejected');
 
-    // Step 4: Now save — the iframe has the updated page after chooser postback
-    // We need to submit again with the save target
-    await submitIframeForm(iframe, {
-      '__EVENTTARGET': 'm$Content$SaveButtonsRow$svbtn',
-      '__EVENTARGUMENT': '',
-    });
-
-    iframe.remove();
-    onStatus?.('done');
-    return true;
-  } catch (err) {
-    console.error('[BetterLectio] Document upload failed:', err);
-    onStatus?.('error');
-    return false;
-  }
+        // Step 4: Save — the iframe has the updated page after the chooser postback
+        return await submitIframeForm(iframe, {
+          '__EVENTTARGET': 'm$Content$SaveButtonsRow$svbtn',
+          '__EVENTARGUMENT': '',
+        });
+      } finally {
+        iframe.remove();
+      }
+    },
+    async () => {
+      const doc = await fetchLectioDoc(overviewUrl);
+      if (!doc) return null;
+      const after = snapshot(doc);
+      if (!before) return after.named > 0 ? null : false; // no baseline: a match could be an older file
+      // Lectio may list the file under a rewritten name: a new row counts too.
+      return after.named > before.named || after.total > before.total;
+    },
+  );
+  onStatus?.(outcome === 'landed' ? 'done' : 'error');
+  return outcome;
 }
 
 // ── Folder Creation ─────────────────────────────────────────────────────
@@ -223,43 +345,48 @@ export async function createDocumentFolder(
   parentFolderId: string,
   schoolId: string,
   comment?: string,
-): Promise<boolean> {
-  try {
-    const folderUrl = new URL(
-      `/lectio/${schoolId}/DokumentFolderRediger.aspx`,
-      window.location.origin,
-    );
-    folderUrl.searchParams.set('parentfolderid', parentFolderId);
+): Promise<WriteOutcome> {
+  const overviewUrl = documentsOverviewUrl(schoolId, parentFolderId);
+  const countNamed = (doc: Document): number | null => {
+    const parent = findFolderById(parseFolderTree(doc), parentFolderId);
+    return parent ? parent.children.filter((c) => sameName(c.name, folderName)).length : null;
+  };
+  const beforeDoc = await fetchLectioDoc(overviewUrl);
+  const before = beforeDoc ? countNamed(beforeDoc) : null;
 
-    const { doc, iframe } = await loadInIframe(folderUrl.href);
-
-    // Find the name text input field name
-    const nameInput = doc.querySelector<HTMLInputElement>(
-      'input[type="text"][name*="Content"]',
-    );
-    const nameFieldName = nameInput?.name ?? 'm$Content$FolderNameTB$tb';
-
-    const fields: Record<string, string> = {
-      [nameFieldName]: folderName,
-      '__EVENTTARGET': 'm$Content$SaveButtonsRow$svbtn',
-      '__EVENTARGUMENT': '',
-    };
-
-    // Set comment if a textarea exists
-    const commentTextarea = doc.querySelector<HTMLTextAreaElement>(
-      'textarea[name*="Content"]',
-    );
-    if (commentTextarea) {
-      fields[commentTextarea.name] = comment ?? '';
-    }
-
-    await submitIframeForm(iframe, fields);
-    iframe.remove();
-    return true;
-  } catch (err) {
-    console.error('[BetterLectio] Folder creation failed:', err);
-    return false;
-  }
+  return runVerifiedWrite(
+    async () => {
+      const folderUrl = new URL(`/lectio/${schoolId}/DokumentFolderRediger.aspx`, window.location.origin);
+      folderUrl.searchParams.set('parentfolderid', parentFolderId);
+      let loaded: { doc: Document; iframe: HTMLIFrameElement };
+      try {
+        loaded = await loadInIframe(folderUrl.href);
+      } catch {
+        throw new NotSentError('folder page did not load');
+      }
+      const { doc, iframe } = loaded;
+      try {
+        const nameInput = doc.querySelector<HTMLInputElement>('input[type="text"][name*="Content"]');
+        const nameFieldName = nameInput?.name ?? 'm$Content$FolderNameTB$tb';
+        const fields: Record<string, string> = {
+          [nameFieldName]: folderName,
+          '__EVENTTARGET': 'm$Content$SaveButtonsRow$svbtn',
+          '__EVENTARGUMENT': '',
+        };
+        const commentTextarea = doc.querySelector<HTMLTextAreaElement>('textarea[name*="Content"]');
+        if (commentTextarea) fields[commentTextarea.name] = comment ?? '';
+        return await submitIframeForm(iframe, fields);
+      } finally {
+        iframe.remove();
+      }
+    },
+    async () => {
+      const doc = await fetchLectioDoc(overviewUrl);
+      const after = doc ? countNamed(doc) : null;
+      if (after === null) return null;
+      return after > (before ?? 0);
+    },
+  );
 }
 
 // ── Folder Detail (for edit modal) ──────────────────────────────────────
@@ -273,6 +400,8 @@ export interface FolderDetail {
   commentFieldName: string;
   publicFieldName: string;
   deleteTarget: string;
+  /** DokumentFolderRediger URL, re-read to verify saves/deletes. */
+  editUrl: string;
   _iframe: HTMLIFrameElement;
 }
 
@@ -327,6 +456,7 @@ export async function fetchFolderDetail(
       commentFieldName,
       publicFieldName,
       deleteTarget,
+      editUrl: url.href,
       _iframe: iframe,
     };
   } catch (err) {
@@ -340,43 +470,55 @@ export async function saveFolderEdits(
   newName: string,
   newComment: string,
   newIsPublic: boolean,
-): Promise<boolean> {
-  try {
-    // Set the checkbox directly in the iframe DOM (can't do via submitIframeForm value)
-    const doc = detail._iframe.contentDocument;
-    if (doc) {
+): Promise<WriteOutcome> {
+  return runVerifiedWrite(
+    async () => {
+      // Set the checkbox directly in the iframe DOM (can't do via submitIframeForm value)
+      const doc = detail._iframe.contentDocument;
+      if (!doc) throw new NotSentError('iframe lost');
       const cb = doc.querySelector<HTMLInputElement>(`[name="${CSS.escape(detail.publicFieldName)}"]`);
       if (cb) cb.checked = newIsPublic;
-    }
-
-    const fields: Record<string, string> = {
-      [detail.nameFieldName]: newName,
-      [detail.commentFieldName]: newComment,
-      '__EVENTTARGET': 'm$Content$SaveButtonsRow$svbtn',
-      '__EVENTARGUMENT': '',
-    };
-
-    await submitIframeForm(detail._iframe, fields);
-    detail._iframe.remove();
-    return true;
-  } catch (err) {
-    console.error('[BetterLectio] Failed to save folder edits:', err);
-    return false;
-  }
+      try {
+        return await submitIframeForm(detail._iframe, {
+          [detail.nameFieldName]: newName,
+          [detail.commentFieldName]: newComment,
+          '__EVENTTARGET': 'm$Content$SaveButtonsRow$svbtn',
+          '__EVENTARGUMENT': '',
+        });
+      } finally {
+        detail._iframe.remove();
+      }
+    },
+    async () => {
+      const doc = await fetchLectioDoc(detail.editUrl);
+      if (!doc) return null;
+      const nameInput = doc.querySelector<HTMLInputElement>('#m_Content_EditFolderName_tb');
+      if (!nameInput) return null;
+      const commentEl = doc.querySelector<HTMLTextAreaElement>('#m_Content_EditFolderComments');
+      const comment = commentEl?.value ?? commentEl?.textContent ?? '';
+      return sameName(nameInput.value, newName)
+        && normalizeFormValue(comment) === normalizeFormValue(newComment);
+    },
+  );
 }
 
-export async function deleteFolder(detail: FolderDetail): Promise<boolean> {
-  try {
-    await submitIframeForm(detail._iframe, {
-      '__EVENTTARGET': detail.deleteTarget,
-      '__EVENTARGUMENT': '',
-    });
-    detail._iframe.remove();
-    return true;
-  } catch (err) {
-    console.error('[BetterLectio] Failed to delete folder:', err);
-    return false;
-  }
+export async function deleteFolder(detail: FolderDetail): Promise<WriteOutcome> {
+  return runVerifiedWrite(
+    async () => {
+      try {
+        return await submitIframeForm(detail._iframe, {
+          '__EVENTTARGET': detail.deleteTarget,
+          '__EVENTARGUMENT': '',
+        });
+      } finally {
+        detail._iframe.remove();
+      }
+    },
+    async () => {
+      const doc = await fetchLectioDoc(detail.editUrl);
+      return doc ? !folderStillExists(doc, detail.name) : null;
+    },
+  );
 }
 
 // ── Document Detail (for edit modal) ────────────────────────────────────
@@ -480,50 +622,58 @@ export async function fetchDocumentDetail(
   }
 }
 
-// ── Remove Affiliation ──────────────────────────────────────────────────
+// ── Affiliations ────────────────────────────────────────────────────────
+
+function countAffiliations(doc: Document): number {
+  return Math.max(0, doc.querySelectorAll('#m_Content_AffiliationsGV tr').length - 1);
+}
 
 /**
  * Remove an affiliation row from the document. After removal, the iframe
  * reloads with the updated page — call fetchDocumentDetail again to
- * get fresh affiliations.
+ * get fresh affiliations. Verified by the affiliation count shrinking.
  */
 export async function removeAffiliation(
   detail: DocumentDetail,
   rowIndex: number,
-): Promise<boolean> {
-  try {
-    await submitIframeForm(detail._iframe, {
-      '__EVENTTARGET': 'm$Content$AffiliationsGV',
-      '__EVENTARGUMENT': `DEL$${rowIndex}`,
-    });
-    return true;
-  } catch (err) {
-    console.error('[BetterLectio] Failed to remove affiliation:', err);
-    return false;
-  }
+): Promise<WriteOutcome> {
+  const before = detail.affiliations.length;
+  let after: number | null = null;
+  return runVerifiedWrite(
+    async () => {
+      const doc = await submitIframeForm(detail._iframe, {
+        '__EVENTTARGET': 'm$Content$AffiliationsGV',
+        '__EVENTARGUMENT': `DEL$${rowIndex}`,
+      });
+      after = countAffiliations(doc);
+      return doc;
+    },
+    async () => (after === null ? null : after < before),
+  );
 }
-
-// ── Add Affiliation ─────────────────────────────────────────────────────
 
 /**
  * Add an affiliation by setting the search input value and triggering
- * the "Tilføj" button postback inside the iframe.
+ * the "Tilføj" button postback inside the iframe. Verified by the count growing.
  */
 export async function addAffiliation(
   detail: DocumentDetail,
   entityId: string,
-): Promise<boolean> {
-  try {
-    await submitIframeForm(detail._iframe, {
-      'm$Content$EditDocRelatedAddDD$inpid': entityId,
-      '__EVENTTARGET': 'm$Content$EditDocRelatedAddButton',
-      '__EVENTARGUMENT': '',
-    });
-    return true;
-  } catch (err) {
-    console.error('[BetterLectio] Failed to add affiliation:', err);
-    return false;
-  }
+): Promise<WriteOutcome> {
+  const before = detail.affiliations.length;
+  let after: number | null = null;
+  return runVerifiedWrite(
+    async () => {
+      const doc = await submitIframeForm(detail._iframe, {
+        'm$Content$EditDocRelatedAddDD$inpid': entityId,
+        '__EVENTTARGET': 'm$Content$EditDocRelatedAddButton',
+        '__EVENTARGUMENT': '',
+      });
+      after = countAffiliations(doc);
+      return doc;
+    },
+    async () => (after === null ? null : after > before),
+  );
 }
 
 // ── Save Document Edits ─────────────────────────────────────────────────
@@ -532,36 +682,35 @@ export async function saveDocumentEdits(
   detail: DocumentDetail,
   newComment: string,
   newIsPublic: boolean,
-): Promise<boolean> {
-  try {
-    const doc = detail._iframe.contentDocument;
-    if (!doc) throw new Error('Iframe lost');
-
-    // Set comment
-    const commentEl = doc.querySelector<HTMLTextAreaElement>(
-      `[name="${CSS.escape(detail.commentFieldName)}"]`,
-    );
-    if (commentEl) commentEl.value = newComment;
-
-    // Set public checkbox
-    const publicEl = doc.querySelector<HTMLInputElement>(
-      `[name="${CSS.escape(detail.publicFieldName)}"]`,
-    );
-    if (publicEl) publicEl.checked = newIsPublic;
-
-    // Submit save
-    await submitIframeForm(detail._iframe, {
-      '__EVENTTARGET': 'm$Content$SaveButtonsRow$svbtn',
-      '__EVENTARGUMENT': '',
-      [detail.commentFieldName]: newComment,
-    });
-
-    detail._iframe.remove();
-    return true;
-  } catch (err) {
-    console.error('[BetterLectio] Failed to save document edits:', err);
-    return false;
-  }
+): Promise<WriteOutcome> {
+  return runVerifiedWrite(
+    async () => {
+      const doc = detail._iframe.contentDocument;
+      if (!doc) throw new NotSentError('iframe lost');
+      const commentEl = doc.querySelector<HTMLTextAreaElement>(`[name="${CSS.escape(detail.commentFieldName)}"]`);
+      if (commentEl) commentEl.value = newComment;
+      const publicEl = doc.querySelector<HTMLInputElement>(`[name="${CSS.escape(detail.publicFieldName)}"]`);
+      if (publicEl) publicEl.checked = newIsPublic;
+      try {
+        return await submitIframeForm(detail._iframe, {
+          '__EVENTTARGET': 'm$Content$SaveButtonsRow$svbtn',
+          '__EVENTARGUMENT': '',
+          [detail.commentFieldName]: newComment,
+        });
+      } finally {
+        detail._iframe.remove();
+      }
+    },
+    async () => {
+      const doc = await fetchLectioDoc(detail.editUrl);
+      if (!doc || !documentStillExists(doc)) return null;
+      const commentEl = doc.querySelector<HTMLTextAreaElement>('textarea[name*="EditDocComments"]');
+      const comment = commentEl?.value ?? commentEl?.textContent ?? '';
+      const publicEl = doc.querySelector<HTMLInputElement>('input[name*="EditDocIsPublic"]');
+      const isPublic = publicEl ? (publicEl.checked || publicEl.hasAttribute('checked')) : newIsPublic;
+      return normalizeFormValue(comment) === normalizeFormValue(newComment) && isPublic === newIsPublic;
+    },
+  );
 }
 
 // ── Delete Document ─────────────────────────────────────────────────────
@@ -571,39 +720,42 @@ export async function saveDocumentEdits(
  * Only works for documents you own (the button won't exist otherwise).
  *
  * The Slet button uses: __doPostBack('m$Content$SaveButtonsRow$db','Delete')
+ * Verified by re-reading the edit page: the document must be gone.
  */
-export async function deleteDocument(editUrl: string): Promise<boolean> {
-  try {
-    const { doc, iframe } = await loadInIframe(editUrl);
-
-    // Find the delete (Slet) button — its ID is m_Content_SaveButtonsRow_db
-    const deleteBtn = doc.querySelector<HTMLAnchorElement>(
-      '#m_Content_SaveButtonsRow_db',
-    );
-
-    // Extract the exact postback target and argument from onclick
-    let target = 'm$Content$SaveButtonsRow$db';
-    let arg = 'Delete';
-    if (deleteBtn) {
-      const onclick = deleteBtn.getAttribute('onclick') ?? '';
-      const match = onclick.match(/__doPostBack\('([^']+)','([^']*)'\)/);
-      if (match) {
-        target = match[1];
-        arg = match[2];
+export async function deleteDocument(editUrl: string): Promise<WriteOutcome> {
+  return runVerifiedWrite(
+    async () => {
+      let loaded: { doc: Document; iframe: HTMLIFrameElement };
+      try {
+        loaded = await loadInIframe(editUrl);
+      } catch {
+        throw new NotSentError('edit page did not load');
       }
-    }
-
-    await submitIframeForm(iframe, {
-      '__EVENTTARGET': target,
-      '__EVENTARGUMENT': arg,
-    });
-
-    iframe.remove();
-    return true;
-  } catch (err) {
-    console.error('[BetterLectio] Failed to delete document:', err);
-    return false;
-  }
+      const { doc, iframe } = loaded;
+      try {
+        // Extract the exact postback target and argument from the Slet button
+        const deleteBtn = doc.querySelector<HTMLAnchorElement>('#m_Content_SaveButtonsRow_db');
+        let target = 'm$Content$SaveButtonsRow$db';
+        let arg = 'Delete';
+        const onclick = deleteBtn?.getAttribute('onclick') ?? '';
+        const match = onclick.match(/__doPostBack\('([^']+)','([^']*)'\)/);
+        if (match) {
+          target = match[1];
+          arg = match[2];
+        }
+        return await submitIframeForm(iframe, {
+          '__EVENTTARGET': target,
+          '__EVENTARGUMENT': arg,
+        });
+      } finally {
+        iframe.remove();
+      }
+    },
+    async () => {
+      const doc = await fetchLectioDoc(editUrl);
+      return doc ? !documentStillExists(doc) : null;
+    },
+  );
 }
 
 // ── Delete Folder ───────────────────────────────────────────────────────
@@ -611,43 +763,34 @@ export async function deleteDocument(editUrl: string): Promise<boolean> {
 export async function deleteDocumentFolder(
   folderId: string,
   schoolId: string,
-): Promise<boolean> {
-  try {
-    const folderUrl = new URL(
-      `/lectio/${schoolId}/DokumentFolderRediger.aspx`,
-      window.location.origin,
-    );
-    folderUrl.searchParams.set('folderid', folderId);
-
-    const { doc, iframe } = await loadInIframe(folderUrl.href);
-
-    // Find delete button
-    const deleteBtn = doc.querySelector<HTMLAnchorElement>(
-      'a[id*="dbtn"]',
-    );
-    if (deleteBtn) {
-      const onclick = deleteBtn.getAttribute('onclick') ?? '';
-      const match = onclick.match(/PostBackOptions\("([^"]+)"/) ??
-        onclick.match(/__doPostBack\('([^']+)'/);
-      if (match) {
-        await submitIframeForm(iframe, {
-          '__EVENTTARGET': match[1],
+): Promise<WriteOutcome> {
+  const editUrl = folderEditUrl(schoolId, folderId);
+  let folderName = '';
+  return runVerifiedWrite(
+    async () => {
+      let loaded: { doc: Document; iframe: HTMLIFrameElement };
+      try {
+        loaded = await loadInIframe(editUrl);
+      } catch {
+        throw new NotSentError('folder page did not load');
+      }
+      const { doc, iframe } = loaded;
+      folderName = doc.querySelector<HTMLInputElement>('#m_Content_EditFolderName_tb')?.value ?? '';
+      try {
+        const deleteBtn = doc.querySelector<HTMLAnchorElement>('a[id*="dbtn"]');
+        const onclick = deleteBtn?.getAttribute('onclick') ?? '';
+        const match = onclick.match(/PostBackOptions\("([^"]+)"/) ?? onclick.match(/__doPostBack\('([^']+)'/);
+        return await submitIframeForm(iframe, {
+          '__EVENTTARGET': match?.[1] ?? 'm$Content$SaveButtonsRow$dbtn',
           '__EVENTARGUMENT': '',
         });
+      } finally {
         iframe.remove();
-        return true;
       }
-    }
-
-    // Fallback
-    await submitIframeForm(iframe, {
-      '__EVENTTARGET': 'm$Content$SaveButtonsRow$dbtn',
-      '__EVENTARGUMENT': '',
-    });
-    iframe.remove();
-    return true;
-  } catch (err) {
-    console.error('[BetterLectio] Failed to delete folder:', err);
-    return false;
-  }
+    },
+    async () => {
+      const doc = await fetchLectioDoc(editUrl);
+      return doc ? !folderStillExists(doc, folderName) : null;
+    },
+  );
 }

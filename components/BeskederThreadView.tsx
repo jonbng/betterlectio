@@ -27,6 +27,7 @@ import {
   type AttachedFile,
   type ReplyFormTargets,
 } from '@/lib/beskeder-submit';
+import { replyLanded, type WriteOutcome } from '@/lib/write-verify';
 import {
   REACTION_EMOJIS,
   buildReactionBody,
@@ -874,6 +875,12 @@ export function BeskederThreadView({ data, schoolId }: BeskederThreadViewProps) 
     };
   });
   const [refreshing, setRefreshing] = useState(false);
+  /**
+   * Set when a reply may have been sent (timeout / unconfirmed response) and
+   * Lectio could not be re-read. The next Send re-checks the thread first
+   * instead of blindly posting a duplicate.
+   */
+  const pendingReplyCheckRef = useRef<{ body: string; before: ThreadMessage[]; rechecked: boolean } | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const notifyRef = useRef<HTMLDivElement>(null);
@@ -1082,54 +1089,133 @@ export function BeskederThreadView({ data, schoolId }: BeskederThreadViewProps) 
       });
   }, [formState, removingIndex, pendingReaction, t]);
 
-  const handleSend = useCallback(() => {
+  /**
+   * "May have been sent": re-open the thread straight from Lectio and look for
+   * the reply. Applies the fresh thread state (and its new ViewState) whenever
+   * Lectio could be read, so a resend uses valid tokens.
+   */
+  const verifyReplyLanded = useCallback(async (
+    body: string,
+    before: ThreadMessage[],
+  ): Promise<{ outcome: WriteOutcome; formState?: FormState; targets?: ReplyFormTargets | null }> => {
+    const result = await refreshThreadViaIframe(formState, data.threadSubject);
+    if (!result.success) return { outcome: 'unknown' };
+    setFormState(result.formState);
+    setMessages(result.data.messages);
+    setRecipients(result.data.recipients);
+    let targets: ReplyFormTargets | null = null;
+    if (result.data.replyFormTargets) {
+      const notifyValue = notifyRef.current?.querySelector('select')?.value;
+      targets = {
+        ...result.data.replyFormTargets,
+        notifyValue: notifyValue || result.data.replyFormTargets.notifyValue,
+      };
+      setReplyTargets(targets);
+    }
+    return {
+      outcome: replyLanded(before, result.data.messages, body) ? 'landed' : 'not_landed',
+      formState: result.formState,
+      targets,
+    };
+  }, [formState, data.threadSubject]);
+
+  const finishReplySent = useCallback(() => {
+    pendingReplyCheckRef.current = null;
+    setReplyBody('');
+    setAttachedFiles([]);
+    setEditorKey(k => k + 1);
+    setSending(false);
+    setTimeout(() => {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }, 100);
+  }, []);
+
+  const handleSend = useCallback(async () => {
     if (!replyTargets || !replyBody.trim() || sending || pendingReaction) return;
     setSending(true);
     setError(null);
 
+    const body = replyBody;
+    let before = messages;
+    let sendState = formState;
+    let targets: ReplyFormTargets = replyTargets;
+
+    // A previous attempt may have landed: look before re-sending.
+    const pending = pendingReplyCheckRef.current;
+    if (pending) {
+      const check = await verifyReplyLanded(pending.body, pending.before);
+      if (check.outcome === 'landed') {
+        finishReplySent();
+        return;
+      }
+      if (check.outcome === 'unknown' && !pending.rechecked) {
+        pending.rechecked = true;
+        setSending(false);
+        setError(t('beskeder.errors.replyMaybeSent'));
+        return;
+      }
+      // Confirmed absent (send with the fresh thread state), or the user
+      // insisted twice after Lectio stayed unreachable.
+      pendingReplyCheckRef.current = null;
+      if (check.formState) sendState = check.formState;
+      if (check.targets) targets = check.targets;
+      before = pending.before;
+    }
+
     const skipSig = shouldSkipSignature();
     const notifySelect = notifyRef.current?.querySelector('select');
-    const notifyFieldName = notifySelect?.name || replyTargets.notifyFieldName;
-    const notifyValue = notifySelect?.value || replyTargets.notifyValue;
+    const notifyFieldName = notifySelect?.name || targets.notifyFieldName;
+    const notifyValue = notifySelect?.value || targets.notifyValue;
 
-    sendReplyViaIframe(
-      formState,
-      replyTargets.sendPostbackTarget,
-      replyTargets.titleFieldName,
-      replyTargets.bodyFieldName,
+    const result = await sendReplyViaIframe(
+      sendState,
+      targets.sendPostbackTarget,
+      targets.titleFieldName,
+      targets.bodyFieldName,
       replyTitle,
-      replyBody,
+      body,
       skipSig,
       notifyFieldName,
       notifyValue,
-    ).then((result) => {
-      if (result.success) {
-        setFormState(result.formState);
-        setMessages(result.data.messages);
-        setReplyBody('');
-        setAttachedFiles([]);
-        setEditorKey(k => k + 1);
-        setSending(false);
+    );
 
-        // Update reply form targets — ASP.NET ctl indices shift after adding a row
-        if (result.data.replyFormTargets) {
-          setReplyTargets({
-            ...result.data.replyFormTargets,
-            notifyValue,
-          });
-          setReplyTitle(result.data.replyFormTargets.currentTitle);
-        }
-
-        // Scroll to new message
-        setTimeout(() => {
-          messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-        }, 100);
-      } else {
-        setSending(false);
-        setError(formatSubmitErrorForRetry(result.error, t));
+    // Lectio answered with a thread page that shows the new reply: confirmed.
+    if (result.success && replyLanded(before, result.data.messages, body)) {
+      setFormState(result.formState);
+      setMessages(result.data.messages);
+      // Update reply form targets — ASP.NET ctl indices shift after adding a row
+      if (result.data.replyFormTargets) {
+        setReplyTargets({
+          ...result.data.replyFormTargets,
+          notifyValue,
+        });
+        setReplyTitle(result.data.replyFormTargets.currentTitle);
       }
-    });
-  }, [replyTargets, replyBody, replyTitle, sending, pendingReaction, formState, t]);
+      finishReplySent();
+      return;
+    }
+
+    if (!result.success && result.error.kind !== 'timeout') {
+      setSending(false);
+      setError(formatSubmitErrorForRetry(result.error, t));
+      return;
+    }
+
+    // Timed out, or Lectio answered without the reply: it may have been sent.
+    // Never re-send blindly — re-read the thread and look for it first.
+    const { outcome } = await verifyReplyLanded(body, before);
+    if (outcome === 'landed') {
+      finishReplySent();
+      return;
+    }
+    setSending(false);
+    if (outcome === 'not_landed') {
+      setError(t('beskeder.errors.replyNotSent'));
+    } else {
+      pendingReplyCheckRef.current = { body, before, rechecked: false };
+      setError(t('beskeder.errors.replyMaybeSent'));
+    }
+  }, [replyTargets, replyBody, replyTitle, sending, pendingReaction, formState, messages, verifyReplyLanded, finishReplySent, t]);
 
   const handleReaction = useCallback(async (
     locator: MessageLocator,

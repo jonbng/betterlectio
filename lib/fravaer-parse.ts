@@ -5,6 +5,7 @@
 import { captureException } from './posthog';
 import { lectioFetch } from '@/lib/lectio-fetch';
 import { headerMatches } from './header-match';
+import { findPostbackError, normalizeFormValue, type WriteOutcome } from './write-verify';
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -896,30 +897,60 @@ export async function fetchEditFormData(editUrl: string): Promise<FravaerEditFor
 }
 
 /**
- * Submit an edited absence reason.
+ * Did the edit form, re-read after a save, show the values we saved?
+ * Lectio round-trips the note with CRLF line breaks and trimmed whitespace.
+ */
+export function absenceReasonMatches(
+  form: Pick<FravaerEditFormData, 'currentAarsag' | 'currentNote'>,
+  aarsag: string,
+  note: string,
+): boolean {
+  return form.currentAarsag === aarsag && normalizeFormValue(form.currentNote) === normalizeFormValue(note);
+}
+
+/**
+ * Submit an edited absence reason and verify it really landed. HTTP 200 is
+ * not success: ASP.NET answers validation failures with 200 too. The edit
+ * form is re-read and must show the saved reason/note.
  */
 export async function submitEditReason(
   formData: FravaerEditFormData,
   newAarsag: string,
   newNote: string
-): Promise<boolean> {
-  try {
-    const fields = { ...formData.formFields };
-    fields[formData.reasonFieldName] = newAarsag;
-    fields[formData.noteFieldName] = newNote;
-    fields['__EVENTTARGET'] = formData.saveTarget;
-    fields['__EVENTARGUMENT'] = '';
+): Promise<WriteOutcome> {
+  const fields = { ...formData.formFields };
+  fields[formData.reasonFieldName] = newAarsag;
+  fields[formData.noteFieldName] = newNote;
+  fields['__EVENTTARGET'] = formData.saveTarget;
+  fields['__EVENTARGUMENT'] = '';
 
+  try {
     const response = await lectioFetch(formData.submitUrl, {
       method: 'POST',
       credentials: 'include', lane: 'user',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams(fields).toString(),
     });
-
-    return response.ok;
+    if (response.ok) {
+      const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+      // A validation message or a login page: Lectio did not save it.
+      if (findPostbackError(doc) || isLoginDocument(doc)) return 'not_landed';
+    }
   } catch (err) {
+    // Network failure after sending: the save may have landed. Verify below.
     captureException(err, undefined, { source: 'fravaer-parse', action: 'submit-edit-reason' });
-    return false;
   }
+
+  // Re-read the edit form: the real state wins over whatever the POST said.
+  // A page without the reason dropdown (login, error) is unreadable, not "not saved".
+  const fresh = await fetchEditFormData(formData.editUrl);
+  if (fresh && fresh.availableAarsager.length > 0) {
+    return absenceReasonMatches(fresh, newAarsag, newNote) ? 'landed' : 'not_landed';
+  }
+  return 'unknown';
+}
+
+function isLoginDocument(doc: Document): boolean {
+  const action = doc.querySelector('#aspnetForm')?.getAttribute('action') || '';
+  return action.includes('login.aspx') || !!doc.querySelector('#m_Content_schoolkode, #s_m_Content_schoolkode');
 }
