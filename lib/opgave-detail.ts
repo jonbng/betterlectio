@@ -169,7 +169,7 @@ export function parseOpgaveDetail(doc: Document, pageUrl: string): OpgaveDetail 
   const findInfoValue = (thText: string): string => {
     const ths = doc.querySelectorAll('th');
     for (const th of ths) {
-      if (th.textContent?.trim().startsWith(thText)) {
+      if (normalizedLabel(th.textContent) === normalizedLabel(thText)) {
         const td = th.nextElementSibling;
         if (!td) return '';
         const clone = td.cloneNode(true) as Element;
@@ -183,7 +183,7 @@ export function parseOpgaveDetail(doc: Document, pageUrl: string): OpgaveDetail 
   const findInfoHtml = (thText: string): string | null => {
     const ths = doc.querySelectorAll('th');
     for (const th of ths) {
-      if (th.textContent?.trim().startsWith(thText)) {
+      if (normalizedLabel(th.textContent) === normalizedLabel(thText)) {
         const td = th.nextElementSibling;
         if (!td) return null;
         const value = td.querySelector('.ls-elevaflevering-value') || td;
@@ -215,7 +215,7 @@ export function parseOpgaveDetail(doc: Document, pageUrl: string): OpgaveDetail 
   const descriptionFiles: OpgaveDetail['descriptionFiles'] = [];
   const ths = doc.querySelectorAll('th');
   for (const th of ths) {
-    if (th.textContent?.trim().startsWith('Opgavebeskrivelse')) {
+    if (normalizedLabel(th.textContent) === 'opgavebeskrivelse') {
       const td = th.nextElementSibling;
       if (td) {
         const fileLinks = td.querySelectorAll('a[href*="ExerciseFileGet.aspx"]');

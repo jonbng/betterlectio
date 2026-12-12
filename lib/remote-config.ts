@@ -1,7 +1,16 @@
 // Remote kill switch: a tiny, public, data-only config that lets us flip a
 // BetterLectio page (or the whole redesign) back to native Lectio without a
 // store release. It never contains code (MV3 remote-code policy): only page
-// keys, a mode, an optional version/browser range and an optional message.
+// keys, a mode, an optional version/browser range, an optional school list
+// and an optional message.
+//
+// School targeting (backward compatible)
+// - School-scoped rules arrive in a separate top-level `scopedRules` array,
+//   never in `rules`. Clients up to 0.0.50 only read `rules`, so they never
+//   see a school-scoped rule — and so can't mistake it for a global one.
+//   Unknown fields and top-level keys are ignored by every version.
+// - A rule with a non-empty `schoolIds` only applies when the page's school
+//   (from the /lectio/<id>/ path) is in the list. Unknown school = no match.
 //
 // Flow
 // - Background owns the network fetch and a browser.storage.local cache, and
@@ -27,8 +36,10 @@ export interface RemoteRule {
   minVersion: string | null;
   /** Inclusive upper bound, null = no bound. */
   maxVersion: string | null;
-  /** Empty = all browsers. */
+  /** Empty = all browsers. Also 'ios'/'android' for the mobile apps. */
   browsers: string[];
+  /** Lectio school ids as strings. Empty = all schools. */
+  schoolIds: string[];
   /** Optional Danish text shown in the fallback pill. */
   message: string | null;
 }
@@ -69,6 +80,7 @@ const ENABLED: RemoteOverride = { mode: 'enabled', message: null, matchedKey: nu
 // ── Parsing ─────────────────────────────────────────────────────────────
 
 const VERSION_RE = /^\d+(\.\d+){0,3}$/;
+const SCHOOL_ID_RE = /^\d{1,6}$/;
 const KEY_RE = /^(\*|[a-z0-9][a-z0-9:_-]{0,63})$/i;
 
 function optionalVersion(value: unknown): string | null | undefined {
@@ -77,14 +89,28 @@ function optionalVersion(value: unknown): string | null | undefined {
   return value.trim();
 }
 
+function parseSchoolIds(value: unknown): string[] | undefined {
+  if (value == null) return [];
+  if (!Array.isArray(value)) return undefined;
+  const ids: string[] = [];
+  for (const item of value.slice(0, 500)) {
+    const id = typeof item === 'number' && Number.isInteger(item) ? String(item) : typeof item === 'string' ? item.trim() : '';
+    if (!SCHOOL_ID_RE.test(id)) return undefined;
+    if (!ids.includes(id)) ids.push(id);
+  }
+  return ids;
+}
+
 /** Validate an untrusted payload. Invalid rules are dropped, never guessed. */
 export function parseRemoteConfig(raw: unknown): RemoteConfig | null {
   if (!raw || typeof raw !== 'object') return null;
   const rulesRaw = (raw as { rules?: unknown }).rules;
   if (!Array.isArray(rulesRaw)) return null;
+  const scopedRaw = (raw as { scopedRules?: unknown }).scopedRules;
+  const scoped = Array.isArray(scopedRaw) ? scopedRaw.slice(0, 200) : [];
 
   const rules: RemoteRule[] = [];
-  for (const item of rulesRaw.slice(0, 200)) {
+  for (const item of [...rulesRaw.slice(0, 200), ...scoped]) {
     if (!item || typeof item !== 'object') continue;
     const r = item as Record<string, unknown>;
     if (typeof r.key !== 'string' || !KEY_RE.test(r.key)) continue;
@@ -95,9 +121,13 @@ export function parseRemoteConfig(raw: unknown): RemoteConfig | null {
     const browsers = Array.isArray(r.browsers)
       ? r.browsers.filter((b): b is string => typeof b === 'string').map((b) => b.toLowerCase())
       : [];
+    // A malformed school list drops the rule: guessing "all schools" would
+    // widen a targeted kill to everyone.
+    const schoolIds = parseSchoolIds(r.schoolIds);
+    if (schoolIds === undefined) continue;
     const message =
       typeof r.message === 'string' && r.message.trim() ? r.message.trim().slice(0, 200) : null;
-    rules.push({ key: r.key.toLowerCase(), mode: r.mode, minVersion, maxVersion, browsers, message });
+    rules.push({ key: r.key.toLowerCase(), mode: r.mode, minVersion, maxVersion, browsers, schoolIds, message });
   }
   return { rules };
 }
@@ -117,12 +147,15 @@ export function compareVersions(a: string, b: string): number {
 export interface RemoteContext {
   version: string;
   browser: string;
+  /** Lectio school id of the current page, or null when unknown. */
+  schoolId?: string | null;
 }
 
 export function ruleApplies(rule: RemoteRule, ctx: RemoteContext): boolean {
   if (rule.minVersion && compareVersions(ctx.version, rule.minVersion) < 0) return false;
   if (rule.maxVersion && compareVersions(ctx.version, rule.maxVersion) > 0) return false;
   if (rule.browsers.length > 0 && !rule.browsers.includes(ctx.browser.toLowerCase())) return false;
+  if (rule.schoolIds.length > 0 && !(ctx.schoolId && rule.schoolIds.includes(ctx.schoolId))) return false;
   return true;
 }
 
@@ -254,10 +287,20 @@ function detectVersion(): string {
   }
 }
 
-let cachedContext: RemoteContext | null = null;
+function detectSchoolId(): string | null {
+  try {
+    const match = /^\/lectio\/(\d{1,6})\//i.exec(location.pathname);
+    return match ? match[1] : null;
+  } catch {
+    return null;
+  }
+}
+
+let cachedContext: Omit<RemoteContext, 'schoolId'> | null = null;
 export function currentRemoteContext(): RemoteContext {
   cachedContext ??= { version: detectVersion(), browser: detectBrowser() };
-  return cachedContext;
+  // School comes from the live path (cheap) so it is always the current page's.
+  return { ...cachedContext, schoolId: detectSchoolId() };
 }
 
 export function readRemoteConfigMirror(now = Date.now()): RemoteConfig | null {

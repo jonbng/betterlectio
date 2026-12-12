@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { parseHTML } from 'linkedom';
-import { parseKaraktererFromDOM } from './karakterer-parser';
+import { canonicalColumnKey, parseKaraktererFromDOM } from './karakterer-parser';
 
 // Synthetic markup mirroring Lectio's "Linjer på bevis" shape: each line has
 // seven OnlyDesktop cells plus one OnlyMobile cell with nested mobile tables.
@@ -57,5 +57,21 @@ describe('Linjer på bevis', () => {
     });
     expect(lines.some((l) => /Karakter:|Årskarakter/.test(l.fag))).toBe(false);
     expect(data.diplomaTypes[0].name).toBe('Testbevis');
+  });
+});
+
+describe('canonicalColumnKey (exact labels)', () => {
+  test('maps the known Lectio labels', () => {
+    expect(canonicalColumnKey('1.standpunkt')).toBe('1.standpunkt');
+    expect(canonicalColumnKey('2. standpunkt')).toBe('2.standpunkt');
+    expect(canonicalColumnKey('Årskarakter')).toBe('årskarakter');
+    expect(canonicalColumnKey('Eksamens-/ årsprøvekarakter')).toBe('eksamenskarakter');
+    expect(canonicalColumnKey('Afsluttende års-/standpunktskarakter')).toBe('afsluttende');
+    expect(canonicalColumnKey('Intern prøve')).toBe('intern prøve');
+  });
+  test('prefix-sharing labels are not read as grade columns', () => {
+    expect(canonicalColumnKey('Årskaraktertype')).toBe('årskaraktertype');
+    expect(canonicalColumnKey('Eksamensform')).toBe('eksamensform');
+    expect(canonicalColumnKey('1.standpunkt note')).toBe('1-standpunkt-note');
   });
 });

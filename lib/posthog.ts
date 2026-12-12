@@ -119,6 +119,7 @@ const ALLOWED_EVENTS = new Set([
   'extension_updated',
   'betterlectio_bypass_engaged',
   'page_fallback',
+  'parser_run',
   'mobile_app_invite_success_shown',
   'mobile_app_invite_shown',
   'mobile_app_invite_dismissed',

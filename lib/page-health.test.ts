@@ -14,6 +14,7 @@ import {
   checkProfil,
   coverage,
   dataRowCount,
+  findTablesByHeaders,
   isPageHealthError,
 } from './page-health';
 
@@ -174,5 +175,19 @@ describe('assertPageHealth', () => {
       return true;
     });
     assert.doesNotThrow(() => assertPageHealth('opgaver', { ok: true }));
+  });
+});
+
+describe('findTablesByHeaders (exact)', () => {
+  test('"Karakter" does not match a "Karaktertype"-only table', () => {
+    const d = doc(`
+      <table id="types"><tr><th>Hold</th><th>Karaktertype</th></tr><tr><td>a</td><td>b</td></tr></table>
+      <table id="grades"><tr><th>Hold</th><th>Karaktertype</th><th>Karakter</th></tr><tr><td>a</td><td>b</td><td>7</td></tr></table>`);
+    assert.deepEqual(findTablesByHeaders(d, ['hold', 'karakter']).map((t) => t.id), ['grades']);
+  });
+  test('alternatives cover renamed headers', () => {
+    const d = doc(`<table id="l"><tr><th>Dato</th><th>Aktivitet</th><th>Note &amp; Lektier</th></tr></table>`);
+    assert.equal(findTablesByHeaders(d, ['dato', 'aktivitet', 'lektier']).length, 0);
+    assert.equal(findTablesByHeaders(d, ['dato', 'aktivitet', ['note & lektier', 'lektier']]).length, 1);
   });
 });

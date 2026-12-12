@@ -3,6 +3,8 @@
 // Parses the native Lectio DokumentOversigt.aspx page into typed data
 // structures for the BetterLectio DokumenterPage component.
 
+import { headerMatches } from './header-match';
+
 // ── Types ───────────────────────────────────────────────────────────────
 
 export type FolderIcon =
@@ -265,15 +267,14 @@ function parseHeaderColumns(headerRow: Element): GridColumn[] {
       continue;
     }
 
-    // Fallback to header text
-    const text = th.textContent?.trim().toLowerCase() ?? '';
-    if (text.includes('filnavn')) columns.push('filename');
-    else if (text.includes('kommentar')) columns.push('comment');
-    else if (text.includes('ændret af') || text.includes('andret af'))
-      columns.push('changedBy');
-    else if (text.includes('dato')) columns.push('date');
-    else if (text.includes('størrelse') || text.includes('storrelse'))
-      columns.push('size');
+    // Fallback to exact header text (never substring: an unknown column must
+    // stay 'unknown' rather than be read as a known one).
+    const text = th.textContent;
+    if (headerMatches(text, 'filnavn')) columns.push('filename');
+    else if (headerMatches(text, 'kommentar')) columns.push('comment');
+    else if (headerMatches(text, ['ændret af', 'andret af'])) columns.push('changedBy');
+    else if (headerMatches(text, 'dato')) columns.push('date');
+    else if (headerMatches(text, ['størrelse', 'storrelse'])) columns.push('size');
     else columns.push('unknown');
   }
 

@@ -24,12 +24,20 @@ SDK identity is reset.
 | `auth_login_started`, `auth_login_completed`, `auth_login_failed`, `auth_session_lost`, `auth_logged_out` | Outcome events only | Client auth funnel and lost-session symptoms |
 | `auth_supabase_completed`, `auth_supabase_failed` | Extension auth outcomes only | Client correlation for the Supabase account-link step |
 | `referral_shared` | Explicit share action only | Cross-platform referral sharing without click/view noise |
+| `page_fallback` | Once per tab session per page/source/reason | Extension showed native Lectio (contract, exception or remote kill switch) |
+| `parser_run` | Extension only, not Firefox. One per user × page × outcome × reason per day; fallbacks unsampled, healthy runs for 25% of user-page-days (`sample_rate`) | Parser health per page × school × extension/Lectio version (admin `/parser-health`) |
 
 Every health event has `platform` and version/build properties. `load_completed` has
 `operation`, `outcome`, `duration_ms`, and `health_sample`. For unbiased latency and failure
 rates, filter `health_sample = true`; failures outside the cohort remain available for incident
 detection. Supabase `auth_attempts` remains the authoritative auth-health source because it can
 observe failures before PostHog identity exists.
+
+`parser_run` properties: `page`, `outcome` (`ok`/`fallback`), `source` (`contract`/`exception`),
+`reason` (static code, e.g. `opgaver_empty`, `fravaer_oversigt_was_nonempty`), `rows_bucket`,
+`school_id` (numeric string), `lectio_version` (footer number only), `sample_rate`, sanitized
+`page_path`. Estimate healthy user-days as Σ 1/`sample_rate`; fallback rate = fallbacks /
+(fallbacks + estimated ok). No names, titles or query strings.
 
 Extension exceptions use a stable semantic fingerprint derived from source/type plus an explicit
 failure code or normalized message. Abort/cancellation, transient transport, and invalidated

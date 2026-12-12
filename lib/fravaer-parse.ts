@@ -4,6 +4,7 @@
 
 import { captureException } from './posthog';
 import { lectioFetch } from '@/lib/lectio-fetch';
+import { headerMatches } from './header-match';
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -94,11 +95,11 @@ function parseModernMetricGroup(
   // Use the header-row label so a lone fraction lands on the right metric.
   if (cells.length === 1) {
     const label = columnLabels[0] || '';
-    const target = /opgjort/i.test(label)
+    const target = headerMatches(label, 'opgjort')
       ? result.assessed
-      : /periode/i.test(label)
+      : headerMatches(label, 'periode')
         ? result.period
-        : /året/i.test(label)
+        : headerMatches(label, 'for året')
           ? result.year
           : null;
     if (target) {
@@ -195,10 +196,10 @@ export function parseFravaerOverview(root: Document | Element): Partial<FravaerP
   );
   if (table) {
     const rows = Array.from(table.querySelectorAll('tr'));
-    const headerText = Array.from(table.querySelectorAll('th'))
-      .map(header => header.textContent?.replace(/\s+/g, ' ').trim() || '')
-      .join(' ');
-    const isModernLayout = /Periode/i.test(headerText) && /Opgjort/i.test(headerText);
+    // Exact header labels, not substrings of the joined header text.
+    const headerLabels = Array.from(table.querySelectorAll('th')).map(header => header.textContent);
+    const isModernLayout = headerLabels.some(label => headerMatches(label, 'periode'))
+      && headerLabels.some(label => headerMatches(label, 'opgjort'));
     const topGroupHeaders = Array.from(table.querySelectorAll('tr'))[0]
       ?.querySelectorAll<HTMLTableCellElement>('th') || [];
     const ordinaryColspan = Number(topGroupHeaders[1]?.getAttribute('colspan')) || 0;
