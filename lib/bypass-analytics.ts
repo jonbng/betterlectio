@@ -23,6 +23,7 @@ import { getSettings } from '@/lib/settings-storage';
 import { getThemePreferenceForSchool } from '@/lib/theme-storage';
 import { getSchoolYearFromClassName } from '@/lib/class-name';
 import { getRecentUrls } from '@/lib/url-history';
+import { toPathnameOnly } from './telemetry-sanitize';
 
 interface VisibleLectioError {
   title: string;
@@ -104,18 +105,14 @@ export async function captureBypassEngaged(
 
       // Identity
       school_id: profile.schoolId ?? undefined,
-      school_name: profile.schoolName ?? undefined,
-      student_id: profile.studentId,
-      class_name: profile.className ?? undefined,
       school_year: schoolYear,
-      user_name: profile.fullName ?? profile.name ?? undefined,
 
       // Page
       page,
-      document_title: document.title,
-      referrer: document.referrer || undefined,
-      recent_urls: recentUrls,
-      previous_url: recentUrls[1],
+      // Pathnames only: query strings carry elevid/absid/message ids.
+      referrer: document.referrer ? toPathnameOnly(document.referrer) : undefined,
+      recent_urls: recentUrls.map(toPathnameOnly),
+      previous_url: recentUrls[1] ? toPathnameOnly(recentUrls[1]) : undefined,
       time_on_page_s: Math.round(performance.now() / 1000),
       lectio_version: getLectioVersion(),
 

@@ -2,6 +2,7 @@ import { render } from "@/lib/i18n/render";
 import { PageErrorBoundary } from "@/components/PageErrorBoundary";
 import { getIsoWeek, parseLectioWeekParam } from "@/lib/iso-week";
 import { toLocalISODate } from "@/lib/local-date";
+import { toPathnameOnly } from "@/lib/telemetry-sanitize";
 import type { ComponentChildren } from "preact";
 import { AppSidebar } from "@/components/AppSidebar";
 import { HorizontalNavbar } from "@/components/HorizontalNavbar";
@@ -893,11 +894,10 @@ function initLayoutUnsafe() {
   // the denominator for active users, retention, platform health and errors.
   if (cachedProfile?.studentId) {
     const phDistinctId = getDistinctId(cachedProfile.studentId);
+    // No name or class: PostHog must not hold student PII.
     identifyIfNeeded(phDistinctId, {
-      name: cachedProfile.fullName || cachedProfile.name,
       school_id: cachedProfile.schoolId,
       school_name: cachedProfile.schoolName,
-      class_name: cachedProfile.className,
       school_year: schoolYear,
       dark_mode: currentSettings.visual.darkMode,
       theme_id: currentTheme.themeId,
@@ -1074,8 +1074,8 @@ function initLayoutUnsafe() {
         // creating a fresh error-tracking issue for each minified build.
         capture('auth_session_lost', phDistinctId, {
           source: 'fetch-session-loss',
-          original_url: reqUrl,
-          redirected_url: res.url,
+          original_url: toPathnameOnly(reqUrl),
+          redirected_url: toPathnameOnly(res.url),
           method: args[1]?.method ?? (args[0] instanceof Request ? args[0].method : 'GET'),
           session_expired: true,
         });

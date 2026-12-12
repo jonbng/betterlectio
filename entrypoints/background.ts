@@ -51,9 +51,7 @@ let cachedDistinctId: string | null = null;
 let cachedAnalyticsIdentity: {
   distinctId: string;
   properties: {
-    name: string;
     school_id: number;
-    class_name: string | null;
     extension_version: string;
   };
 } | null = null;
@@ -174,9 +172,7 @@ async function getAnalyticsIdentity(context?: { studentId?: string; schoolId?: s
   | {
       distinctId: string;
       properties: {
-        name: string;
         school_id: number;
-        class_name: string | null;
         extension_version: string;
       };
     }
@@ -219,10 +215,9 @@ async function getAnalyticsIdentity(context?: { studentId?: string; schoolId?: s
 
     const identity = {
       distinctId,
+      // No name/class: PostHog must not hold student PII.
       properties: {
-        name,
         school_id: student.school_id,
-        class_name: student.class_name,
         extension_version: browser.runtime.getManifest().version,
       },
     };

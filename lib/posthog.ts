@@ -6,6 +6,7 @@ import {
   isExtensionContextInvalidatedError,
   isTransientNetworkError,
 } from '@/lib/supabase-error-noise';
+import { sanitizeTelemetryProperties, toPathnameOnly } from './telemetry-sanitize';
 
 const POSTHOG_KEY = import.meta.env.VITE_POSTHOG_KEY as string;
 const POSTHOG_HOST = import.meta.env.VITE_POSTHOG_HOST as string;
@@ -222,7 +223,7 @@ function getAutoProperties(): Record<string, unknown> {
       $os: navigator.platform,
       $screen_height: screen.height,
       $screen_width: screen.width,
-      $current_url: window.location.href,
+      $current_url: window.location.pathname,
       $pathname: window.location.pathname,
       extension_version: version,
     };
@@ -340,7 +341,7 @@ export function capture(
     getClient().capture({
       distinctId: id,
       event: canonicalEvent,
-      properties: { ...getAutoProperties(), ...properties },
+      properties: sanitizeTelemetryProperties({ ...getAutoProperties(), ...properties }),
     });
   } catch {
     // Never let analytics errors surface to the user
@@ -375,15 +376,13 @@ export function identify(
       ...(properties?.school_id != null
         ? { school_id: String(properties.school_id) }
         : {}),
-      ...(properties?.name != null && properties.$name == null
-        ? { $name: properties.name }
-        : {}),
     };
     const fingerprint = JSON.stringify(personProperties);
     if (_identifyFingerprints.get(id) === fingerprint) return;
     getClient().identify({
       distinctId: id,
-      properties: personProperties,
+      // Never send the student's name or class to PostHog.
+      properties: sanitizeTelemetryProperties(personProperties, { keepStudentId: true }),
     });
     _identifyFingerprints.set(id, fingerprint);
   } catch {
@@ -471,7 +470,7 @@ export function captureOncePerSessionWindow(
     getClient().capture({
       distinctId: id,
       event: canonicalEvent,
-      properties: { ...getAutoProperties(), ...properties },
+      properties: sanitizeTelemetryProperties({ ...getAutoProperties(), ...properties }),
     });
   } catch {
     // Non-critical
@@ -496,7 +495,7 @@ export function captureOncePerSessionByKey(
     getClient().capture({
       distinctId: id,
       event: canonicalEvent,
-      properties: { ...getAutoProperties(), ...properties },
+      properties: sanitizeTelemetryProperties({ ...getAutoProperties(), ...properties }),
     });
     sessionStorage.setItem(key, '1');
   } catch {
@@ -698,12 +697,12 @@ export function captureException(
         additionalProperties?.$exception_fingerprint
         ?? semanticExceptionFingerprint(error, additionalProperties),
     };
-    getClient().captureException(error, resolvedId, {
+    getClient().captureException(error, resolvedId, sanitizeTelemetryProperties({
       ...getExceptionAutoProperties(),
       ...(exceptionProperties.current_page ? {} : getErrorContext()),
       ...exceptionProperties,
       error_count: _errorCount,
-    });
+    }));
   } catch {
     // Non-critical
   }
@@ -723,12 +722,8 @@ function getErrorContext(): Record<string, unknown> {
     return {
       current_page: page,
       $pathname: path,
-      current_url: window.location.href,
       school_id: profile?.schoolId ?? undefined,
-      student_id: profile?.studentId ?? undefined,
-      class_name: profile?.className ?? undefined,
-      recent_urls: getRecentUrls(5),
-      referrer: document.referrer || undefined,
+      recent_pathnames: getRecentUrls(5).map(toPathnameOnly),
     };
   } catch {
     return {};
