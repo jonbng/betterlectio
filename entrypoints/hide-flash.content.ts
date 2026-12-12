@@ -4,6 +4,7 @@
 
 import '@/styles/hide-flash.css';
 import { isBypassActive } from '@/lib/bypass-redesigns';
+import { LAYOUT_KEY, isRemoteNative } from '@/lib/remote-config';
 
 const LOGIN_STATE_KEY = 'il-login-state';
 const SETTINGS_KEY = 'il-feature-settings';
@@ -204,7 +205,9 @@ export default defineContentScript({
     // modernizer in `@layer components` loses the cascade automatically. The
     // flag stays active for 60 minutes (auto-expiry) or until the user clicks
     // the floating re-enable button injected by `content.tsx`.
-    if (isBypassActive()) {
+    // The remote kill switch's `layout` key (lib/remote-config.ts) does the
+    // same for everyone on an affected version, read from the local mirror.
+    if (isBypassActive() || isRemoteNative(LAYOUT_KEY)) {
       document.documentElement.classList.add('il-ready');
       return;
     }

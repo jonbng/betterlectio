@@ -82,6 +82,9 @@ import { pushUrlToHistory, getRecentUrls } from "@/lib/url-history";
 import { isExtensionContextInvalidatedError, isNonActionableSupabaseError } from "@/lib/supabase-error-noise";
 import { safeGetManifest, safeRuntimeUrl } from "@/lib/safe-runtime";
 import { isBypassActive, disableBypass, getBypassRemainingMs } from "@/lib/bypass-redesigns";
+import { ALL_PAGES_KEY, LAYOUT_KEY, getRemoteOverride, isRemoteNative, refreshRemoteConfigMirror } from "@/lib/remote-config";
+import { assertPageHealth, checkBeskeder, checkBeskederThread, checkDokumenter, checkForside, checkFravaer, checkKarakterer, checkLektier, checkMembers, checkOpgaver, checkProfil, isPageHealthError } from "@/lib/page-health";
+import { reportPageFallback, showNativeFallbackPill, type FallbackSource } from "@/lib/native-fallback";
 import { watchCKEditorDarkMode } from "@/lib/ckeditor-dark";
 import { markAdaptiveActivityText } from "@/lib/activity-detail";
 import { t as tLocale } from "@/lib/i18n/t";
@@ -643,8 +646,18 @@ function armRevealFailsafe() {
   arm();
 }
 
-/** Run a non-critical enhancement step; report and continue on failure. */
-function safeStep(name: string, fn: () => unknown) {
+/**
+ * Run a non-critical enhancement step; report and continue on failure.
+ * `remoteKeys` lets the remote kill switch disable it (the step name is
+ * always a key too, e.g. "initPreloading").
+ */
+function safeStep(name: string, fn: () => unknown, remoteKeys: string[] = []) {
+  for (const key of [name, ...remoteKeys]) {
+    if (key !== ALL_PAGES_KEY && isRemoteNative(key)) {
+      console.info(`[BetterLectio] ${name} disabled remotely (${key})`);
+      return;
+    }
+  }
   try {
     const result = fn();
     if (result && typeof (result as Promise<unknown>).catch === 'function') {
@@ -656,6 +669,9 @@ function safeStep(name: string, fn: () => unknown) {
   }
 }
 
+/** Body classes injectors add besides the generic `il-*-page-active`. */
+const PAGE_BODY_CLASSES = ['il-findskema', 'il-forside', 'bl-beskeder-compose-active'];
+
 /**
  * Remove an injected redesign (its container + page-active body classes)
  * so the native Lectio page underneath becomes visible again.
@@ -666,24 +682,68 @@ function restoreNativePage(addedNodes: Element[]) {
     el.remove();
   }
   for (const cls of Array.from(document.body.classList)) {
-    if (/^il-.+-page-active$/.test(cls)) document.body.classList.remove(cls);
+    if (/^il-.+-page-active$/.test(cls) || PAGE_BODY_CLASSES.includes(cls)) {
+      document.body.classList.remove(cls);
+    }
+  }
+  // Native islands the forside dashboard hid while taking over their rendering.
+  for (const el of Array.from(document.querySelectorAll<HTMLElement>('[data-il-hidden-by-redesign]'))) {
+    el.style.display = '';
+    el.removeAttribute('data-il-hidden-by-redesign');
   }
 }
 
+/** Restore callbacks for pages injected on this page load (remote live-apply). */
+const injectedPages = new Map<string, () => void>();
+const nativePages = new Set<string>();
+
 /**
- * Run a page injector. On a sync throw or async rejection, report it and
- * fall back to the native Lectio page instead of leaving a broken redesign.
+ * Show native Lectio for `page`: tear down whatever was injected, show the
+ * pill and send one `page_fallback` event.
+ */
+function fallBackToNative(page: string, source: FallbackSource, reason: string, message?: string | null) {
+  if (nativePages.has(page)) return;
+  nativePages.add(page);
+  injectedPages.get(page)?.();
+  injectedPages.delete(page);
+  showNativeFallbackPill(message);
+  reportPageFallback(page, source, reason);
+}
+
+/**
+ * Run a page injector.
+ * - Remote config says `native` → skip it entirely, Lectio's page stays.
+ * - The injector throws `PageHealthError` (parsed data failed its contract)
+ *   or any other error, sync or async → restore the native page.
  */
 function safeInject(page: string, fn: () => unknown) {
+  const override = getRemoteOverride(page);
+  if (override.mode === 'native') {
+    console.info(`[BetterLectio] ${page} set to native remotely (${override.matchedKey})`);
+    fallBackToNative(page, 'remote', `remote:${override.matchedKey ?? page}`, override.message);
+    return;
+  }
+
   const container = document.getElementById('il-lectio-content');
   const before = new Set(container ? Array.from(container.children) : []);
-  const fail = (err: unknown) => {
-    console.warn(`[BetterLectio] ${page} redesign failed, showing native page:`, err);
-    reportFailsafe(`inject:${page}`, err, { page_component: page });
+  const restore = () => {
     const added = container
       ? Array.from(container.children).filter((el) => !before.has(el) && el.id !== 'il-original-content')
       : [];
     restoreNativePage(added);
+  };
+  injectedPages.set(page, restore);
+
+  const fail = (err: unknown) => {
+    if (isPageHealthError(err)) {
+      console.warn(`[BetterLectio] ${page} parser health check failed (${err.reason}), showing native page`);
+      fallBackToNative(page, 'contract', err.reason);
+      return;
+    }
+    console.warn(`[BetterLectio] ${page} redesign failed, showing native page:`, err);
+    reportFailsafe(`inject:${page}`, err, { page_component: page });
+    const name = err instanceof Error ? err.name : typeof err;
+    fallBackToNative(page, 'exception', `exception:${name}`.slice(0, 60));
   };
   try {
     const result = fn();
@@ -693,6 +753,22 @@ function safeInject(page: string, fn: () => unknown) {
   } catch (err) {
     fail(err);
   }
+}
+
+/**
+ * Pull a fresh remote config (background throttles to one fetch per 10 min)
+ * and apply newly-native pages to this page view right away.
+ */
+function revalidateRemoteConfig() {
+  void refreshRemoteConfigMirror().then((config) => {
+    if (!config) return;
+    for (const page of Array.from(injectedPages.keys())) {
+      const override = getRemoteOverride(page);
+      if (override.mode === 'native') {
+        fallBackToNative(page, 'remote', `remote:${override.matchedKey ?? page}`, override.message);
+      }
+    }
+  }).catch(() => {});
 }
 
 /** Render a redesigned page inside an error boundary with a native fallback. */
@@ -722,6 +798,19 @@ function initLayoutUnsafe() {
   if (isBypassActive()) {
     document.documentElement.classList.add("il-ready");
     injectBypassReenableButton();
+    return;
+  }
+
+  // Remote kill switch for the whole redesign (shell included). Behaves like
+  // bypass but without the re-enable button; hide-flash already skipped the
+  // CSS layer-wrap from the same local mirror. Still revalidate so flipping
+  // it back takes effect on the next navigation.
+  revalidateRemoteConfig();
+  const layoutOverride = getRemoteOverride(LAYOUT_KEY);
+  if (layoutOverride.mode === "native") {
+    document.documentElement.classList.add("il-ready");
+    showNativeFallbackPill(layoutOverride.message);
+    reportPageFallback(LAYOUT_KEY, "remote", `remote:${LAYOUT_KEY}`);
     return;
   }
 
@@ -1287,21 +1376,21 @@ function layoutAfterRender(
       // Running these on lektier can mutate activity bricks we parse.
       if (isSchedulePage) {
         // Merge cancelled+replacement brick pairs into combined bricks
-        safeStep("mergeReplacedBricks", () => mergeReplacedBricks());
+        safeStep("mergeReplacedBricks", () => mergeReplacedBricks(), ["schedule"]);
 
         // Layout overlapping bricks side-by-side at equal widths
-        safeStep("layoutOverlappingBricks", () => layoutOverlappingBricks());
+        safeStep("layoutOverlappingBricks", () => layoutOverlappingBricks(), ["schedule"]);
 
         // Enhance schedule brick layout with subject hierarchy and hold colors
-        safeStep("enhanceScheduleBricks", () => enhanceScheduleBricks());
+        safeStep("enhanceScheduleBricks", () => enhanceScheduleBricks(), ["schedule"]);
 
         // Replace Lectio's cluetip tooltips with custom tooltip cards
-        safeStep("initBrickTooltips", () => initBrickTooltips());
+        safeStep("initBrickTooltips", () => initBrickTooltips(), ["schedule"]);
 
         // Render assignment-deadline bricks from the cached opgaver list,
         // then refresh in the background.
-        safeStep("injectDeadlineBricks", () => injectDeadlineBricks());
-        if (isViewingOwnPage()) {
+        safeStep("injectDeadlineBricks", () => injectDeadlineBricks(), ["schedule"]);
+        if (isViewingOwnPage() && !isRemoteNative("schedule") && !isRemoteNative("injectDeadlineBricks")) {
           const schoolMatch = window.location.pathname.match(/\/lectio\/(\d+)\//);
           const schoolIdForDeadlines = schoolMatch?.[1];
           if (schoolIdForDeadlines) {
@@ -1368,7 +1457,15 @@ function layoutAfterRender(
 
         // Inject beskeder page UI
         if (window.location.pathname.toLowerCase().includes("beskeder2.aspx")) {
-          safeInject("beskeder", () => injectBeskederPage(schoolId));
+          // Remote config can target thread/compose separately; "beskeder" covers all.
+          const beskederKey = isRemoteNative("beskeder")
+            ? "beskeder"
+            : isThreadViewState()
+              ? "beskeder-thread"
+              : isComposeState()
+                ? "beskeder-compose"
+                : "beskeder";
+          safeInject(beskederKey, () => injectBeskederPage(schoolId));
         }
 
         // Inject fravær page redesign
@@ -1441,10 +1538,10 @@ function layoutAfterRender(
       safeStep("observeTitleChanges", () => observeTitleChanges());
 
       // Set up schedule table column widths, clean labels, and highlight today
-      safeStep("injectScheduleColgroup", () => injectScheduleColgroup());
-      safeStep("cleanUpModuleLabels", () => cleanUpModuleLabels());
+      safeStep("injectScheduleColgroup", () => injectScheduleColgroup(), ["schedule"]);
+      safeStep("cleanUpModuleLabels", () => cleanUpModuleLabels(), ["schedule"]);
       // Inject "I dag" button into native toolbar (needed for current-week detection)
-      safeStep("injectTodayButton", () => injectTodayButton());
+      safeStep("injectTodayButton", () => injectTodayButton(), ["schedule"]);
       // Replace native schedule toolbar with custom Preact component
       // Show on own schedule and non-student entities (hold, lærere, grupper, etc.)
       // Only skip for other students' schedules (they get ProfilePage instead)
@@ -1452,14 +1549,14 @@ function layoutAfterRender(
         const viewedForToolbar = getViewedEntityId();
         const isOtherStudent = viewedForToolbar && viewedForToolbar.type === 'student' && !isViewingOwnPage();
         if (!isOtherStudent) {
-          safeStep("injectScheduleToolbar", () => injectScheduleToolbar());
+          safeStep("injectScheduleToolbar", () => injectScheduleToolbar(), ["schedule"]);
         }
       }
-      safeStep("setupWeekendCollapse", () => setupWeekendCollapse());
+      safeStep("setupWeekendCollapse", () => setupWeekendCollapse(), ["schedule"]);
       if (settings.schedule.todayHighlight ?? true) {
-        safeStep("highlightTodayInSchedule", () => highlightTodayInSchedule());
+        safeStep("highlightTodayInSchedule", () => highlightTodayInSchedule(), ["schedule"]);
         if (settings.schedule.currentTimeIndicator ?? true) {
-          safeStep("injectCurrentTimeIndicator", () => injectCurrentTimeIndicator(settings.schedule.currentTimeLabel ?? false));
+          safeStep("injectCurrentTimeIndicator", () => injectCurrentTimeIndicator(settings.schedule.currentTimeLabel ?? false), ["schedule"]);
         }
       }
 
@@ -2448,6 +2545,11 @@ function injectFindSkemaPage(schoolId: string) {
 function injectForsideGreeting(schoolId: string) {
   trackFeatureUsed("forside_dashboard", { school_id: schoolId });
 
+  // Parse the native cards first and check the health contract before
+  // touching the DOM, so a failure leaves native Lectio untouched.
+  const forsideCards = parseForsideCards();
+  assertPageHealth("forside", checkForside(document, forsideCards));
+
   // Add body class for forside-specific CSS
   document.body.classList.add("il-forside");
 
@@ -2466,7 +2568,7 @@ function injectForsideGreeting(schoolId: string) {
   render(<ForsideGreeting schoolId={schoolId} />, greetingContainer);
 
   // Parse data from the 4 native cards before hiding them
-  injectForsideDashboard(schoolId, contentContainer);
+  injectForsideDashboard(schoolId, contentContainer, forsideCards);
 
   // Hide native schedule island and inject side panel with full schedule
   enhanceForsideSchedule(schoolId);
@@ -2485,9 +2587,7 @@ const FORSIDE_CARD_IDS = [
   's_m_Content_Content_kommIsland_pa',
 ] as const;
 
-function injectForsideDashboard(schoolId: string, contentContainer: HTMLElement) {
-  // ── Parse all 4 cards from native DOM ──
-
+function parseForsideCards() {
   // Aktuel Information
   const aktuelIsland = document.getElementById('s_m_Content_Content_AktuelInformationIsland_pa');
   const aktuelInfo = aktuelIsland ? parseAktuelInfo(aktuelIsland) : [];
@@ -2506,6 +2606,14 @@ function injectForsideDashboard(schoolId: string, contentContainer: HTMLElement)
     ? parseBeskeder(beskederIsland)
     : { entries: [], unreadCount: 0 };
 
+  return { aktuelInfo, lektier, opgaver, beskeder, unreadCount };
+}
+
+function injectForsideDashboard(
+  schoolId: string,
+  contentContainer: HTMLElement,
+  { aktuelInfo, lektier, opgaver, beskeder, unreadCount }: ReturnType<typeof parseForsideCards>,
+) {
   const holdGroups = parseHoldGroupLinks(document, window.location.href);
 
   // Parse any other (unsupported) native dashboard islands so they can be
@@ -2525,6 +2633,7 @@ function injectForsideDashboard(schoolId: string, contentContainer: HTMLElement)
       const island = islandContent.closest<HTMLElement>('.lf-island');
       if (island) {
         island.style.display = 'none';
+        island.setAttribute('data-il-hidden-by-redesign', '');
       }
     }
   }
@@ -2537,6 +2646,7 @@ function injectForsideDashboard(schoolId: string, contentContainer: HTMLElement)
       const island = islandContent.closest<HTMLElement>('.lf-island');
       if (island) {
         island.style.display = 'none';
+        island.setAttribute('data-il-hidden-by-redesign', '');
       }
     }
   }
@@ -2995,6 +3105,7 @@ function injectMembersPage(schoolId: string) {
 
   // Parse members from the existing table
   const members = parseMembersFromDOM();
+  assertPageHealth("members", checkMembers(document, members));
   if (members.length === 0) {
     console.log("[BetterLectio] No members found on page");
     return;
@@ -3062,6 +3173,7 @@ function injectBeskederPage(schoolId: string) {
 
   // Default: thread list
   const data = parseBeskederFromDOM();
+  assertPageHealth("beskeder", checkBeskeder(document, data));
 
   const contentContainer = document.getElementById("il-lectio-content");
   if (!contentContainer) return;
@@ -3087,6 +3199,7 @@ function injectBeskederThreadView(schoolId: string) {
   trackFeatureUsed("beskeder_thread", { school_id: schoolId });
 
   const data = parseThreadFromDOM();
+  assertPageHealth("beskeder-thread", checkBeskederThread(document, data));
 
   const contentContainer = document.getElementById("il-lectio-content");
   if (!contentContainer) return;
@@ -3141,6 +3254,7 @@ function injectLektierPage(_schoolId: string) {
   trackFeatureUsed("lektier_page");
 
   const entries = parseLektierFromDOM();
+  assertPageHealth("lektier", checkLektier(document, entries));
 
   const contentContainer = document.getElementById("il-lectio-content");
   if (!contentContainer) return;
@@ -3167,6 +3281,9 @@ function injectLektierPage(_schoolId: string) {
 async function injectOpgaverPage(schoolId: string) {
   trackFeatureUsed("opgaver_page", { school_id: schoolId });
 
+  const initialEntries = parseOpgaverFromDOM();
+  assertPageHealth("opgaver", checkOpgaver(document, initialEntries));
+
   const contentContainer = document.getElementById("il-lectio-content");
   if (!contentContainer) return;
 
@@ -3177,7 +3294,6 @@ async function injectOpgaverPage(schoolId: string) {
   document.body.classList.add("il-opgaver-page-active");
 
   // Render immediately with current (possibly filtered) entries
-  const initialEntries = parseOpgaverFromDOM();
   renderPage("opgaver", <OpgaverPage entries={initialEntries} schoolId={schoolId} />, opgaverContainer);
 
   // Fetch all opgaver (with "Vis kun aktuelle" unchecked)
@@ -3202,13 +3318,12 @@ async function injectFravaerPage(schoolId: string) {
   // Show a loading state while we fetch both pages
   fravaerContainer.innerHTML = '<div class="il-fravaer-initial-loading"><div class="il-fravaer-spinner"></div><span>Henter fraværsdata...</span></div>';
 
-  try {
-    const data = await fetchCombinedFravaerData();
-    renderPage("fravaer", <FravaerPage data={data} schoolId={schoolId} />, fravaerContainer);
-  } catch (err) {
-    console.error("[BetterLectio] Failed to load fravær page:", err);
-    fravaerContainer.innerHTML = '<div class="il-fravaer-initial-loading"><span>Kunne ikke hente fraværsdata. Prøv at genindlæse siden.</span></div>';
-  }
+  // Any failure (fetch, parse or health contract) rejects, and safeInject
+  // puts the native fravær page back: it is right underneath and still works.
+  const data = await fetchCombinedFravaerData();
+  const isOversigt = /\/subnav\/fravaerelev\.aspx/i.test(window.location.pathname);
+  assertPageHealth("fravaer", checkFravaer(document, data, isOversigt));
+  renderPage("fravaer", <FravaerPage data={data} schoolId={schoolId} />, fravaerContainer);
 }
 
 function injectModulregnskaberPage(schoolId: string) {
@@ -3245,6 +3360,7 @@ function injectKaraktererPage(_schoolId: string) {
   trackFeatureUsed("karakterer_page");
 
   const data = parseKaraktererFromDOM();
+  assertPageHealth("karakterer", checkKarakterer(document, data));
 
   const contentContainer = document.getElementById("il-lectio-content");
   if (!contentContainer) return;
@@ -3268,6 +3384,7 @@ function injectDokumenterPage(schoolId: string) {
   trackFeatureUsed("dokumenter_page", { school_id: schoolId });
 
   const pageData = parseDokumenterPage();
+  assertPageHealth("dokumenter", checkDokumenter(document, pageData));
 
   const viewedEntity = getViewedEntityId();
   const viewingOtherStudentDocs =
@@ -3311,6 +3428,7 @@ function injectProfilPage(schoolId: string) {
   trackFeatureUsed("profil_page", { school_id: schoolId });
 
   const data = parseProfilFromDOM();
+  assertPageHealth("profil", checkProfil(data));
 
   const contentContainer = document.getElementById("il-lectio-content");
   if (!contentContainer) return;
