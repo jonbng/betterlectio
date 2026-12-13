@@ -14,6 +14,7 @@
 
 import { OFFLINE_OWNER_KEY, OFFLINE_RETENTION_MS, isUsableLastGood, shouldWipeForOwner } from '@/lib/offline-copy/policy';
 import type { LessonItem } from '@/lib/notifications/types';
+import { isOtherSchoolYearSelected } from '@/lib/school-year';
 
 /**
  * How long a snapshot counts as *fresh* for stale-while-revalidate paints.
@@ -292,6 +293,10 @@ export function captureRenderedSnapshot(opts: {
   title: string;
   now: number;
 }): PageSnapshot | null {
+  // Another skoleår is selected in the Lectio session: never keep that year's
+  // page as the "last good copy" / instant-nav snapshot of this route.
+  const doc = opts.container.ownerDocument;
+  if (doc && isOtherSchoolYearSelected(doc, new Date(opts.now))) return null;
   const parts = Array.from(opts.container.children).filter(
     (el) => el !== opts.wrapper && !SNAPSHOT_EXCLUDED_IDS.includes(el.id),
   );

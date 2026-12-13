@@ -1057,6 +1057,19 @@ export const en = {
     schoolYear: 'Whole school year',
     last30Days: 'Last 30 days',
   },
+  schoolYear: {
+    label: 'School year',
+    current: '{year} (now)',
+    switching: 'Switching school year…',
+    failed: 'Could not switch school year. Try again.',
+    pickerHint: 'Switches the school year in Lectio for every page until you switch back.',
+    bannerTitle: 'You are viewing the {year} school year',
+    bannerBody: 'Lectio shows the selected school year on every page until you switch back. Notifications and background updates are paused meanwhile.',
+    switchBack: 'Switch back to {current}',
+  },
+  lectioSubTabs: {
+    label: 'Subpages',
+  },
   karaktererPage: {
     intern: 'Internal',
     annual: 'Annual',

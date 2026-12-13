@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/collapsible';
 import { getHoldHue, getHoldDisplayName } from '@/lib/hold-mapping';
 import { GradeInsights } from '@/components/GradeInsights';
+import { LectioSubTabs, SchoolYearPickerFromPage, currentPageSubTabs } from '@/components/SchoolYearControls';
 import { parseOfficialExamResult } from '@/lib/grade-insights';
 import { cn } from '@/lib/utils';
 
@@ -727,6 +728,8 @@ export function KaraktererPage({ data, schoolId = '' }: { data: KaraktererData; 
     data.diplomaTypes.map((d) => parseOfficialExamResult(d.average)).find((r) => r != null) ?? null;
 
   // Check if weighted differs from unweighted (i.e. weights aren't all equal)
+  const subTabs = currentPageSubTabs();
+
   const hasWeightDiff = columns.some((col) => {
     const avg = columnAverages[col.key];
     return avg.weighted && avg.unweighted && avg.weighted !== avg.unweighted;
@@ -735,10 +738,15 @@ export function KaraktererPage({ data, schoolId = '' }: { data: KaraktererData; 
 
   return (
     <div className="max-w-7xl mx-auto px-10 pb-12 pt-8 space-y-6">
-      {/* Page header */}
-      <div className="flex items-center gap-3 border-b border-border pb-5">
-        <GraduationCap className="w-7 h-7 text-primary" />
-        <h1 className="text-[2rem] font-[800] tracking-[-0.02em] text-foreground">{t('karaktererPage.title')}</h1>
+      {/* Page header: title, Lectio's own tabs (Oversigt / Karaktermeddelelse)
+          in the sidebar layout, and the school-year picker. */}
+      <div className={cn('flex flex-col gap-3 border-b border-border', subTabs.length > 0 ? 'pb-0' : 'pb-5')}>
+        <div className="flex flex-wrap items-center gap-3">
+          <GraduationCap className="w-7 h-7 text-primary" />
+          <h1 className="text-[2rem] font-[800] tracking-[-0.02em] text-foreground">{t('karaktererPage.title')}</h1>
+          <SchoolYearPickerFromPage className="ml-auto" />
+        </div>
+        {subTabs.length > 0 && <LectioSubTabs items={subTabs} />}
       </div>
 
       {/* Summary stats */}

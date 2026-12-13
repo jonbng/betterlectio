@@ -1055,6 +1055,19 @@ export const da = {
     schoolYear: 'Hele skoleåret',
     last30Days: 'Seneste 30 dage',
   },
+  schoolYear: {
+    label: 'Skoleår',
+    current: '{year} (nu)',
+    switching: 'Skifter skoleår…',
+    failed: 'Kunne ikke skifte skoleår. Prøv igen.',
+    pickerHint: 'Skifter skoleår i Lectio for alle sider, indtil du skifter tilbage.',
+    bannerTitle: 'Du ser skoleåret {year}',
+    bannerBody: 'Lectio viser det valgte skoleår på alle sider, indtil du skifter tilbage. Notifikationer og baggrundsopdateringer holder pause imens.',
+    switchBack: 'Skift tilbage til {current}',
+  },
+  lectioSubTabs: {
+    label: 'Undersider',
+  },
   karaktererPage: {
     intern: 'Intern',
     annual: 'Årskar.',
