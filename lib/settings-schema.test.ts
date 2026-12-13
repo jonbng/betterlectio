@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from './i18n/locales';
 import { FeatureSettingsSchema } from './settings-storage';
 import { sanitizeForsideLayout } from './forside-layout';
+import { sanitizeHiddenHolds } from './hidden-holds-model';
 import { boolean as miniBoolean, lenient, object as miniObject } from './settings-schema';
 
 // Verbatim copy of the zod schema lib/settings-storage.ts used before the
@@ -33,6 +34,11 @@ const ScheduleSettingsSchema = z.object({
   opgaveDeadlines: z.boolean().default(false),
   absence: z.boolean().default(true),
   dayNotes: z.enum(['full', 'compact', 'hidden']).default('full'),
+  freePeriods: z.boolean().default(true),
+  nextDayLine: z.boolean().default(true),
+  workload: z.boolean().default(true),
+  // lenient() == a transform that never fails.
+  hiddenHolds: z.unknown().transform((v) => sanitizeHiddenHolds(v)).default([]),
 });
 
 const BehaviorSettingsSchema = z.object({
@@ -143,7 +149,7 @@ const LEAVES: unknown[] = [
 const SHAPE: Record<string, string[]> = {
   visual: ['darkMode'],
   interface: ['language', 'navigationLayout'],
-  schedule: ['todayHighlight', 'currentTimeIndicator', 'currentTimeLabel', 'countdownBar', 'subjectColors', 'endOfModuleEffect', 'countdownPercent', 'opgaveDeadlines', 'absence', 'dayNotes'],
+  schedule: ['todayHighlight', 'currentTimeIndicator', 'currentTimeLabel', 'countdownBar', 'subjectColors', 'endOfModuleEffect', 'countdownPercent', 'opgaveDeadlines', 'absence', 'dayNotes', 'freePeriods', 'nextDayLine', 'workload', 'hiddenHolds'],
   behavior: ['messagesAutoRedirect', 'continueToLastSchool', 'disableSignature', 'analyticsOptOut', 'activityViewMode', 'opgaveViewMode', 'instantNavigation', 'offlineCopy'],
   forside: ['showAktuelInfo', 'cardLayout'],
   assignments: ['hiddenSubjectKeys'],
@@ -170,6 +176,7 @@ function randomInput(rand: () => number): unknown {
         if (key === 'language') cat[key] = pick(['da', 'en']);
         else if (key === 'navigationLayout') cat[key] = pick(['sidebar', 'horizontal']);
         else if (key.endsWith('ViewMode')) cat[key] = pick(['modal', 'sheet']);
+        else if (key === 'hiddenHolds') cat[key] = pick([[], [{ school: '94', id: 'HE1', code: '1x Ma' }], [{ school: 'x' }], 'junk']);
         else if (key === 'hiddenSubjectKeys') cat[key] = pick([[], ['subject:fy'], ['a', 'b']]);
         else cat[key] = rand() < 0.5;
       } else {

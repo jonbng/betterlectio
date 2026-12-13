@@ -7,7 +7,24 @@ import {
   ScanLine,
   EllipsisVertical,
   CalendarRange,
+  Columns2,
+  EyeOff,
+  Eye,
+  X,
+  Loader2,
+  RotateCcw,
 } from "lucide-react";
+import { ComparePicker } from "@/components/schedule/ComparePicker";
+import { HideHoldsPanel } from "@/components/schedule/HideHoldsPanel";
+import { NextSchoolDayText } from "@/components/schedule/NextSchoolDayLine";
+import {
+  retryCompare,
+  startCompare,
+  stopCompare,
+  togglePeek,
+  useScheduleExtras,
+} from "@/lib/schedule-extras";
+import { formatClock } from "@/lib/schedule-free-time";
 import { cn } from "@/lib/utils";
 import { PrivatAftaleDialog } from "@/components/PrivatAftaleDialog";
 import { useTranslation } from "@/lib/i18n";
@@ -129,13 +146,19 @@ export function parseScheduleToolbar(
 export function ScheduleToolbar({ data }: { data: ScheduleToolbarData }) {
   const { t } = useTranslation();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [panel, setPanel] = useState<"compare" | "hide" | null>(null);
   const [paDialogOpen, setPaDialogOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const extras = useScheduleExtras();
+  const showMenu = data.printActions.length > 0 || extras.active;
 
-  const closeMenu = useCallback(() => setMenuOpen(false), []);
+  const closeMenu = useCallback(() => {
+    setMenuOpen(false);
+    setPanel(null);
+  }, []);
 
   useEffect(() => {
-    if (!menuOpen) return;
+    if (!menuOpen && !panel) return;
     const onClick = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) closeMenu();
     };
@@ -146,10 +169,26 @@ export function ScheduleToolbar({ data }: { data: ScheduleToolbarData }) {
       document.removeEventListener("mousedown", onClick);
       keyEventRoot().removeEventListener("keydown", onKey);
     };
-  }, [menuOpen, closeMenu]);
+  }, [menuOpen, panel, closeMenu]);
+
+  const compareName = extras.compareTarget?.name ?? "";
+  const compareErrorText = (() => {
+    switch (extras.compareError) {
+      case "other-year": return t("scheduleExtras.compareErrorOtherYear");
+      case "not-allowed": return t("scheduleExtras.compareErrorNotAllowed", { name: compareName });
+      case "logged-out": return t("scheduleExtras.compareErrorLoggedOut");
+      case "wrong-week": return t("scheduleExtras.compareErrorWrongWeek");
+      case "error": return t("scheduleExtras.compareError", { name: compareName });
+      default: return "";
+    }
+  })();
+  const showExtrasRow =
+    extras.active &&
+    (!!extras.nextDay || !!extras.compareTarget || extras.hiddenTotal > 0);
 
   return (
-    <div className="flex items-center justify-between gap-3 px-2 pt-3 pb-2 mb-2">
+    <div className="mb-2">
+    <div className="flex items-center justify-between gap-3 px-2 pt-3 pb-2">
       {/* Left: week nav + view controls */}
       <div className="flex items-center gap-3">
         {/* Week navigator */}
@@ -250,14 +289,19 @@ export function ScheduleToolbar({ data }: { data: ScheduleToolbarData }) {
           </>
         )}
 
-        {data.printActions.length > 0 && (
+        {showMenu && (
           <div className="relative" ref={menuRef}>
             <button
               type="button"
-              onClick={() => setMenuOpen(!menuOpen)}
+              onClick={() => {
+                if (panel) { setPanel(null); return; }
+                setMenuOpen(!menuOpen);
+              }}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen || !!panel}
               className={cn(
                 "inline-flex items-center justify-center size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-[color,background-color] duration-150",
-                menuOpen && "bg-muted text-foreground",
+                (menuOpen || panel) && "bg-muted text-foreground",
               )}
               title={t('scheduleToolbar.moreActions')}
             >
@@ -265,11 +309,37 @@ export function ScheduleToolbar({ data }: { data: ScheduleToolbarData }) {
             </button>
 
             {menuOpen && (
-              <div className="absolute right-0 top-full mt-1 z-50 min-w-[220px] rounded-xl border border-border bg-popover p-1 shadow-lg animate-in fade-in-0 zoom-in-95 duration-100 origin-top-right">
+              <div role="menu" className="absolute right-0 top-full mt-1 z-50 min-w-[220px] rounded-xl border border-border bg-popover p-1 shadow-lg animate-in fade-in-0 zoom-in-95 duration-100 origin-top-right">
+                {extras.active && (
+                  <>
+                    {extras.compareAvailable && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="flex items-center gap-2.5 w-full rounded-lg px-3 py-2 text-sm text-popover-foreground hover:bg-accent transition-[color,background-color] duration-150 text-left"
+                        onClick={() => { setMenuOpen(false); setPanel("compare"); }}
+                      >
+                        <Columns2 className="size-4 text-muted-foreground" />
+                        {t("scheduleExtras.compareMenu")}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="flex items-center gap-2.5 w-full rounded-lg px-3 py-2 text-sm text-popover-foreground hover:bg-accent transition-[color,background-color] duration-150 text-left"
+                      onClick={() => { setMenuOpen(false); setPanel("hide"); }}
+                    >
+                      <EyeOff className="size-4 text-muted-foreground" />
+                      {t("scheduleExtras.hideMenu")}
+                    </button>
+                    {data.printActions.length > 0 && <div className="my-1 h-px bg-border" />}
+                  </>
+                )}
                 {data.printActions.map((action) => (
                   <button
                     key={action.command}
                     type="button"
+                    role="menuitem"
                     className="flex items-center gap-2.5 w-full rounded-lg px-3 py-2 text-sm text-popover-foreground hover:bg-accent transition-[color,background-color] duration-150 text-left"
                     onClick={() => {
                       setMenuOpen(false);
@@ -290,9 +360,120 @@ export function ScheduleToolbar({ data }: { data: ScheduleToolbarData }) {
                 ))}
               </div>
             )}
+
+            {panel && extras.schoolId && (
+              <div
+                role="dialog"
+                aria-label={panel === "compare" ? t("scheduleExtras.compareTitle") : t("scheduleExtras.hideTitle")}
+                className="absolute right-0 top-full mt-1 z-50 w-[340px] max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-popover p-3 shadow-lg animate-in fade-in-0 zoom-in-95 duration-100 origin-top-right"
+              >
+                <div className="mb-2 flex items-center justify-between gap-2 px-1">
+                  <h3 className="m-0 text-base font-semibold text-popover-foreground">
+                    {panel === "compare" ? t("scheduleExtras.compareTitle") : t("scheduleExtras.hideTitle")}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setPanel(null)}
+                    aria-label={t("privatAftale.closeLabel")}
+                    className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-[color,background-color] duration-150"
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
+                {panel === "compare" ? (
+                  <>
+                    <p className="m-0 mb-2 px-1 text-sm text-muted-foreground">{t("scheduleExtras.compareDescription")}</p>
+                    <ComparePicker
+                      schoolId={extras.schoolId}
+                      onPick={(target) => {
+                        setPanel(null);
+                        startCompare(target);
+                      }}
+                    />
+                  </>
+                ) : (
+                  <HideHoldsPanel state={extras} />
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>
+    </div>
+
+    {showExtrasRow && (
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 pb-1">
+        {extras.nextDay && <NextSchoolDayText day={extras.nextDay} />}
+
+        {extras.compareTarget && (
+          <span
+            className={cn(
+              "inline-flex max-w-full items-center gap-1.5 rounded-full border py-0.5 pl-2.5 pr-1 text-sm",
+              extras.compareStatus === "error"
+                ? "border-destructive/40 bg-destructive/5 text-destructive"
+                : "border-[oklch(0.62_0.14_150/0.45)] bg-[oklch(0.62_0.14_150/0.08)] text-foreground",
+            )}
+            role="status"
+          >
+            {extras.compareStatus === "loading" ? (
+              <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
+            ) : (
+              <Columns2 className="size-3.5 shrink-0 text-muted-foreground" />
+            )}
+            <span className="truncate">
+              {extras.compareStatus === "loading"
+                ? t("scheduleExtras.compareLoading", { name: compareName })
+                : extras.compareStatus === "error"
+                  ? compareErrorText
+                  : t("scheduleExtras.comparing", { name: compareName })}
+            </span>
+            {extras.compareStatus === "error" && extras.compareError !== "other-year" && extras.compareError !== "not-allowed" && (
+              <button
+                type="button"
+                onClick={() => retryCompare()}
+                title={t("scheduleExtras.compareRetry")}
+                aria-label={t("scheduleExtras.compareRetry")}
+                className="inline-flex size-6 items-center justify-center rounded-full hover:bg-muted transition-[background-color] duration-150"
+              >
+                <RotateCcw className="size-3.5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => stopCompare()}
+              title={t("scheduleExtras.compareStop")}
+              aria-label={t("scheduleExtras.compareStop")}
+              className="inline-flex size-6 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground transition-[color,background-color] duration-150"
+            >
+              <X className="size-3.5" />
+            </button>
+          </span>
+        )}
+
+        {extras.compareTarget && extras.compareStatus === "ok" && (
+          <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+            <span className="inline-block size-2.5 rounded-sm bg-[oklch(0.7_0.15_150/0.35)] ring-1 ring-[oklch(0.62_0.14_150/0.5)]" />
+            {t("scheduleExtras.compareLegend")}
+            {extras.bothFreeFrom !== null && (
+              <> · {t("scheduleExtras.compareBothFreeFrom", { time: formatClock(extras.bothFreeFrom) })}</>
+            )}
+          </span>
+        )}
+
+        {extras.hiddenTotal > 0 && (
+          <button
+            type="button"
+            onClick={() => togglePeek()}
+            aria-pressed={extras.peek}
+            className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-0.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground transition-[color,background-color] duration-150"
+          >
+            {extras.peek ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
+            {t("scheduleExtras.hiddenToolbar", { n: extras.hiddenTotal })}
+            <span className="text-xs">· {extras.peek ? t("scheduleExtras.peekOff") : t("scheduleExtras.peekOn")}</span>
+          </button>
+        )}
+      </div>
+    )}
     </div>
   );
 }
