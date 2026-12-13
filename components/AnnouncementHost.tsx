@@ -10,11 +10,19 @@ import { getCachedSchedule, getTodaySchedule } from '@/lib/schedule-cache';
 import { getCountdownState } from '@/lib/countdown-state';
 import { cn } from '@/lib/utils';
 import { keyEventRoot } from '@/lib/key-events';
+import { setAnnouncementVisible, wasLocalPromptShownOnThisPage } from '@/lib/product-prompts';
+import { readTourState } from '@/lib/onboarding-tour';
 
 const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
+function tourActive() {
+  try { return readTourState(localStorage)?.status === 'active'; } catch { return false; }
+}
 function blocked() {
   const active = document.activeElement;
+  // Never stack with our own "Hvad er nyt"/rating prompt (wait for the next
+  // page) or interrupt the first-run tour.
   return document.visibilityState !== 'visible' || !!document.querySelector('[role="dialog"][aria-modal="true"]')
+    || wasLocalPromptShownOnThisPage() || tourActive()
     || active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || active instanceof HTMLSelectElement
     || (active instanceof HTMLElement && active.isContentEditable);
 }
@@ -113,6 +121,10 @@ export function AnnouncementHost() {
   useEffect(() => {
     if (!item) return; const key = (event: KeyboardEvent) => { if (event.key === 'Escape') close('dismissed'); };
     keyEventRoot().addEventListener('keydown', key); return () => keyEventRoot().removeEventListener('keydown', key);
+  }, [item]);
+  useEffect(() => {
+    setAnnouncementVisible(!!item);
+    return () => setAnnouncementVisible(false);
   }, [item]);
   if (!item) return null;
   const [defaultEyebrow, Icon] = looks[item.kind];

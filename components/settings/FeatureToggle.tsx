@@ -26,7 +26,7 @@ export function FeatureToggle({
   requiresReload = false,
 }: FeatureToggleProps) {
   return (
-    <div className={`flex items-center justify-between py-3 px-4 ${disabled ? 'opacity-50' : ''}`}>
+    <div data-setting-id={id} className={`flex items-center justify-between py-3 px-4 ${disabled ? 'opacity-50' : ''}`}>
       <div className="space-y-0.5 pr-4">
         <div className="flex items-center gap-2">
           <Label

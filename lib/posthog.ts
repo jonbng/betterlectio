@@ -175,6 +175,10 @@ const ALLOWED_EVENTS = new Set([
   'feedback_submitted',
   'onboarding_started',
   'onboarding_completed',
+  // Once per user each: first-run tour outcome, update notes, store rating answer.
+  'tour_finished',
+  'whats_new_shown',
+  'rating_prompt_answered',
   'extension_installed',
   'extension_updated',
   'betterlectio_bypass_engaged',

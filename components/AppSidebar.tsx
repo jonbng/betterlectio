@@ -475,7 +475,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
                 return (
                   <SidebarMenuItem key={item.page}>
                     <SidebarMenuButton asChild isActive={isActive(item.page)} tooltip={item.title} className="text-[1rem]! py-2.5! h-auto! rounded-lg! data-[active=true]:bg-sidebar-accent! data-[active=true]:font-medium!">
-                      <a href={`${baseUrl}/${item.page}.aspx`}>
+                      <a href={`${baseUrl}/${item.page}.aspx`} data-tour={item.page === 'skemany' ? 'nav-skema' : undefined}>
                         <item.icon className="size-5! opacity-80" />
                         <span>{item.title}</span>
                         {showBadge && (
@@ -621,6 +621,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
           <button
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent('betterlectio:openSettings'))}
+            data-tour="open-settings"
             className="flex items-center justify-center size-9 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/80 transition-[color,background-color] duration-150"
             title={t('sidebar.settingsTitle')}
           >

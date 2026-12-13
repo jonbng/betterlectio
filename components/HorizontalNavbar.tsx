@@ -138,10 +138,12 @@ function NativeLink({
   item,
   className,
   unreadCount = 0,
+  tourId,
 }: {
   item: LectioNavigationItem;
   className?: string;
   unreadCount?: number;
+  tourId?: string;
 }) {
   const isMessages = isBeskederHref(item.href);
   const onClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
@@ -153,6 +155,7 @@ function NativeLink({
       onClick={onClick}
       aria-current={item.active ? 'page' : undefined}
       className={className}
+      data-tour={tourId}
     >
       <span>{item.label}</span>
       {isMessages && unreadCount !== 0 && (
@@ -420,7 +423,7 @@ export function HorizontalNavbar({ snapshot }: HorizontalNavbarProps) {
             <NativeLink item={homeItem} className={cn(GLOBAL_LINK_CLASS, homeItem.active && 'is-active font-bold text-sidebar-foreground after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-t-full after:bg-sidebar-primary after:content-[\'\']')} />
           )}
           {(navSettings.showSkema ?? true) && (
-            <NativeLink item={scheduleItem} className={cn(GLOBAL_LINK_CLASS, scheduleItem.active && 'is-active font-bold text-sidebar-foreground after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-t-full after:bg-sidebar-primary after:content-[\'\']')} />
+            <NativeLink item={scheduleItem} tourId="nav-skema" className={cn(GLOBAL_LINK_CLASS, scheduleItem.active && 'is-active font-bold text-sidebar-foreground after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-t-full after:bg-sidebar-primary after:content-[\'\']')} />
           )}
           {(navSettings.showElever ?? true) && (
             <NativeLink item={studentsItem} className={cn(GLOBAL_LINK_CLASS, studentsItem.active && 'is-active font-bold text-sidebar-foreground after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-t-full after:bg-sidebar-primary after:content-[\'\']')} />
@@ -507,7 +510,7 @@ export function HorizontalNavbar({ snapshot }: HorizontalNavbarProps) {
               </QuickActionButton>
             )}
             <NotificationCenter side="bottom" align="end" triggerClassName={QUICK_ACTION_CLASS} iconClassName="size-[1.05rem]" />
-            <QuickActionButton className="max-[1179px]:hidden" label={t('sidebar.settingsTitle')} onClick={openSettings}>
+            <QuickActionButton className="max-[1179px]:hidden" label={t('sidebar.settingsTitle')} onClick={openSettings} data-tour="open-settings">
               <Settings className="size-[1.05rem]" />
             </QuickActionButton>
             <QuickActionButton

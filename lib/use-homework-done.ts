@@ -24,6 +24,7 @@ import {
   resolveHomeworkDone,
   type UnsyncedHomeworkMap,
 } from '@/lib/homework-done';
+import { HOMEWORK_TOGGLED_EVENT } from '@/lib/onboarding-tour';
 
 type HomeworkEntryRow = Tables<'homework_entries'>;
 type StudentHomeworkRow = Tables<'student_homework'>;
@@ -257,6 +258,13 @@ export function useSyncedHomeworkDone(
   const toggle = useCallback((item: HomeworkDoneItem) => {
     const key = item.key;
     const nextIsDone = !doneKeys.has(key);
+
+    // The first-run tour waits for this ("Kryds en lektie af").
+    try {
+      window.dispatchEvent(new CustomEvent(HOMEWORK_TOGGLED_EVENT, { detail: { isDone: nextIsDone } }));
+    } catch {
+      // non-critical
+    }
 
     if (studentId) {
       captureFeatureUsedOncePerSession(featureName, getDistinctId(studentId), {
