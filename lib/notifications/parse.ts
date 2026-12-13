@@ -8,9 +8,10 @@
 import { parseThreadsFromDOM } from '@/lib/beskeder-parser';
 import { parseBrickTimesOnDay } from '@/lib/brick-time';
 import { parseOpgaveRowsFromDOM } from '@/lib/opgaver-parser';
+import { parseFravaersaarsager, type FravaerRecord } from '@/lib/fravaer-parse';
 import { parseKaraktererFromDOM } from '@/lib/karakterer-parser';
-import { parseTooltip } from '@/lib/schedule-tooltip';
-import type { AssignmentItem, GradeItem, LessonItem, MessageItem } from './types';
+import { parseTooltip, type HomeworkItem } from '@/lib/schedule-tooltip';
+import type { AbsenceItem, AssignmentItem, GradeItem, LessonItem, MessageItem } from './types';
 
 type HtmlParser = (html: string) => Document;
 let htmlParser: HtmlParser | null = null;
@@ -48,6 +49,15 @@ function absolute(origin: string, href: string): string {
   }
 }
 
+/** Tooltip "Lektier:" items → short previews kept in the snapshot. */
+export function homeworkPreview(items: readonly HomeworkItem[]): string[] {
+  return items
+    .map((item) => (item.label || item.description).replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .slice(0, 3)
+    .map((text) => (text.length > 90 ? `${text.slice(0, 89).trimEnd()}…` : text));
+}
+
 // ── Schedule ───────────────────────────────────────────────────────────
 
 export interface ScheduleWeekResult {
@@ -80,6 +90,7 @@ export function extractScheduleWeek(doc: Document, origin: string): ExtractResul
       // clamped to this day column.
       const times = parseBrickTimesOnDay(`${tip.date} ${tip.time}`, date);
       const title = tip.title.replace(/^(Aflyst!|Ændret!)\s*/i, '').trim();
+      const homework = homeworkPreview(tip.homework);
       lessons.set(key, {
         key,
         date,
@@ -91,6 +102,7 @@ export function extractScheduleWeek(doc: Document, origin: string): ExtractResul
         room: tip.room.trim(),
         cancelled: classes.includes('s2cancelled'),
         url: absolute(origin, brick.getAttribute('href') || ''),
+        ...(homework.length ? { homework } : {}),
       });
     }
   }
@@ -175,4 +187,52 @@ export function extractGrades(doc: Document): ExtractResult<GradeItem[]> {
     }
   }
   return { ok: true, items };
+}
+
+// ── Absence (Fraværsårsager) ───────────────────────────────────────────
+
+/** The fields of a parsed registration (or a cached chip entry) we need. */
+export type AbsenceSource = Pick<FravaerRecord, 'absid' | 'dateISO' | 'hold' | 'module' | 'fravaerPct' | 'fravaerType'>
+  & { missing?: boolean };
+
+/**
+ * Registrations → snapshot items: one per lesson (the missing-reason table
+ * repeats rows), credited ("godskrevet") registrations dropped.
+ */
+export function absenceItemsFrom(sources: readonly AbsenceSource[]): AbsenceItem[] {
+  const byKey = new Map<string, AbsenceItem>();
+  for (const source of sources) {
+    if (source.fravaerType === 'godskrevet' || !source.dateISO) continue;
+    const key = source.absid || `${source.dateISO}|${source.module}|${source.hold}`;
+    const existing = byKey.get(key);
+    const item: AbsenceItem = {
+      key,
+      date: source.dateISO,
+      hold: source.hold,
+      module: source.module,
+      pct: Number.isFinite(source.fravaerPct) ? source.fravaerPct : 0,
+      missing: !!source.missing || !!existing?.missing,
+    };
+    if (!existing || item.pct > existing.pct) byKey.set(key, item);
+    else if (item.missing) existing.missing = true;
+  }
+  return Array.from(byKey.values());
+}
+
+/**
+ * `absence_unsupported`: a real page without the registrations table (the
+ * school has no fravær module for this student). The engine backs off quietly.
+ */
+export function extractAbsence(doc: Document): ExtractResult<AbsenceItem[]> {
+  if (!doc.getElementById('s_m_Content_Content_FatabAbsenceFravaerGV')) {
+    return { ok: false, reason: 'absence_unsupported' };
+  }
+  const parsed = parseFravaersaarsager(doc);
+  return {
+    ok: true,
+    items: absenceItemsFrom([
+      ...parsed.missingReasons.map((record) => ({ ...record, missing: true })),
+      ...parsed.records,
+    ]),
+  };
 }

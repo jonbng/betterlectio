@@ -36,10 +36,12 @@ import {
   changeCategory,
   changeSignature,
   deadlineReminders,
+  diffAbsence,
   diffAssignments,
   diffGrades,
   diffMessages,
   diffSchedule,
+  homeworkForTomorrow,
   isoWeekKeyOf,
   localISODate,
   type Change,
@@ -47,6 +49,7 @@ import {
 import { buildNotifications, lectioUrls, type NotificationSpec } from './format';
 import { loadState, type KeyValueStore } from './state';
 import {
+  extractAbsence,
   extractAssignments,
   extractGrades,
   extractMessages,
@@ -62,6 +65,7 @@ import {
   type FeedEntry,
   type PollDriver,
   STORAGE_KEYS,
+  type AbsenceItem,
   type LectioContext,
   type LessonItem,
   type NotifySettings,
@@ -86,6 +90,9 @@ export const TIMING = {
     messages: 0,
     assignments: 55 * MINUTE,
     grades: 175 * MINUTE,
+    // Same cadence as the schedule absence chips (lib/schedule-absence.ts),
+    // which share their cache with us: usually no extra request at all.
+    absence: 4 * 60 * MINUTE,
   } satisfies Record<NotifyType, number>,
   /** Pause between consecutive requests in one cycle. */
   requestGapMs: [700, 1800] as const,
@@ -96,6 +103,8 @@ export const TIMING = {
   fetchTimeoutMs: 20_000,
   /** Reminders are only computed from an assignment list at most this old. */
   reminderMaxListAgeMs: 70 * MINUTE,
+  /** Back-off when Fraværsårsager has no registrations table (no fravær module). */
+  absenceUnsupportedRetryMs: 3 * 24 * 60 * MINUTE,
 };
 
 // ── Storage + fetch abstractions ───────────────────────────────────────
@@ -150,8 +159,19 @@ export async function fetchLectioPage(url: string, timeoutMs = TIMING.fetchTimeo
   }
 }
 
+/**
+ * The Fraværsårsager cache kept by the schedule absence chips. Reading it
+ * costs nothing; a cycle only fetches the page when the cache is older than
+ * the absence interval, and then writes the result back for the chips.
+ */
+export interface AbsenceCache {
+  read(schoolId: string, elevId: string): { fetchedAt: number; items: AbsenceItem[] } | null;
+  write(schoolId: string, elevId: string, doc: Document, now: number): void;
+}
+
 export interface EngineDeps {
   kv: KeyValueStore;
+  absenceCache?: AbsenceCache;
   fetchPage: FetchPage;
   now: () => number;
   sleep: (ms: number) => Promise<void>;
@@ -425,6 +445,37 @@ export async function runCycle(deps: EngineDeps, opts: { force?: boolean } = {})
       }
     }
 
+    // Absence: the chips' cache first (free), the page only when that is old.
+    if (sourceEnabled(settings, 'absence') && now >= (sourceBackoff.absence ?? 0)) {
+      const cached = deps.absenceCache?.read(context.schoolId, context.elevId) ?? null;
+      const cacheFresh = !!cached && now - cached.fetchedAt < TIMING.sourceIntervalMs.absence
+        && cached.fetchedAt <= now + MINUTE;
+      let items: AbsenceItem[] | null = null;
+      if (cacheFresh) {
+        items = cached!.items;
+      } else if (due('absence')) {
+        const doc = await getDoc(`${base}/subnav/fravaerelev_fravaersaarsager.aspx`);
+        const result = doc ? extractAbsence(doc) : null;
+        if (result?.ok) {
+          items = result.items;
+          deps.absenceCache?.write(context.schoolId, context.elevId, doc!, now);
+        } else if (result && result.reason === 'absence_unsupported') {
+          // No fravær module here: not an error, just stop asking for a while.
+          sourceBackoff.absence = now + TIMING.absenceUnsupportedRetryMs;
+          lastFetched.absence = now;
+        } else {
+          if (result && !result.ok) permanentError = result.reason;
+          failSource('absence');
+        }
+      }
+      if (items) {
+        const { changes: absenceChanges, seen } = diffAbsence(previous.absence, items, nowDate);
+        changes.push(...absenceChanges);
+        next.absence = { takenAt: now, items, seen };
+        if (!cacheFresh) succeedSource('absence');
+      }
+    }
+
     if (otherYear) {
       // Another school year is selected in the Lectio session: throw the
       // whole cycle away. Only the poll state (and the session freshness the
@@ -447,6 +498,11 @@ export async function runCycle(deps: EngineDeps, opts: { force?: boolean } = {})
       };
       await deps.kv.set({ [STORAGE_KEYS.state]: pausedState, [STORAGE_KEYS.context]: context });
       return { ran: true, notifications: [], changes: [], schoolYearPaused: true };
+    }
+
+    // Tomorrow's homework (evening digest) comes from the schedule we have.
+    if (settings.categories.homework && next.schedule && now - next.schedule.takenAt <= TIMING.reminderMaxListAgeMs) {
+      changes.push(...homeworkForTomorrow(next.schedule.lessons, nowDate));
     }
 
     // Deadline reminders come from the (recent) assignment list, not a diff.

@@ -9,7 +9,10 @@
 import { toast } from 'sonner';
 import { safeRuntimeUrl } from '@/lib/safe-runtime';
 import { t } from '@/lib/i18n';
-import { defaultEngineDeps, recordLectioPage, runCycle } from './engine';
+import { parseFravaersaarsager } from '@/lib/fravaer-parse';
+import { readScheduleAbsenceCache, saveScheduleAbsence } from '@/lib/schedule-absence';
+import { defaultEngineDeps, recordLectioPage, runCycle, type AbsenceCache } from './engine';
+import { absenceItemsFrom } from './parse';
 import type { NotificationSpec } from './format';
 import { extensionKV, onNotifyStorageChange, readUiState, setPromptState, updateSettings, markFeedRead } from './storage';
 import { isQuietTime, STORAGE_KEYS, type FeedEntry, type NotifyLocale } from './types';
@@ -71,12 +74,25 @@ export function reportLectioPage(page: { schoolId: string; elevId: string; local
   void recordLectioPage(extensionKV, { ...page, origin: window.location.origin }, Date.now()).catch(() => {});
 }
 
+/** Shares Fraværsårsager with the schedule absence chips (page localStorage). */
+const absenceCache: AbsenceCache = {
+  read(schoolId, elevId) {
+    const cache = readScheduleAbsenceCache(schoolId, elevId);
+    return cache ? { fetchedAt: cache.fetchedAt, items: absenceItemsFrom(cache.entries) } : null;
+  },
+  write(schoolId, elevId, doc, now) {
+    try {
+      saveScheduleAbsence(schoolId, elevId, parseFravaersaarsager(doc), now);
+    } catch { /* the chips refetch on their own */ }
+  },
+};
+
 async function tick(): Promise<void> {
   const { settings } = await readUiState();
   if (!settings.enabled) return;
 
   const run = async () => {
-    const result = await runCycle(defaultEngineDeps(extensionKV, 'tab'));
+    const result = await runCycle({ ...defaultEngineDeps(extensionKV, 'tab'), absenceCache });
     // Toasts are shown by whichever tab is visible (see watchFeed); the tab
     // that ran the cycle adds OS notifications when nobody is looking.
     // Quiet hours: nothing pops up; the entries still land in the bell.

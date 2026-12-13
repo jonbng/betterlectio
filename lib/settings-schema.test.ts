@@ -5,6 +5,7 @@ import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from './i18n/locales';
 import { FeatureSettingsSchema } from './settings-storage';
 import { sanitizeForsideLayout } from './forside-layout';
 import { sanitizeHiddenHolds } from './hidden-holds-model';
+import { sanitizeBeskederSettings } from './message-templates-schema';
 import { boolean as miniBoolean, lenient, object as miniObject } from './settings-schema';
 
 // Verbatim copy of the zod schema lib/settings-storage.ts used before the
@@ -113,6 +114,8 @@ const ZodFeatureSettingsSchema = z.object({
   assignments: AssignmentSettingsSchema.default(DEFAULT_ASSIGNMENTS),
   data: DataSettingsSchema.default(DEFAULT_DATA),
   sidebar: SidebarSettingsSchema.default(DEFAULT_SIDEBAR),
+  // lenient() == a transform that never fails (null when absent).
+  beskeder: z.unknown().transform((v) => sanitizeBeskederSettings(v)).default(null),
 });
 
 function outcome(schema: { safeParse(input: unknown): { success: boolean; data?: unknown; error?: unknown } }, input: unknown) {

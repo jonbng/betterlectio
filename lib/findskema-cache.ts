@@ -1,5 +1,6 @@
 import { maybeUpdateSchoolStudentCount } from './school-student-count';
 import { lectioFetch } from '@/lib/lectio-fetch';
+import { saveFindSkemaIndex } from '@/lib/findskema-index';
 
 export interface AvanceretSkemaCacheParams {
   afdelingId: string;
@@ -65,6 +66,7 @@ export async function fetchAvanceretSkemaDropdownItems(schoolId: string): Promis
       items,
     });
     maybeUpdateSchoolStudentCount(schoolId, items);
+    saveFindSkemaIndex(schoolId, items);
     return items;
   })();
 

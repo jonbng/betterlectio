@@ -842,6 +842,7 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
               <Search size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground/50" />
               <input
                 ref={searchRef}
+                data-bl-cmdk-local=""
                 type="text"
                 className="h-10 w-full rounded-xl border border-border bg-card pl-11 pr-20 text-base text-foreground outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground/50 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25"
                 placeholder={t('opgaverPage.searchPlaceholder')}

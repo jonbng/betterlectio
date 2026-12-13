@@ -1,6 +1,7 @@
 import * as z from './settings-schema';
 import { sanitizeForsideLayout, type ForsideCardLayout } from './forside-layout';
 import { sanitizeHiddenHolds, type HiddenHold } from './hidden-holds-model';
+import { sanitizeBeskederSettings, type BeskederSettings } from './message-templates-schema';
 import { syncOptOutToExtensionStorage } from '@/lib/posthog';
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES, isSupportedLocale } from '@/lib/i18n/locales';
 import { setLocale } from '@/lib/i18n/state';
@@ -130,6 +131,12 @@ export const FeatureSettingsSchema = z.object({
   assignments: AssignmentSettingsSchema.default(DEFAULT_ASSIGNMENTS),
   data: DataSettingsSchema.default(DEFAULT_DATA),
   sidebar: SidebarSettingsSchema.default(DEFAULT_SIDEBAR),
+  /**
+   * Beskeder message templates (small; synced with the rest of the blob).
+   * Lenient: a malformed value never fails the parse, and `null` marks a blob
+   * written by a version that did not know the section (lib/message-templates.ts).
+   */
+  beskeder: z.lenient<BeskederSettings | null>((input) => sanitizeBeskederSettings(input)),
 });
 
 export type FeatureSettings = z.Infer<typeof FeatureSettingsSchema>;

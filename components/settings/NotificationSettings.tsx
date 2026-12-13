@@ -15,13 +15,16 @@ import { schoolYearLabel } from '@/lib/school-year';
 
 const CATEGORY_KEYS = {
   cancelled: ['settings.notifications.cancelledLabel', 'settings.notifications.cancelledDescription'],
+  reinstated: ['settings.notifications.reinstatedLabel', 'settings.notifications.reinstatedDescription'],
   changed: ['settings.notifications.changedLabel', 'settings.notifications.changedDescription'],
   room: ['settings.notifications.roomLabel', 'settings.notifications.roomDescription'],
+  homework: ['settings.notifications.homeworkLabel', 'settings.notifications.homeworkDescription'],
   messages: ['settings.notifications.messagesLabel', 'settings.notifications.messagesDescription'],
   assignments: ['settings.notifications.assignmentsLabel', 'settings.notifications.assignmentsDescription'],
   deadlines: ['settings.notifications.deadlinesLabel', 'settings.notifications.deadlinesDescription'],
   answered: ['settings.notifications.answeredLabel', 'settings.notifications.answeredDescription'],
   grades: ['settings.notifications.gradesLabel', 'settings.notifications.gradesDescription'],
+  absence: ['settings.notifications.absenceLabel', 'settings.notifications.absenceDescription'],
 } as const satisfies Record<NotifyCategory, readonly [string, string]>;
 
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);

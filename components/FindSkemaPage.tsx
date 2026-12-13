@@ -419,6 +419,7 @@ export function FindSkemaPage({ schoolId, searchType = 'all' }: FindSkemaPagePro
           <Search className="absolute left-5 top-1/2 -translate-y-1/2 size-6 text-muted-foreground pointer-events-none" />
           <input
             ref={inputRef}
+            data-bl-cmdk-local="" data-bl-type-to-search=""
             type="text"
             value={query}
             onChange={(e) => setQuery((e.target as HTMLInputElement).value)}

@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'preact/hooks';
-import { ArrowDown, ArrowLeft, ChevronDown, Loader2, Paperclip, RefreshCw, SendHorizontal, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ChevronDown, Loader2, Paperclip, Pin, PinOff, RefreshCw, SendHorizontal, X } from 'lucide-react';
 import { WysiwygEditor } from '@/components/WysiwygEditor';
 import { DraftRestoredNotice } from '@/components/DraftRestoredNotice';
 import { Lightbox, type LightboxItem } from '@/components/Lightbox';
@@ -47,7 +47,10 @@ import {
 import { startNewMessage } from '@/lib/beskeder-compose-nav';
 import { LectioUploadError } from '@/lib/lectio-file-upload';
 import { fetchUnreadCount, broadcastUnreadCount } from '@/lib/unread-messages';
-import { getCachedProfile } from '@/lib/profile-cache';
+import { getCachedProfile, getLoggedInUserId } from '@/lib/profile-cache';
+import { pinsKey, togglePin, usePins } from '@/lib/beskeder-pins';
+import { insertTemplateBody } from '@/lib/message-templates-schema';
+import { TemplatesMenu, focusEditableEnd } from '@/components/beskeder/TemplatesMenu';
 import { cn } from '@/lib/utils';
 import { getDisplayNameFromLookupId, useSchoolStudents } from '@/lib/supabase/student-lookup';
 import { formatMonth, formatWeekdayCapitalized, useTranslation } from '@/lib/i18n';
@@ -794,6 +797,16 @@ export function BeskederThreadView({ data, schoolId }: BeskederThreadViewProps) 
   const [pageFolders] = useState(() => parseFoldersFromDOM());
   const folders = pageFolders.length ? pageFolders : snapshot?.folders ?? [];
   const compose = useCallback(() => startNewMessage(schoolId), [schoolId]);
+  const pinKey = useMemo(() => pinsKey(schoolId, getLoggedInUserId() || getCachedProfile()?.studentId), [schoolId]);
+  const pins = usePins(pinKey);
+  const isPinned = !!activeThreadId && pins.some((pin) => pin.id === activeThreadId);
+  const replyBodyRef = useRef(replyBody);
+  replyBodyRef.current = replyBody;
+  const insertTemplate = useCallback((template: { body: string }) => {
+    setReplyBody((current) => insertTemplateBody(current, template));
+    setEditorKey((key) => key + 1);
+    requestAnimationFrame(() => focusEditableEnd(composerRef.current));
+  }, []);
 
   const pendingHtml = useMemo(() => (sending && replyBody.trim() ? bbcodeToHtml(replyBody) : ''), [sending, replyBody]);
   const canSend = !!replyBody.trim() && !sending && !uploadingFileName && removingIndex === null && !pendingReaction;
@@ -855,6 +868,21 @@ export function BeskederThreadView({ data, schoolId }: BeskederThreadViewProps) 
       <span className="hidden text-base tabular-nums text-muted-foreground @min-[900px]:inline">
         {resolvedThread.messages.length} {resolvedThread.messages.length === 1 ? t('beskeder.thread.message') : t('beskeder.thread.messages')}
       </span>
+      {activeThreadId && (
+        <button
+          type="button"
+          onClick={() => togglePin(pinKey, { id: activeThreadId, subject: data.threadSubject })}
+          aria-pressed={isPinned}
+          title={isPinned ? t('beskeder.pins.unpin') : t('beskeder.pins.pin')}
+          aria-label={isPinned ? t('beskeder.pins.unpin') : t('beskeder.pins.pin')}
+          className={cn(
+            'inline-flex size-10 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-muted',
+            isPinned ? 'text-primary' : 'text-muted-foreground hover:text-foreground',
+          )}
+        >
+          {isPinned ? <PinOff size={16} /> : <Pin size={16} />}
+        </button>
+      )}
       <button
         type="button"
         onClick={() => { void performRefresh({ manual: true }); }}
@@ -1011,6 +1039,13 @@ export function BeskederThreadView({ data, schoolId }: BeskederThreadViewProps) 
               editableClassName="min-h-11 max-h-[min(40vh,18rem)] px-3.5 py-2.5 text-xl"
             />
             <div className="flex items-center gap-1.5 px-2 pb-2">
+              <TemplatesMenu
+                placement="up"
+                getBody={() => replyBodyRef.current}
+                hasBody={!!replyBody.trim()}
+                onInsert={insertTemplate}
+                disabled={!!pendingReaction || sending || !!editing}
+              />
               {replyTargets.attachPostbackTarget && (
                 <>
                   <input ref={fileInputRef} type="file" className="sr-only" onChange={handleFileSelect} tabIndex={-1} />
