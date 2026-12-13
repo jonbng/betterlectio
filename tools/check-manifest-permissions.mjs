@@ -56,6 +56,16 @@ function extract(manifest) {
     // Changing the Gecko ID publishes a different add-on: existing Firefox
     // users would stop receiving updates.
     gecko_id: manifest.browser_specific_settings?.gecko?.id ?? null,
+    // Toolbar popup page. Not a permission: Chromium decides "disable until the
+    // user re-approves" only from permission warnings
+    // (ChromeExtensionRegistrarDelegate::CheckPermissionsIncrease ->
+    // PermissionMessageProvider::IsPrivilegeIncrease), and Firefox prompts only
+    // for new permissions/origins/data collection (AddonManager
+    // updatePromptHandler -> Extension.comparePermissions). Verified with a
+    // packed-CRX update test; see docs/toolbar-popup-update-safety.md. Tracked
+    // so the Safari build stays without a popup (its update behaviour is not
+    // documented) and any popup change is deliberate.
+    action_popup: (manifest.action ?? manifest.browser_action)?.default_popup ?? null,
     // Firefox asks users to consent again when required data collection grows.
     gecko_data_collection_permissions:
       manifest.browser_specific_settings?.gecko?.data_collection_permissions ?? null,

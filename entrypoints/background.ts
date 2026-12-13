@@ -18,6 +18,7 @@ import { DICTIONARY_MESSAGE_TYPE, fetchDictionaryAsset } from '@/lib/i18n/dictio
 import { DEFAULT_LOCALE, isSupportedLocale } from '@/lib/i18n/locales';
 import { queueLifecycleEvent } from '@/lib/posthog-lifecycle';
 import { maybeFinalizeReferral } from '@/lib/referral';
+import { installBadge } from '@/lib/popup/badge';
 import {
   extractSupabaseErrorMessage as extractErrorMessage,
   isTransientNetworkError,
@@ -1478,7 +1479,13 @@ export default defineBackground(() => {
     });
   }
 
-  // Handle extension icon click
+  // Toolbar badge = unread notification-center entries. Chrome/Edge/Firefox
+  // only, like the toolbar popup (entrypoints/popup); Safari keeps the plain
+  // click-to-open-settings button below.
+  if (import.meta.env.BROWSER !== 'safari') installBadge();
+
+  // Handle extension icon click. Only fires where no popup is declared
+  // (Safari); elsewhere the popup's settings button does the same.
   const actionApi = browser.action ?? (browser as any).browserAction;
   actionApi?.onClicked.addListener(async (tab: { id?: number }) => {
     if (!tab.id) return;

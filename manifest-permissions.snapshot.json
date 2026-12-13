@@ -60,6 +60,7 @@
         ]
       }
     ],
+    "action_popup": "popup.html",
     "gecko_id": null,
     "gecko_data_collection_permissions": null
   },
@@ -116,6 +117,7 @@
     "web_accessible_resources": [
       "assets/*"
     ],
+    "action_popup": "popup.html",
     "gecko_id": "{c3b94c3b-a7d2-4130-9adc-75cc174b0aaa}",
     "gecko_data_collection_permissions": {
       "required": [
@@ -184,6 +186,7 @@
         ]
       }
     ],
+    "action_popup": null,
     "gecko_id": null,
     "gecko_data_collection_permissions": null
   }
