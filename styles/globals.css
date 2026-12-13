@@ -2760,6 +2760,71 @@ html {
     border-left-style: dashed;
   }
 
+  /* Over a lesson (lib/deadline-layout.ts): a small round marker at the
+     right edge so the lesson text stays readable; hover/focus expands it to
+     the full brick, growing leftwards from the same spot. */
+  #il-original-content .il-deadline-brick--marker {
+    left: auto;
+    right: calc(0.35em + var(--deadline-slot, 0) * 1.8em);
+    width: 1.6em;
+    max-width: calc(100% - 0.7em);
+    padding: 0;
+    gap: 0;
+    justify-content: center;
+    border-left-width: 0;
+    border-radius: 999px;
+    box-shadow:
+      0 0 0 1.5px oklch(0.55 0.18 var(--brick-hue, 265)),
+      0 1px 3px oklch(0 0 0 / 0.18);
+    z-index: 7;
+  }
+
+  #il-original-content .il-deadline-brick--marker .il-deadline-brick__title {
+    display: none;
+  }
+
+  #il-original-content .il-deadline-brick--marker .il-deadline-brick__time {
+    font-size: 0;
+  }
+
+  #il-original-content .il-deadline-brick--marker .il-deadline-brick__time::before {
+    font-size: 0.72rem;
+    margin-right: 0;
+    opacity: 0.9;
+  }
+
+  #il-original-content .il-deadline-brick--marker:hover,
+  #il-original-content .il-deadline-brick--marker:focus-visible {
+    width: auto;
+    min-width: 1.6em;
+    padding: 0 0.5em;
+    gap: 0.4em;
+    justify-content: flex-start;
+    border-radius: 0.3em;
+    z-index: 9;
+  }
+
+  #il-original-content .il-deadline-brick--marker:hover .il-deadline-brick__title,
+  #il-original-content .il-deadline-brick--marker:focus-visible .il-deadline-brick__title {
+    display: block;
+  }
+
+  #il-original-content .il-deadline-brick--marker:hover .il-deadline-brick__time,
+  #il-original-content .il-deadline-brick--marker:focus-visible .il-deadline-brick__time {
+    font-size: 0.72rem;
+  }
+
+  #il-original-content .il-deadline-brick--marker:hover .il-deadline-brick__time::before,
+  #il-original-content .il-deadline-brick--marker:focus-visible .il-deadline-brick__time::before {
+    margin-right: 0.25em;
+  }
+
+  #il-original-content .il-deadline-brick--missing.il-deadline-brick--marker {
+    box-shadow:
+      0 0 0 1.5px oklch(0.55 0.2 25),
+      0 1px 3px oklch(0 0 0 / 0.18);
+  }
+
   /* Dark mode */
   .dark #il-original-content .il-deadline-brick,
   .dark #il-original-content .il-deadline-brick:hover,
@@ -2793,6 +2858,18 @@ html {
 
   .dark #il-original-content .il-deadline-brick--missing:hover {
     background: oklch(0.36 0.08 25);
+  }
+
+  .dark #il-original-content .il-deadline-brick--marker {
+    box-shadow:
+      0 0 0 1.5px oklch(0.65 0.16 var(--brick-hue, 265)),
+      0 1px 3px oklch(0 0 0 / 0.4);
+  }
+
+  .dark #il-original-content .il-deadline-brick--missing.il-deadline-brick--marker {
+    box-shadow:
+      0 0 0 1.5px oklch(0.65 0.18 25),
+      0 1px 3px oklch(0 0 0 / 0.4);
   }
 
   /* ── Weekend Column Collapse ────────────── */

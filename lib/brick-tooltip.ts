@@ -6,7 +6,12 @@
  * - Parsed structured content (title, time, hold, teacher, room, homework)
  * - Async-fetched enriched content (note, rich lektier, related items)
  * - Smart positioning with viewport-aware flipping
- * - Hover bridge prevents flashing when cursor crosses brick/tooltip gap
+ * - Pass-through card (pointer-events: none): it never blocks the
+ *   neighbouring bricks it covers, so moving the mouse onto the next lesson
+ *   switches straight to that lesson's tooltip (feedback e726ce21). Links and
+ *   long content are one click away in the activity sheet/modal.
+ * - Enrichment is cached per activity (`lib/tooltip-detail-cache.ts`), so
+ *   hovering a lesson again never re-fetches it within the TTL.
  * - Smooth CSS-driven enter/exit animations
  */
 
@@ -19,11 +24,15 @@ import {
 } from "./activity-detail";
 import { getCachedTeachers, loadTeacherNames, getTeacherName, type TeacherCache } from "./teacher-cache";
 import { parseTooltip, type TooltipData } from "./schedule-tooltip";
+import {
+  createDetailCache,
+  TOOLTIP_DETAIL_TTL_MS,
+  tooltipDetailKey,
+} from "./tooltip-detail-cache";
 
 // ── Tooltip state ──────────────────────────────────────
 
 let tooltipEl: HTMLElement | null = null;
-let bridgeEl: HTMLElement | null = null;
 let activeBrick: HTMLElement | null = null;
 let hideTimeout: ReturnType<typeof setTimeout> | null = null;
 let showTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -32,8 +41,8 @@ let activeFetchController: AbortController | null = null;
 let fetchingForBrick: HTMLElement | null = null;
 /** Cached teacher name lookup (loaded once from localStorage or network) */
 let teacherCache: TeacherCache | null = null;
-/** Prevent duplicate global hover listeners across repeated init calls */
-let globalHoverListenersBound = false;
+/** Parsed activity details for the hover enrichment (no fetch per hover). */
+const detailCache = createDetailCache<ActivityDetail>();
 /** Prevent rebinding the original schedule scroll listener repeatedly */
 let originalScheduleScrollBound = false;
 
@@ -74,17 +83,8 @@ function createTooltipElement(): HTMLElement {
   const el = document.createElement("div");
   el.id = "bl-brick-tooltip";
   el.className =
-    "fixed z-[10000] hidden w-[21rem] max-w-[calc(100vw-1rem)] max-h-[min(28rem,calc(100vh-2rem))] overflow-y-auto overflow-x-hidden overscroll-contain font-sans text-[0.8125rem] leading-[1.45] text-foreground bg-popover border border-border rounded-xl shadow-[0_1px_2px_oklch(0_0_0/0.04),0_4px_16px_oklch(0_0_0/0.08),0_12px_40px_oklch(0_0_0/0.06)] dark:shadow-[0_1px_2px_oklch(0_0_0/0.25),0_4px_16px_oklch(0_0_0/0.35),0_12px_40px_oklch(0_0_0/0.25)] pointer-events-auto transition-all duration-150 ease-out opacity-0 translate-y-[3px] scale-[0.98]";
-  el.style.scrollbarWidth = "thin";
+    "fixed z-[10000] hidden w-[21rem] max-w-[calc(100vw-1rem)] max-h-[min(28rem,calc(100vh-2rem))] overflow-hidden font-sans text-[0.8125rem] leading-[1.45] text-foreground bg-popover border border-border rounded-xl shadow-[0_1px_2px_oklch(0_0_0/0.04),0_4px_16px_oklch(0_0_0/0.08),0_12px_40px_oklch(0_0_0/0.06)] dark:shadow-[0_1px_2px_oklch(0_0_0/0.25),0_4px_16px_oklch(0_0_0/0.35),0_12px_40px_oklch(0_0_0/0.25)] pointer-events-none select-none transition-all duration-150 ease-out opacity-0 translate-y-[3px] scale-[0.98]";
   el.setAttribute("role", "tooltip");
-  document.body.appendChild(el);
-  return el;
-}
-
-function createBridgeElement(): HTMLElement {
-  const el = document.createElement("div");
-  el.id = "bl-brick-tooltip-bridge";
-  el.className = "fixed z-[9999] hidden pointer-events-auto";
   document.body.appendChild(el);
   return el;
 }
@@ -411,6 +411,9 @@ function renderEnrichedSections(detail: ActivityDetail, basicData: TooltipData):
   }
 
   // ── Related items section ──
+  const hasLinks =
+    detail.related.some((r) => r.url) ||
+    [...detail.homework, ...detail.presentation, ...detail.otherContent].some((item) => item.links.length > 0);
   if (detail.related.length > 0) {
     parts.push('<div class="px-3 py-[0.4375rem] border-t border-border/60">');
     parts.push(
@@ -429,6 +432,11 @@ function renderEnrichedSections(detail: ActivityDetail, basicData: TooltipData):
       parts.push(`<span class="text-[0.75rem] italic text-muted-foreground">+${detail.related.length - 4} mere</span>`);
     }
     parts.push("</div>");
+  }
+
+  // The card is pass-through, so its links are not clickable here.
+  if (hasLinks) {
+    parts.push('<div class="px-3 py-[0.375rem] border-t border-border/60 text-[0.6875rem] text-muted-foreground" data-tt-section="open-hint">Klik på modulet for at åbne links og alt indhold</div>');
   }
 
   return parts.join("");
@@ -494,11 +502,7 @@ function formatDate(raw: string): string {
 
 // ── Positioning ────────────────────────────────────────
 
-function positionTooltip(
-  brick: HTMLElement,
-  tooltip: HTMLElement,
-  bridge: HTMLElement,
-) {
+function positionTooltip(brick: HTMLElement, tooltip: HTMLElement) {
   const brickRect = brick.getBoundingClientRect();
   const tooltipRect = tooltip.getBoundingClientRect();
   const gap = 6;
@@ -509,41 +513,19 @@ function positionTooltip(
   // Try right side first, then left, then below
   let top: number;
   let left: number;
-  let bridgeTop: number;
-  let bridgeLeft: number;
-  let bridgeW: number;
-  let bridgeH: number;
 
   const rightSpace = viewportW - brickRect.right;
   const leftSpace = brickRect.left;
 
   if (rightSpace >= tooltipRect.width + gap + 8) {
-    // Place to the right
     left = brickRect.right + gap;
     top = brickRect.top + (brickRect.height - tooltipRect.height) / 2;
-    // Bridge fills gap between brick and tooltip
-    bridgeLeft = brickRect.right;
-    bridgeTop = Math.min(brickRect.top, top);
-    bridgeW = gap + 2;
-    bridgeH =
-      Math.max(brickRect.bottom, top + tooltipRect.height) - bridgeTop;
   } else if (leftSpace >= tooltipRect.width + gap + 8) {
-    // Place to the left
     left = brickRect.left - tooltipRect.width - gap;
     top = brickRect.top + (brickRect.height - tooltipRect.height) / 2;
-    bridgeLeft = brickRect.left - gap - 2;
-    bridgeTop = Math.min(brickRect.top, top);
-    bridgeW = gap + 2;
-    bridgeH =
-      Math.max(brickRect.bottom, top + tooltipRect.height) - bridgeTop;
   } else {
-    // Place below
     left = brickRect.left;
     top = brickRect.bottom + gap;
-    bridgeLeft = brickRect.left;
-    bridgeTop = brickRect.bottom;
-    bridgeW = brickRect.width;
-    bridgeH = gap + 2;
   }
 
   // Clamp to viewport
@@ -552,21 +534,15 @@ function positionTooltip(
 
   tooltip.style.top = `${top}px`;
   tooltip.style.left = `${left}px`;
-
-  // Position the invisible hover bridge
-  bridge.style.top = `${bridgeTop}px`;
-  bridge.style.left = `${bridgeLeft}px`;
-  bridge.style.width = `${bridgeW}px`;
-  bridge.style.height = `${bridgeH}px`;
 }
 
 /** Reposition tooltip after content changes (e.g. enrichment loaded) */
 function repositionIfVisible(brick: HTMLElement) {
-  if (!tooltipEl || !bridgeEl) return;
+  if (!tooltipEl) return;
   if (!tooltipEl.classList.contains("bl-tt-visible")) return;
   requestAnimationFrame(() => {
-    if (!tooltipEl || !bridgeEl) return;
-    positionTooltip(brick, tooltipEl, bridgeEl);
+    if (!tooltipEl || activeBrick !== brick) return;
+    positionTooltip(brick, tooltipEl);
   });
 }
 
@@ -575,6 +551,14 @@ function repositionIfVisible(brick: HTMLElement) {
 function enrichTooltip(brick: HTMLElement, basicData: TooltipData, hue: number) {
   const activityUrl = getActivityUrl(brick);
   if (!activityUrl) return;
+  const key = tooltipDetailKey(activityUrl, window.location.origin);
+
+  // Cached: render the enriched content right away, no request at all.
+  const cached = key ? detailCache.get(key) : undefined;
+  if (cached) {
+    applyEnrichedContent(brick, cached, basicData, hue);
+    return;
+  }
 
   // Show loading indicator
   const loadingEl = tooltipEl?.querySelector("#bl-tt-loading") as HTMLElement | null;
@@ -582,14 +566,18 @@ function enrichTooltip(brick: HTMLElement, basicData: TooltipData, hue: number) 
     loadingEl.style.display = "";
   }
 
-  // Cancel any previous fetch
+  // Cancel any previous fetch (a queued request is dropped; a sent one still
+  // lands in lectio-fetch's shared cache, see cacheTtlMs below).
   if (activeFetchController) {
     activeFetchController.abort();
   }
-  activeFetchController = new AbortController();
+  const controller = new AbortController();
+  activeFetchController = controller;
   fetchingForBrick = brick;
 
-  fetchActivityDetail(activityUrl, activeFetchController.signal, 'page')
+  const load = () =>
+    fetchActivityDetail(activityUrl, controller.signal, 'page', { cacheTtlMs: TOOLTIP_DETAIL_TTL_MS });
+  (key ? detailCache.load(key, load) : load())
     .then((detail) => {
       // Only apply if we're still showing the same brick's tooltip
       if (fetchingForBrick !== brick || activeBrick !== brick) return;
@@ -604,7 +592,7 @@ function enrichTooltip(brick: HTMLElement, basicData: TooltipData, hue: number) 
       }
     })
     .finally(() => {
-      if (fetchingForBrick === brick) {
+      if (fetchingForBrick === brick && activeFetchController === controller) {
         fetchingForBrick = null;
         activeFetchController = null;
       }
@@ -662,7 +650,6 @@ function showTooltip(brick: HTMLElement) {
     showTimeout = null;
 
     if (!tooltipEl) tooltipEl = createTooltipElement();
-    if (!bridgeEl) bridgeEl = createBridgeElement();
 
     const data = parseTooltip(raw);
 
@@ -676,17 +663,16 @@ function showTooltip(brick: HTMLElement) {
     // Reset to pre-animation state and make visible for measurement
     tooltipEl.classList.remove("bl-tt-visible", "opacity-100", "translate-y-0", "scale-100", "hidden");
     tooltipEl.classList.add("opacity-0", "translate-y-1", "scale-[0.98]");
-    bridgeEl.classList.remove("hidden");
+
+    activeBrick = brick;
 
     // Measure, position, then trigger enter animation
     requestAnimationFrame(() => {
-      if (!tooltipEl || !bridgeEl) return;
-      positionTooltip(brick, tooltipEl, bridgeEl);
+      if (!tooltipEl || activeBrick !== brick) return;
+      positionTooltip(brick, tooltipEl);
       tooltipEl.classList.remove("opacity-0", "translate-y-1", "scale-[0.98]");
       tooltipEl.classList.add("bl-tt-visible", "opacity-100", "translate-y-0", "scale-100");
     });
-
-    activeBrick = brick;
 
     // Fetch enriched content (from cache or network)
     enrichTooltip(brick, data, hue);
@@ -721,18 +707,8 @@ function hideTooltip() {
         }
       }, 150);
     }
-    if (bridgeEl) {
-      bridgeEl.classList.add("hidden");
-    }
     activeBrick = null;
   }, 80);
-}
-
-function cancelHide() {
-  if (hideTimeout) {
-    clearTimeout(hideTimeout);
-    hideTimeout = null;
-  }
 }
 
 // ── Initialization ─────────────────────────────────────
@@ -771,31 +747,6 @@ export function initBrickTooltips(container?: HTMLElement) {
     brick.addEventListener("blur", () => hideTooltip());
     brick.dataset.ilTooltipBound = "1";
   });
-
-  // Tooltip and bridge hover listeners — cancel hide when hovering them
-  if (!globalHoverListenersBound) {
-    document.addEventListener("mouseover", (e) => {
-      const target = e.target as HTMLElement;
-      if (target.closest("#bl-brick-tooltip") || target.id === "bl-brick-tooltip-bridge") {
-        cancelHide();
-      }
-    });
-
-    document.addEventListener("mouseout", (e) => {
-      const target = e.target as HTMLElement;
-      const related = e.relatedTarget as HTMLElement | null;
-
-      if (
-        (target.closest("#bl-brick-tooltip") || target.id === "bl-brick-tooltip-bridge") &&
-        !related?.closest("#bl-brick-tooltip") &&
-        related?.id !== "bl-brick-tooltip-bridge" &&
-        !related?.closest(".s2skemabrik[data-il-tooltip]")
-      ) {
-        hideTooltip();
-      }
-    });
-    globalHoverListenersBound = true;
-  }
 
   // Also hide on scroll (the schedule can scroll)
   const scheduleContainer = document.querySelector("#il-original-content .s2skema");

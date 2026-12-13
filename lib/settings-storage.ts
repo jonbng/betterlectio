@@ -27,6 +27,8 @@ const ScheduleSettingsSchema = z.object({
   countdownBar: z.boolean().default(true),
   subjectColors: z.boolean().default(false),
   endOfModuleEffect: z.boolean().default(true),
+  /** Show how much of the running lesson has passed, in percent, in the countdown. */
+  countdownPercent: z.boolean().default(false),
   opgaveDeadlines: z.boolean().default(false),
   /** Mark lessons the student was registered absent for (Fravær 100% / Mangler årsag). */
   absence: z.boolean().default(true),

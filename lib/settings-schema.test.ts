@@ -29,6 +29,7 @@ const ScheduleSettingsSchema = z.object({
   countdownBar: z.boolean().default(true),
   subjectColors: z.boolean().default(false),
   endOfModuleEffect: z.boolean().default(true),
+  countdownPercent: z.boolean().default(false),
   opgaveDeadlines: z.boolean().default(false),
   absence: z.boolean().default(true),
   dayNotes: z.enum(['full', 'compact', 'hidden']).default('full'),
@@ -142,7 +143,7 @@ const LEAVES: unknown[] = [
 const SHAPE: Record<string, string[]> = {
   visual: ['darkMode'],
   interface: ['language', 'navigationLayout'],
-  schedule: ['todayHighlight', 'currentTimeIndicator', 'currentTimeLabel', 'countdownBar', 'subjectColors', 'endOfModuleEffect', 'opgaveDeadlines', 'absence', 'dayNotes'],
+  schedule: ['todayHighlight', 'currentTimeIndicator', 'currentTimeLabel', 'countdownBar', 'subjectColors', 'endOfModuleEffect', 'countdownPercent', 'opgaveDeadlines', 'absence', 'dayNotes'],
   behavior: ['messagesAutoRedirect', 'continueToLastSchool', 'disableSignature', 'analyticsOptOut', 'activityViewMode', 'opgaveViewMode', 'instantNavigation', 'offlineCopy'],
   forside: ['showAktuelInfo', 'cardLayout'],
   assignments: ['hiddenSubjectKeys'],
