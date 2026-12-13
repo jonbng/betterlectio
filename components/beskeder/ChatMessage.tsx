@@ -21,6 +21,7 @@ import {
 import { useTranslation } from '@/lib/i18n';
 import { keyEventRoot } from '@/lib/key-events';
 import { cn } from '@/lib/utils';
+import { LectioImg } from '@/components/LectioImg';
 
 // ── Attachments ────────────────────────────────────────────────────────
 
@@ -78,7 +79,7 @@ function Attachment({ att, onOpen }: { att: ThreadMessage['attachments'][number]
         className="group/att block max-w-[280px] overflow-hidden rounded-2xl border border-border bg-muted text-left"
         title={att.name}
       >
-        <img src={att.url} alt={att.name} loading="lazy" className="block max-h-64 w-full cursor-zoom-in object-cover transition-opacity group-hover/att:opacity-90" />
+        <LectioImg src={att.url} alt={att.name} loading="lazy" className="block max-h-64 w-full cursor-zoom-in object-cover transition-opacity group-hover/att:opacity-90" />
         <span className="flex items-center gap-1.5 px-2.5 py-1.5 text-base text-muted-foreground">
           <FileImage size={13} className="shrink-0" />
           <span className="min-w-0 flex-1 truncate">{att.name}</span>

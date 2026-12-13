@@ -13,6 +13,7 @@ import {
   useSchoolStudents,
 } from "@/lib/supabase/student-lookup";
 import { toast } from "sonner";
+import { LectioImg } from '@/components/LectioImg';
 
 export function ReferralShareCard() {
   const profile = getCachedProfile();
@@ -218,7 +219,7 @@ export function ReferralShareCard() {
                   <div className="flex min-w-0 items-center gap-2.5">
                     <div className="relative size-7 shrink-0 overflow-hidden rounded-full bg-muted">
                       {pic ? (
-                        <img
+                        <LectioImg
                           src={pic}
                           alt=""
                           loading="lazy"

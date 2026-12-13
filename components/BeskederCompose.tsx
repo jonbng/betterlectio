@@ -32,6 +32,7 @@ import { getDisplayNameFromLookupId, getNameAliasesFromLookupId, getPictureUrlFr
 import { useTranslation } from '@/lib/i18n';
 import { keyEventRoot } from '@/lib/key-events';
 import { composeLanded, type WriteOutcome } from '@/lib/write-verify';
+import { LectioImg } from '@/components/LectioImg';
 
 interface BeskederComposePageProps {
   data: ComposeFormData;
@@ -701,7 +702,7 @@ export function BeskederComposePage({ data, schoolId }: BeskederComposePageProps
                   >
                     <span className="inline-flex size-7 items-center justify-center overflow-hidden rounded-full bg-primary/15 text-xs font-semibold text-primary">
                       {r.contextId && pictureByContextId[r.contextId] ? (
-                        <img
+                        <LectioImg
                           src={pictureByContextId[r.contextId] as string}
                           alt=""
                           loading="lazy"
@@ -800,7 +801,7 @@ export function BeskederComposePage({ data, schoolId }: BeskederComposePageProps
                           >
                             <span className="inline-flex size-10 items-center justify-center overflow-hidden rounded-full !border-0 bg-muted text-muted-foreground">
                               {pictureByContextId[option.id] ? (
-                                <img
+                                <LectioImg
                                   src={pictureByContextId[option.id] as string}
                                   alt=""
                                   loading="lazy"
@@ -843,7 +844,7 @@ export function BeskederComposePage({ data, schoolId }: BeskederComposePageProps
                       >
                       <span className="inline-flex size-10 items-center justify-center overflow-hidden rounded-full !border-0 bg-muted text-muted-foreground">
                         {pictureByContextId[option.id] ? (
-                          <img
+                          <LectioImg
                             src={pictureByContextId[option.id] as string}
                             alt=""
                             loading="lazy"

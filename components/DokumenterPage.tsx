@@ -63,6 +63,7 @@ import { toast } from 'sonner';
 import { keyEventRoot } from '@/lib/key-events';
 import { submitPostBack } from '@/lib/aspnet-postback';
 import { lectioFetch } from '@/lib/lectio-fetch';
+import { LectioImg } from '@/components/LectioImg';
 
 // ── File icon mapping ───────────────────────────────────────────────────
 
@@ -762,7 +763,7 @@ function PreviewOverlay({
         {/* Content */}
         <div className="flex-1 overflow-auto p-4 flex items-center justify-center min-h-0">
           {category === 'image' ? (
-            <img
+            <LectioImg
               src={file.downloadUrl}
               alt={file.name}
               className="max-w-full max-h-[75vh] object-contain rounded-lg"

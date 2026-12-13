@@ -40,3 +40,37 @@ export async function bridgedLectioGet(url: string, timeoutMs = 10_000): Promise
     document.dispatchEvent(new CustomEvent(BRIDGE_REQUEST_EVENT, { detail: JSON.stringify({ id, url, lane: 'page' }) }));
   });
 }
+
+/**
+ * Reload the page, but only once the isolated-world queue has no Lectio
+ * request in flight: unloading would cut off a request whose answer may
+ * carry a rotated autologin key, and the reload itself presents the key.
+ * Without the BetterLectio shell there is no queue, so it reloads at once.
+ */
+export function bridgedReloadWhenIdle(ackTimeoutMs = 1_000): void {
+  if (document.documentElement?.getAttribute('data-bl-lectio-bridge') !== '1') {
+    location.reload();
+    return;
+  }
+  const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  let acked = false;
+  const onResponse = (event: Event) => {
+    try {
+      const res = JSON.parse(String((event as CustomEvent).detail)) as BridgeResponse;
+      if (res.id !== id) return;
+    } catch {
+      return;
+    }
+    acked = true;
+    document.removeEventListener(BRIDGE_RESPONSE_EVENT, onResponse);
+  };
+  document.addEventListener(BRIDGE_RESPONSE_EVENT, onResponse);
+  document.dispatchEvent(
+    new CustomEvent(BRIDGE_REQUEST_EVENT, { detail: JSON.stringify({ id, url: location.href, kind: 'reload' }) }),
+  );
+  setTimeout(() => {
+    document.removeEventListener(BRIDGE_RESPONSE_EVENT, onResponse);
+    // The shell did not answer (e.g. it crashed): fall back to a plain reload.
+    if (!acked) location.reload();
+  }, ackTimeoutMs);
+}

@@ -54,6 +54,7 @@ import type { OpgaveEntry } from '@/components/OpgaverPage';
 import { keyEventRoot } from '@/lib/key-events';
 import { draftContext, useDraft } from '@/lib/use-draft';
 import { DraftRestoredNotice } from '@/components/DraftRestoredNotice';
+import { LectioImg } from '@/components/LectioImg';
 
 const EMPTY_COMMENT_DRAFT = { comment: '' };
 
@@ -1569,7 +1570,7 @@ function GroupMemberAvatar({ contextCardId, name, schoolId, size = 32, studentsM
       style={{ width: size, height: size }}
     >
       {pictureUrl ? (
-        <img src={pictureUrl} alt="" className="size-full object-cover object-top" loading="lazy" />
+        <LectioImg src={pictureUrl} alt="" className="size-full object-cover object-top" loading="lazy" />
       ) : (
         <div className="flex size-full items-center justify-center text-xs font-medium text-muted-foreground">
           {initials}

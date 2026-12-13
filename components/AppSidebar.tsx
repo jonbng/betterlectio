@@ -78,6 +78,7 @@ import { NotificationCenter } from './NotificationCenter';
 import { SupabaseAuthDot } from './SupabaseAuthDot';
 import { keyEventRoot } from '@/lib/key-events';
 import { lectioFetch } from '@/lib/lectio-fetch';
+import { LectioImg } from '@/components/LectioImg';
 
 function getSchoolIdFromUrl(): string {
   const match = window.location.pathname.match(/\/lectio\/(\d+)\//);
@@ -812,16 +813,12 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
           className="fixed inset-0 bg-black/60 z-100 flex items-center justify-center cursor-pointer backdrop-blur-sm"
           onClick={() => setImageEnlarged(false)}
         >
-          <img
+          <LectioImg
             src={profilePic}
             alt={userName}
             className="max-w-[80vw] max-h-[80vh] rounded-lg shadow-2xl object-contain animate-in zoom-in-95 duration-200"
             onClick={(e) => e.stopPropagation()}
-            onError={(event) => {
-              if (lectioProfilePic && event.currentTarget.src !== new URL(lectioProfilePic, window.location.origin).href) {
-                event.currentTarget.src = lectioProfilePic;
-              }
-            }}
+            fallbackSrc={lectioProfilePic}
           />
         </div>
       )}

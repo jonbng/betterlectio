@@ -23,7 +23,11 @@
 //   `redirect: 'manual'`, and any redirect/login answer pauses the
 //   background lane until the next authenticated page load;
 // - a request that was sent is never aborted (its Set-Cookie must land): a
-//   caller abort or timeout only stops waiting for it.
+//   caller abort or timeout only stops waiting for it, and the slot stays
+//   held until the response headers (and so any rotated cookie) arrived;
+// - Lectio-hosted images our UI renders go through `lectioImageSrc`: loaded
+//   directly only while the session is known alive (no autologin can
+//   happen), otherwise fetched through the queue as blob URLs, one at a time.
 
 export type LectioLane = 'user' | 'page' | 'background';
 
@@ -49,6 +53,12 @@ export const BACKGROUND_CACHE_TTL_MS = 60_000;
 export const SESSION_STALE_MS = 40 * 60 * 1000;
 export const MAX_REQUEST_MS = 45_000;
 export const PAGE_SETTLE_DELAY_MS = 1_500;
+/**
+ * After a caller timeout the slot stays held until the response headers
+ * arrive, up to this cap (a hung connection must not wedge the tab forever).
+ */
+export const MAX_HEADER_HOLD_MS = 120_000;
+const MAX_IMAGE_BLOBS = 300;
 const MAX_CACHE_ENTRIES = 16;
 const MAX_CACHE_BODY_BYTES = 2 * 1024 * 1024;
 
@@ -140,6 +150,8 @@ interface Job {
   seq: number;
   run: () => Promise<void>;
   fail: (err: unknown) => void;
+  /** Keep the slot until this settles, even after the caller got its answer. */
+  hold?: Promise<void>;
 }
 
 interface InflightEntry {
@@ -156,6 +168,28 @@ export interface LectioQueueDeps {
   readCookie: () => string;
   baseUrl: () => string;
   maxRequestMs?: number;
+  /** Cap on holding the slot for headers after a timeout. */
+  maxHeaderHoldMs?: number;
+  /**
+   * When the current (authenticated) document was loaded, used as the
+   * session-alive timestamp when Lectio's `LastAuthenticatedPageLoad2`
+   * cookie is missing.
+   */
+  pageLoadedAt?: () => number | null;
+  createObjectUrl?: (blob: Blob) => string;
+}
+
+/** True for URLs served by Lectio (they carry the session + autologin cookies). */
+export function isLectioHostedUrl(url: string, base = 'https://www.lectio.dk/'): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url, base);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+  const host = parsed.hostname.toLowerCase();
+  return host === 'lectio.dk' || host.endsWith('.lectio.dk');
 }
 
 export class LectioRequestQueue {
@@ -167,6 +201,10 @@ export class LectioRequestQueue {
   private pausedReason: string | null = null;
   private inflight = new Map<string, InflightEntry>();
   private cache = new Map<string, Snapshot>();
+  /** Last time a queued request got an authenticated (non-login) answer. */
+  private lastVerifiedAt = 0;
+  private imageJobs = new Map<string, Promise<string | null>>();
+  private imageBlobs = new Map<string, string>();
   /** Test/diagnostic counters. */
   readonly stats = { requests: 0, maxConcurrent: 0, current: 0, cacheHits: 0, deduped: 0 };
 
@@ -232,7 +270,7 @@ export class LectioRequestQueue {
       const created: InflightEntry = { promise: null as never, job: null, waiters: 1 };
       created.promise = this.enqueue<Snapshot>(
         lane,
-        (job) => this.request(url, requestInit, job.lane, isGet ? key : null),
+        (job) => this.request(url, requestInit, job.lane, isGet ? key : null, job),
         (job) => {
           created.job = job;
         },
@@ -284,6 +322,91 @@ export class LectioRequestQueue {
     });
   }
 
+  /**
+   * True while the ASP.NET session is known to be alive, so a request
+   * cannot make Lectio fall back to (and rotate) the autologin key.
+   * Sources: Lectio's `LastAuthenticatedPageLoad2` cookie (set on every
+   * authenticated answer, shared by all tabs), the document load, and our
+   * own last authenticated answer.
+   */
+  isSessionKnownAlive(): boolean {
+    const cookie = lastAuthenticatedPageLoad(this.deps.readCookie());
+    const pageLoad = cookie === null ? this.deps.pageLoadedAt?.() ?? null : null;
+    const last = Math.max(cookie ?? 0, pageLoad ?? 0, this.lastVerifiedAt);
+    return last > 0 && this.deps.now() - last <= SESSION_STALE_MS;
+  }
+
+  /**
+   * Synchronous image source for `url`: the URL itself when it is not
+   * Lectio-hosted or the session is known alive, an already fetched blob
+   * URL, or null when it must wait for `imageSrc`.
+   */
+  imageSrcNow(url: string): string | null {
+    if (!isLectioHostedUrl(url, this.deps.baseUrl())) return url;
+    const abs = new URL(url, this.deps.baseUrl()).href;
+    const blob = this.imageBlobs.get(abs);
+    if (blob) return blob;
+    return this.isSessionKnownAlive() ? url : null;
+  }
+
+  /**
+   * Image source that is safe to hand to an `<img>`. While the session may
+   * be stale, a browser image load would present the autologin key in
+   * parallel with our queued requests (and with other images), so the
+   * image is fetched as one queue slot instead and returned as a blob URL.
+   * The first such fetch re-establishes the session; images queued behind
+   * it then load directly. Resolves null when the image is unavailable.
+   */
+  imageSrc(url: string): Promise<string | null> {
+    const now = this.imageSrcNow(url);
+    if (now !== null) return Promise.resolve(now);
+    const abs = new URL(url, this.deps.baseUrl()).href;
+    const pending = this.imageJobs.get(abs);
+    if (pending) return pending;
+    const job = this.enqueue<string | null>('page', async (j) => {
+      if (this.isSessionKnownAlive()) return url;
+      // Lectio already answered with its login page: the key is gone, and
+      // another request would only present it again.
+      if (this.pausedReason === 'login') return null;
+      const snap = await this.request(abs, { credentials: 'include', method: 'GET' }, 'page', null, j);
+      const contentType = snap.headers.find(([k]) => k.toLowerCase() === 'content-type')?.[1] ?? '';
+      if (snap.status !== 200 || isLoginUrl(snap.url) || /text\/html/i.test(contentType)) return null;
+      const create = this.deps.createObjectUrl ?? ((b: Blob) => URL.createObjectURL(b));
+      const blobUrl = create(new Blob([snap.body], contentType ? { type: contentType } : {}));
+      this.imageBlobs.set(abs, blobUrl);
+      // Blob URLs may still be on screen, so evicted ones are not revoked.
+      while (this.imageBlobs.size > MAX_IMAGE_BLOBS) {
+        const oldest = this.imageBlobs.keys().next().value;
+        if (oldest === undefined) break;
+        this.imageBlobs.delete(oldest);
+      }
+      return blobUrl;
+    }).catch(() => null);
+    this.imageJobs.set(abs, job);
+    const forget = () => {
+      if (this.imageJobs.get(abs) === job) this.imageJobs.delete(abs);
+    };
+    job.then(forget, forget);
+    return job;
+  }
+
+  /**
+   * Reload the page once no queued request is in flight (a request cut off
+   * by unload could lose a rotated key, and the reload itself presents the
+   * key). The slot is never released unless the reload did not happen.
+   */
+  reloadWhenIdle(reload: () => void, fallbackMs = 10_000): Promise<void> {
+    return this.exclusive(
+      () =>
+        new Promise<void>((resolve) => {
+          reload();
+          // Still here (reload blocked or cancelled): give the queue back.
+          setTimeout(resolve, fallbackMs);
+        }),
+      { lane: 'user' },
+    );
+  }
+
   // ── internals ──────────────────────────────────────────────────────
 
   private assertFresh(): void {
@@ -319,6 +442,7 @@ export class LectioRequestQueue {
           } catch (err) {
             reject(err);
           }
+          if (job.hold) await job.hold;
         },
         fail: reject,
       };
@@ -364,16 +488,30 @@ export class LectioRequestQueue {
     });
   }
 
-  private async request(url: string, init: RequestInit, lane: LectioLane, cacheKey: string | null): Promise<Snapshot> {
+  private async request(
+    url: string,
+    init: RequestInit,
+    lane: LectioLane,
+    cacheKey: string | null,
+    job?: Job,
+  ): Promise<Snapshot> {
     // Re-check: the lane may have been paused while this job waited.
     if (lane === 'background' && this.pausedReason) throw new LectioBackgroundPausedError(this.pausedReason);
     this.stats.requests++;
     this.enter();
     const maxMs = this.deps.maxRequestMs ?? MAX_REQUEST_MS;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let heldForHeaders = false;
+    // Settles once the response headers are in: the browser has applied any
+    // Set-Cookie (a rotated autologin key) by then.
+    const headers = this.deps.fetch(url, init);
+    const headersIn = headers.then(
+      () => undefined,
+      () => undefined,
+    );
     try {
       const work = (async (): Promise<Snapshot> => {
-        const resp = await this.deps.fetch(url, init);
+        const resp = await headers;
         const body = resp.type === 'opaqueredirect' ? new ArrayBuffer(0) : await resp.arrayBuffer();
         return {
           status: resp.status,
@@ -397,9 +535,28 @@ export class LectioRequestQueue {
         : await work;
       this.inspect(snap, init, cacheKey);
       return snap;
+    } catch (err) {
+      if (err instanceof LectioRequestTimeoutError && job) {
+        // The caller stops waiting, but the next request must not go out
+        // before this one's headers: it would present the same (possibly
+        // already consumed) autologin key.
+        heldForHeaders = true;
+        const capMs = this.deps.maxHeaderHoldMs ?? MAX_HEADER_HOLD_MS;
+        let capTimer: ReturnType<typeof setTimeout> | null = null;
+        job.hold = Promise.race([
+          headersIn,
+          new Promise<void>((resolve) => {
+            capTimer = setTimeout(resolve, capMs);
+          }),
+        ]).finally(() => {
+          if (capTimer) clearTimeout(capTimer);
+          this.leave();
+        });
+      }
+      throw err;
     } finally {
       if (timer) clearTimeout(timer);
-      this.leave();
+      if (!heldForHeaders) this.leave();
     }
   }
 
@@ -423,6 +580,7 @@ export class LectioRequestQueue {
         return;
       }
     }
+    if (snap.status === 200) this.lastVerifiedAt = this.deps.now();
     if (cacheKey && snap.status === 200 && !snap.redirected && snap.body.byteLength <= MAX_CACHE_BODY_BYTES) {
       this.cache.delete(cacheKey);
       this.cache.set(cacheKey, snap);
@@ -489,6 +647,18 @@ function defaultPageSettled(): Promise<void> {
   );
 }
 
+/** Navigation start of an authenticated (non-login) Lectio document. */
+function defaultPageLoadedAt(): number | null {
+  try {
+    if (typeof location === 'undefined' || typeof performance === 'undefined') return null;
+    if (isLoginUrl(location.href)) return null;
+    const origin = performance.timeOrigin;
+    return Number.isFinite(origin) && origin > 0 ? Math.floor(origin) : null;
+  } catch {
+    return null;
+  }
+}
+
 const GLOBAL_KEY = '__betterLectioRequestQueue';
 
 function createDefaultQueue(overrides: Partial<LectioQueueDeps> = {}): LectioRequestQueue {
@@ -505,6 +675,7 @@ function createDefaultQueue(overrides: Partial<LectioQueueDeps> = {}): LectioReq
       }
     },
     baseUrl: () => (typeof location !== 'undefined' && location.href ? location.href : 'https://www.lectio.dk/'),
+    pageLoadedAt: defaultPageLoadedAt,
     ...overrides,
   });
 }
@@ -523,6 +694,16 @@ export function resetLectioQueue(overrides?: Partial<LectioQueueDeps>): void {
 /** Serialized, session-safe `fetch` for Lectio. Use for every Lectio request. */
 export function lectioFetch(input: string | URL, init?: LectioFetchInit): Promise<Response> {
   return getLectioQueue().fetch(input, init);
+}
+
+/** See `LectioRequestQueue.imageSrcNow`. */
+export function lectioImageSrcNow(url: string): string | null {
+  return getLectioQueue().imageSrcNow(url);
+}
+
+/** See `LectioRequestQueue.imageSrc`. Use for every Lectio-hosted image. */
+export function lectioImageSrc(url: string): Promise<string | null> {
+  return getLectioQueue().imageSrc(url);
 }
 
 /** Run a non-fetch Lectio request (hidden-iframe postback) as one queue slot. */
@@ -550,6 +731,8 @@ export interface BridgeRequest {
   id: string;
   url: string;
   lane?: LectioLane;
+  /** `reload`: reload the page once the queue is idle (url is ignored). */
+  kind?: 'get' | 'reload';
 }
 
 export interface BridgeResponse {
@@ -574,6 +757,11 @@ export function installLectioFetchBridge(): void {
     }
     const reply = (res: BridgeResponse) =>
       document.dispatchEvent(new CustomEvent(BRIDGE_RESPONSE_EVENT, { detail: JSON.stringify(res) }));
+    if (req.kind === 'reload') {
+      reply({ id: req.id, ok: true, status: 0, url: location.href });
+      void getLectioQueue().reloadWhenIdle(() => location.reload());
+      return;
+    }
     let url: URL;
     try {
       url = new URL(req.url, location.href);

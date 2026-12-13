@@ -1,6 +1,6 @@
 import { QR_DECODE_MESSAGE_TYPE, bytesToBase64, type QrDecodeMessage, type QrDecodeResponse } from '@/lib/qr-decode';
 import { isSessionExpired } from '@/lib/iframe-post';
-import { lectioFetch } from '@/lib/lectio-fetch';
+import { lectioFetch, lectioImageSrc } from '@/lib/lectio-fetch';
 import { headerMatches } from './header-match';
 
 // ── Types ──────────────────────────────────────────────────────────────
@@ -220,12 +220,15 @@ export async function fetchQrUrl(schoolId: string): Promise<string | null> {
 
 /** Decode a QR code image (URL or data URI) and return its text content. */
 async function decodeQrImage(imageUrl: string): Promise<string | null> {
+  // Lectio-hosted QR images go through the session-safe image gate.
+  const src = await lectioImageSrc(imageUrl);
+  if (!src) throw new Error('Failed to load QR image');
   const img = new Image();
   img.crossOrigin = 'use-credentials';
   await new Promise<void>((resolve, reject) => {
     img.onload = () => resolve();
     img.onerror = () => reject(new Error('Failed to load QR image'));
-    img.src = imageUrl;
+    img.src = src;
   });
 
   const canvas = document.createElement('canvas');

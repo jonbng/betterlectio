@@ -4,6 +4,7 @@ import { fetchPictureUrl, getCachedPictureUrl, isPictureCacheStale } from '../li
 import { getDisplayNameFromLookupId, getPictureUrlFromLookupId, type StudentsMap } from '@/lib/supabase/student-lookup';
 import { safeRuntimeUrl } from '@/lib/safe-runtime';
 import { useTranslation } from '@/lib/i18n';
+import { LectioImg } from '@/components/LectioImg';
 
 // Type configuration for badge display
 const TYPE_CONFIG: Record<string, { badgeClass: string }> = {
@@ -357,7 +358,7 @@ export function PersonCard({
       {/* Large image at top */}
       <div className="relative w-full aspect-[3/4] bg-muted overflow-hidden">
         {pictureUrl && !pictureError && (
-          <img
+          <LectioImg
             src={pictureUrl}
             alt={displayName}
             className={`w-full h-full object-cover object-top transition-all duration-300 ease-out ${

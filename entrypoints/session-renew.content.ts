@@ -1,4 +1,4 @@
-import { bridgedLectioGet } from '@/lib/lectio-fetch-bridge';
+import { bridgedLectioGet, bridgedReloadWhenIdle } from '@/lib/lectio-fetch-bridge';
 
 // Suppresses Lectio's session timeout dialogs and proactively renews the session.
 // Lets SessionHelper run normally — only intercepts the DOM dialogs it creates.
@@ -173,7 +173,7 @@ export default defineContentScript({
         if (!hasDirtyDraft()) {
           dialog.remove();
           console.log('[BetterLectio] Session timeout suppressed, reloading');
-          location.reload();
+          bridgedReloadWhenIdle();
           return;
         }
 
@@ -191,7 +191,7 @@ export default defineContentScript({
           await flushDrafts();
           dialog.remove();
           console.log('[BetterLectio] Session expired; drafts saved, reloading');
-          location.reload();
+          bridgedReloadWhenIdle();
         });
       }
     };
