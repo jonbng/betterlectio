@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { parseHTML } from 'linkedom';
-import { parseBrickParts, renderEnhancedBrick, titleLinesForHeight } from './schedule-brick';
+import { brickAccessibleLabel, parseBrickParts, renderEnhancedBrick, titleLinesForHeight } from './schedule-brick';
 
 // Synthetic markup mirroring the live 2026-12 SkemaNy brick shapes. Names,
 // ids and rooms are invented.
@@ -127,10 +127,26 @@ describe('renderEnhancedBrick', () => {
     expect(a.classList.contains('il-short')).toBe(true);
   });
 
+  test('narrow-safe: title lines reserve a line for the room badge, aria-label carries the tooltip', () => {
+    const { a, inner, content } = brick('s2normal', `<div class="s2skemabrikcontent"><span style='word-wrap:break-word;'>Fællessang i salen</span>\n${holdLine}</div>`);
+    a.setAttribute('data-tooltip', 'Fællessang i salen\n14/12-2026 09:50 til 10:05\nHold: Alle\nLokale: R12\n\nNote:\nlang tekst');
+    renderEnhancedBrick(a, inner, parseBrickParts(content), { holdName });
+    const lines = Number(inner.style.getPropertyValue('--il-title-lines'));
+    expect(Number(inner.style.getPropertyValue('--il-title-lines-tight'))).toBe(Math.max(1, lines - 1));
+    expect(a.getAttribute('aria-label')).toBe('Fællessang i salen, 14/12-2026 09:50 til 10:05, Hold: Alle, Lokale: R12');
+  });
+
   test('cancelled wins over changed', () => {
     const { a, inner, content } = brick('s2cancelled s2changed', `<div class="s2skemabrikcontent">${holdLine}</div>`);
     renderEnhancedBrick(a, inner, parseBrickParts(content), { holdName });
     expect(inner.querySelector('.il-brick-cancelled-badge')).not.toBeNull();
     expect(inner.querySelector('.il-brick-changed-badge')).toBeNull();
+  });
+});
+
+describe('brickAccessibleLabel', () => {
+  test('first tooltip block only, whitespace collapsed', () => {
+    expect(brickAccessibleLabel('A  b\r\n1/1 08:10 til 09:50\n\nLektier:\n- x')).toBe('A b, 1/1 08:10 til 09:50');
+    expect(brickAccessibleLabel('')).toBe('');
   });
 });

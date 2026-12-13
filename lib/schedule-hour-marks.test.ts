@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { extraHourMarks, type ModulePosition } from './schedule-hour-marks';
+import { parseHTML } from 'linkedom';
+import { applyExtendedHourMarks, extraHourMarks, type ModulePosition } from './schedule-hour-marks';
 
 // Synthetic module grid with the same em scale as Lectio's SkemaNy
 // (8:10 at 0.636em … 16:05 at 30.818em, ≈0.0635 em/min).
@@ -47,5 +48,33 @@ describe('extraHourMarks', () => {
     expect(extraHourMarks(MODULES.slice(0, 1), 50)).toEqual([]);
     expect(extraHourMarks(MODULES, 0)).toEqual([]);
     expect(extraHourMarks([MODULES[0], { ...MODULES[0] }], 50)).toEqual([]);
+  });
+});
+
+describe('applyExtendedHourMarks', () => {
+  const info = (top: string, text: string) =>
+    `<div class="s2module-info" style="position:absolute; top:${top};"><div>${text}</div></div>`;
+  const column = (height: string) => {
+    const { document } = parseHTML(`<html><body><div class="s2skemabrikcontainer" style="height:${height};">
+${info('0.636em', '1. modul<br />8:10 - 9:50')}${info('30.818em', '5. modul<br />16:05 - 17:45')}
+<span class="s2time" style="position:absolute; top: 46em; right: 0.364em;">20:00</span></div></body></html>`);
+    return document.querySelector('.s2skemabrikcontainer') as unknown as HTMLElement;
+  };
+
+  test('evening week: adds hour marks and flags the column (idempotent)', () => {
+    const col = column('53.455em');
+    applyExtendedHourMarks(col);
+    applyExtendedHourMarks(col);
+    const labels = Array.from(col.querySelectorAll('.il-hour-mark')).map((el) => el.textContent);
+    expect(labels[0]).toBe('19:00');
+    expect(new Set(labels).size).toBe(labels.length);
+    expect(col.classList.contains('il-has-hour-marks')).toBe(true);
+  });
+
+  test('normal day: nothing added', () => {
+    const col = column('37.6em');
+    applyExtendedHourMarks(col);
+    expect(col.querySelector('.il-hour-mark')).toBeNull();
+    expect(col.classList.contains('il-has-hour-marks')).toBe(false);
   });
 });
