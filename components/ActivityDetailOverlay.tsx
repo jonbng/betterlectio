@@ -50,6 +50,7 @@ import {
   lightboxKindForExtension,
 } from "@/components/Lightbox";
 import { keyEventRoot } from '@/lib/key-events';
+import { LectioImg } from '@/components/LectioImg';
 
 export type ActivityDetailViewMode = "modal" | "sheet";
 
@@ -897,7 +898,7 @@ function ContentCard({
           className="block w-full cursor-zoom-in border-0 bg-[color-mix(in_oklch,var(--muted)_30%,transparent)] p-0 text-left"
           aria-label={item.image!.alt || item.title}
         >
-          <img
+          <LectioImg
             src={item.image!.src}
             alt={item.image!.alt || item.title}
             loading="lazy"

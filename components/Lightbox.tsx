@@ -4,6 +4,7 @@ import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { keyEventRoot } from '@/lib/key-events';
 import { lectioFetch } from '@/lib/lectio-fetch';
+import { LectioImg } from '@/components/LectioImg';
 
 export interface LightboxItem {
   url: string;
@@ -144,7 +145,7 @@ export function Lightbox({ item, onClose }: LightboxProps) {
             <PdfPreview url={item.url} title={item.name} />
           </div>
         ) : (
-          <img
+          <LectioImg
             src={item.url}
             alt={item.name}
             className="block max-h-[calc(85vh-3rem)] max-w-full object-contain bg-[oklch(0.12_0_0)]"

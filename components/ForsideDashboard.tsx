@@ -26,6 +26,7 @@ import { ForsideCustomize, type CustomizeCard } from '@/components/ForsideCustom
 import type { HoldGroupLink } from '@/lib/group-admin';
 import { ForsideTonightCard } from '@/components/ForsideTonightCard';
 import { ForsideCountdowns } from '@/components/ForsideCountdowns';
+import { LectioImg } from '@/components/LectioImg';
 
 // ── Types ────────────────────────────────────────────────────────────
 
@@ -779,7 +780,7 @@ function BeskedSenderAvatar({
 
   if (pictureUrl && !imgError) {
     return (
-      <img
+      <LectioImg
         src={pictureUrl}
         alt={displayName}
         className="size-8 shrink-0 rounded-full object-cover object-top"

@@ -46,6 +46,7 @@ import {
 import { buildReferralUrl } from '@/lib/supabase/resources/referrals';
 import { keyEventRoot } from '@/lib/key-events';
 import { submitPostBack } from '@/lib/aspnet-postback';
+import { LectioImg } from '@/components/LectioImg';
 
 type Student = Tables<'students'>;
 
@@ -162,9 +163,9 @@ function StudiekortDialog({ schoolId }: { schoolId: string }) {
                   title={showQr ? t('profilPage.showPhoto') : t('profilPage.showQr')}
                 >
                   {showQr && data.qrUrl ? (
-                    <img src={data.qrUrl} alt={t('profilPage.showQr')} className="w-full h-full object-contain bg-white p-3" />
+                    <LectioImg src={data.qrUrl} alt={t('profilPage.showQr')} className="w-full h-full object-contain bg-white p-3" />
                   ) : data.photoUrl ? (
-                    <img src={data.photoUrl} alt={t('profilPage.showPhoto')} className="w-full h-full object-cover object-top" />
+                    <LectioImg src={data.photoUrl} alt={t('profilPage.showPhoto')} className="w-full h-full object-cover object-top" />
                   ) : (
                     <User className="w-12 h-12" style={{ color: 'oklch(0.65 0.06 265)' }} />
                   )}
@@ -381,7 +382,7 @@ export function ProfilePictureEditor({
         <div className="relative shrink-0">
           <div className="h-16 w-12 overflow-hidden rounded-lg border border-border bg-muted">
             {imageUrl ? (
-              <img src={imageUrl} alt="" className="h-full w-full object-cover object-top" />
+              <LectioImg src={imageUrl} alt="" className="h-full w-full object-cover object-top" />
             ) : (
               <div className="flex h-full items-center justify-center text-muted-foreground">
                 {state.unlocked ? <Camera className="size-5" /> : <Lock className="size-4" />}
@@ -955,7 +956,7 @@ export function ProfilPage({
           className="relative w-28 aspect-[3/4] rounded-2xl overflow-hidden border-2 border-border shrink-0 bg-muted group shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
           {profilePicUrl ? (
-            <img
+            <LectioImg
               src={profilePicUrl}
               alt={data.fullName}
               className="w-full h-full object-cover object-top"

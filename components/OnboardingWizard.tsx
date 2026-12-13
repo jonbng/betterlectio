@@ -44,6 +44,7 @@ import { renderMobileAppQrSvg } from '@/lib/mobile-app';
 import { useTranslation } from '@/lib/i18n';
 import type { Tables } from '@/database.types';
 import { keyEventRoot } from '@/lib/key-events';
+import { LectioImg } from '@/components/LectioImg';
 
 type Student = Tables<'students'>;
 
@@ -674,7 +675,7 @@ export function OnboardingWizard({
                 {/* Current picture */}
                 {profilePic && (
                   <div className="flex items-center gap-3">
-                    <img
+                    <LectioImg
                       src={profilePic}
                       alt=""
                       className="size-14 rounded-full object-cover border-2 border-border"

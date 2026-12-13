@@ -9,6 +9,7 @@ import {
 } from "@/lib/supabase/student-lookup";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/lib/i18n";
+import { LectioImg } from '@/components/LectioImg';
 
 interface MembersPanelProps {
   members: Member[] | null;
@@ -169,7 +170,7 @@ function MemberAvatar({
   }
 
   return (
-    <img
+    <LectioImg
       src={url}
       alt=""
       className="h-full w-full object-cover object-top"

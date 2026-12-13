@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   LectioBackgroundPausedError,
   LectioRequestQueue,
+  isLectioHostedUrl,
   isLoginHtml,
   lastAuthenticatedPageLoad,
   type LectioQueueDeps,
@@ -323,6 +324,138 @@ describe('LectioRequestQueue', () => {
     const r = await p;
     expect(r.url).toBe('https://www.lectio.dk/lectio/94/final.aspx');
     expect(r.redirected).toBe(true);
+  });
+});
+
+describe('session-queue holes', () => {
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const STALE = `LastAuthenticatedPageLoad2=${1_700_000_000_000 - 50 * 60_000}`;
+  const FRESH = `LastAuthenticatedPageLoad2=${1_700_000_000_000 - 5 * 60_000}`;
+  const png = () => new Response(new Uint8Array([137, 80, 78, 71]), { status: 200, headers: { 'content-type': 'image/png' } });
+
+  test('a timed-out request keeps the slot until its response headers arrive', async () => {
+    const h = harness({ maxRequestMs: 20 });
+    const slow = h.queue.fetch('/lectio/94/slow.aspx');
+    const next = h.queue.fetch('/lectio/94/next.aspx');
+    await expect(slow).rejects.toThrow('timed out');
+    await sleep(40);
+    // The caller gave up, but the request (and a possible key rotation) is
+    // still in flight: the next request must not present the same key.
+    expect(h.log).toEqual(['GET /lectio/94/slow.aspx']);
+    expect(h.queue.stats.current).toBe(1);
+    await h.answer(); // headers of the slow request arrive
+    await h.tick();
+    expect(h.log).toEqual(['GET /lectio/94/slow.aspx', 'GET /lectio/94/next.aspx']);
+    await h.answer();
+    await next;
+    expect(h.queue.stats.maxConcurrent).toBe(1);
+  });
+
+  test('a request that never answers releases the slot after the hold cap', async () => {
+    const h = harness({ maxRequestMs: 10, maxHeaderHoldMs: 30 });
+    const hung = h.queue.fetch('/lectio/94/hung.aspx').catch((e) => e.name);
+    const next = h.queue.fetch('/lectio/94/next.aspx').catch(() => undefined);
+    expect(await hung).toBe('TimeoutError');
+    await sleep(15);
+    expect(h.log.length).toBe(1);
+    await sleep(40);
+    expect(h.log).toEqual(['GET /lectio/94/hung.aspx', 'GET /lectio/94/next.aspx']);
+    h.pending.shift();
+    await h.answer();
+    await next;
+  });
+
+  test('isLectioHostedUrl', () => {
+    expect(isLectioHostedUrl('/lectio/94/GetImage.aspx?pictureid=1')).toBe(true);
+    expect(isLectioHostedUrl('https://www.lectio.dk/lectio/94/GetImage.aspx?pictureid=1')).toBe(true);
+    expect(isLectioHostedUrl('https://abc.supabase.co/storage/v1/object/pfp.png')).toBe(false);
+    expect(isLectioHostedUrl('blob:https://www.lectio.dk/1234')).toBe(false);
+    expect(isLectioHostedUrl('data:image/png;base64,AAAA')).toBe(false);
+    expect(isLectioHostedUrl('https://evil-lectio.dk/x.png')).toBe(false);
+  });
+
+  test('images load directly while the session is known alive, and never touch the queue', async () => {
+    let cookie = FRESH;
+    const h = harness({ readCookie: () => cookie });
+    const url = '/lectio/94/GetImage.aspx?pictureid=1&fullsize=1';
+    expect(h.queue.imageSrcNow(url)).toBe(url);
+    expect(h.queue.imageSrcNow('https://cdn.example.com/a.png')).toBe('https://cdn.example.com/a.png');
+    expect(await h.queue.imageSrc(url)).toBe(url);
+    cookie = STALE;
+    expect(h.queue.imageSrcNow(url)).toBeNull();
+    // Non-Lectio images never wait.
+    expect(h.queue.imageSrcNow('https://cdn.example.com/a.png')).toBe('https://cdn.example.com/a.png');
+    expect(h.log).toEqual([]);
+  });
+
+  test('stale session: images wait behind an in-flight request, then load directly once it re-established the session', async () => {
+    const h = harness({ readCookie: () => STALE });
+    const user = h.queue.fetch('/lectio/94/forside.aspx');
+    const images = [1, 2, 3, 4, 5].map((i) => h.queue.imageSrc(`/lectio/94/GetImage.aspx?pictureid=${i}`));
+    await h.tick();
+    // Only the user request is on the wire: no image presents the key alongside it.
+    expect(h.log).toEqual(['GET /lectio/94/forside.aspx']);
+    await h.answer(); // authenticated answer: Lectio rotated the key, session alive
+    await user;
+    const srcs = await Promise.all(images);
+    expect(srcs).toEqual([1, 2, 3, 4, 5].map((i) => `/lectio/94/GetImage.aspx?pictureid=${i}`));
+    expect(h.log).toEqual(['GET /lectio/94/forside.aspx']);
+    expect(h.queue.stats.maxConcurrent).toBe(1);
+  });
+
+  test('stale session with nothing in flight: the first image goes through the queue as a blob, the rest load directly', async () => {
+    let blobs = 0;
+    const h = harness({ readCookie: () => STALE, createObjectUrl: () => `blob:test/${++blobs}` });
+    const first = h.queue.imageSrc('/lectio/94/GetImage.aspx?pictureid=1');
+    const again = h.queue.imageSrc('/lectio/94/GetImage.aspx?pictureid=1');
+    const second = h.queue.imageSrc('/lectio/94/GetImage.aspx?pictureid=2');
+    const fetchAfter = h.queue.fetch('/lectio/94/b.aspx');
+    await h.tick();
+    expect(h.log).toEqual(['GET /lectio/94/GetImage.aspx?pictureid=1']);
+    expect(h.pending[0].init.credentials).toBe('include');
+    await h.answer(png());
+    expect(await first).toBe('blob:test/1');
+    expect(await again).toBe('blob:test/1');
+    expect(h.queue.imageSrcNow('/lectio/94/GetImage.aspx?pictureid=1')).toBe('blob:test/1');
+    // Session is now verified alive: new images skip the queue entirely.
+    expect(h.queue.imageSrcNow('/lectio/94/GetImage.aspx?pictureid=3')).toBe('/lectio/94/GetImage.aspx?pictureid=3');
+    await h.answer(); // the user-lane fetch ran before the queued second image
+    await fetchAfter;
+    expect(await second).toBe('/lectio/94/GetImage.aspx?pictureid=2');
+    expect(h.log).toEqual(['GET /lectio/94/GetImage.aspx?pictureid=1', 'GET /lectio/94/b.aspx']);
+    expect(h.queue.stats.maxConcurrent).toBe(1);
+  });
+
+  test('an image answered with the login page yields null, and later images do not present the key again', async () => {
+    const h = harness({ readCookie: () => STALE });
+    const loginResp = h.html('<form action="login.aspx"></form>');
+    Object.defineProperty(loginResp, 'url', { value: 'https://www.lectio.dk/lectio/94/login.aspx' });
+    const first = h.queue.imageSrc('/lectio/94/GetImage.aspx?pictureid=1');
+    const second = h.queue.imageSrc('/lectio/94/GetImage.aspx?pictureid=2');
+    await h.answer(loginResp);
+    expect(await first).toBeNull();
+    expect(await second).toBeNull();
+    expect(h.log).toEqual(['GET /lectio/94/GetImage.aspx?pictureid=1']);
+  });
+
+  test('reloadWhenIdle waits for the in-flight request and keeps the slot', async () => {
+    const h = harness();
+    let reloaded = 0;
+    const inflight = h.queue.fetch('/lectio/94/ping.aspx');
+    void h.queue.reloadWhenIdle(() => reloaded++, 50);
+    const later = h.queue.fetch('/lectio/94/later.aspx');
+    await h.tick();
+    expect(reloaded).toBe(0);
+    await h.answer();
+    await inflight;
+    await h.tick();
+    expect(reloaded).toBe(1);
+    await sleep(10);
+    expect(h.log).toEqual(['GET /lectio/94/ping.aspx']);
+    // Reload blocked (e.g. beforeunload "stay"): the queue recovers.
+    await sleep(60);
+    await h.answer();
+    await later;
   });
 });
 

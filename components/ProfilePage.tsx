@@ -32,6 +32,7 @@ import { formatInstagramHandle, getInstagramProfileUrl } from '@/lib/instagram';
 import { getStudentProfile, type PublicStudentProfile } from '@/lib/supabase/resources/student';
 import { keyEventRoot } from '@/lib/key-events';
 import { lectioFetch } from '@/lib/lectio-fetch';
+import { LectioImg } from '@/components/LectioImg';
 
 interface ProfilePageProps {
   name: string;
@@ -531,7 +532,7 @@ export function ProfilePage({
             onClick={() => canEnlargePicture && setImageEnlarged(true)}
           >
             {effectivePictureUrl ? (
-              <img src={effectivePictureUrl} alt={displayName} className="w-full h-full object-cover object-top" />
+              <LectioImg src={effectivePictureUrl} alt={displayName} className="w-full h-full object-cover object-top" />
             ) : (
               <span className={cn(
                 'font-semibold text-muted-foreground',
@@ -865,7 +866,7 @@ export function ProfilePage({
             }
           }}
         >
-          <img
+          <LectioImg
             src={effectivePictureUrl}
             alt={displayName}
             className="max-w-[80vw] max-h-[80vh] rounded-xl shadow-2xl object-contain animate-in zoom-in-95 duration-200"

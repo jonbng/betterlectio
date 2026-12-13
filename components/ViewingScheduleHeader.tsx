@@ -11,6 +11,7 @@ import { getSettings } from '@/lib/settings-storage';
 import { PersonCard } from './PersonCard';
 import { useSchoolStudents } from '@/lib/supabase/student-lookup';
 import { keyEventRoot } from '@/lib/key-events';
+import { LectioImg } from '@/components/LectioImg';
 
 interface ViewingScheduleHeaderProps {
   name: string;
@@ -404,7 +405,7 @@ export function ViewingScheduleHeader({
             }
           }}
         >
-          <img
+          <LectioImg
             src={pictureUrl}
             alt={name}
             className="max-w-[80vw] max-h-[80vh] rounded-xl shadow-2xl object-contain animate-in zoom-in-95 duration-200"

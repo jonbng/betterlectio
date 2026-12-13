@@ -7,6 +7,7 @@ import {
 import { getInitials, nameToHue } from '@/lib/beskeder-helpers';
 import { getPictureUrlFromLookupId, type StudentsMap } from '@/lib/supabase/student-lookup';
 import { cn } from '@/lib/utils';
+import { LectioImg } from '@/components/LectioImg';
 
 interface ChatAvatarProps {
   name: string;
@@ -64,7 +65,7 @@ export function ChatAvatar({ name, contextCardId, schoolId, studentsMap, size = 
 
   if (pictureUrl && !failed) {
     return (
-      <img
+      <LectioImg
         src={pictureUrl}
         alt=""
         title={name}

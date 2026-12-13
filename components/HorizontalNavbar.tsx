@@ -80,6 +80,7 @@ import { toast } from 'sonner';
 import { getRecentUrls } from '@/lib/url-history';
 import { keyEventRoot } from '@/lib/key-events';
 import { lectioFetch } from '@/lib/lectio-fetch';
+import { LectioImg } from '@/components/LectioImg';
 
 interface HorizontalNavbarProps {
   snapshot: LectioNavigationSnapshot;
@@ -607,7 +608,7 @@ export function HorizontalNavbar({ snapshot }: HorizontalNavbarProps) {
             )}
             {contextTitle && (
               <div className="il-horizontal-context-identity flex min-w-36 max-w-68 flex-[0_1_17rem] items-center gap-2 py-0 pr-3.5 text-foreground" title={contextTitle}>
-                {contextPicture ? <img src={contextPicture} alt="" className="size-7 shrink-0 rounded-[0.45rem] bg-muted object-cover object-top" /> : <span className="il-horizontal-context-monogram inline-flex size-7 shrink-0 items-center justify-center rounded-[0.45rem] bg-muted text-sm font-bold text-muted-foreground">{contextTitle.charAt(0)}</span>}
+                {contextPicture ? <LectioImg src={contextPicture} alt="" className="size-7 shrink-0 rounded-[0.45rem] bg-muted object-cover object-top" /> : <span className="il-horizontal-context-monogram inline-flex size-7 shrink-0 items-center justify-center rounded-[0.45rem] bg-muted text-sm font-bold text-muted-foreground">{contextTitle.charAt(0)}</span>}
                 <span className="truncate text-[0.9375rem] font-semibold">{contextTitle}</span>
               </div>
             )}
@@ -626,16 +627,12 @@ export function HorizontalNavbar({ snapshot }: HorizontalNavbarProps) {
 
       {imageOpen && profilePicture && (
         <div className="fixed inset-0 z-100 flex cursor-pointer items-center justify-center bg-black/60 backdrop-blur-sm" onClick={() => setImageOpen(false)}>
-          <img
+          <LectioImg
             src={profilePicture}
             alt={profileName}
             className="max-h-[80vh] max-w-[80vw] rounded-xl object-contain shadow-2xl"
             onClick={(event) => event.stopPropagation()}
-            onError={(event) => {
-              if (lectioProfilePicture && event.currentTarget.src !== new URL(lectioProfilePicture, window.location.origin).href) {
-                event.currentTarget.src = lectioProfilePicture;
-              }
-            }}
+            fallbackSrc={lectioProfilePicture}
           />
         </div>
       )}
