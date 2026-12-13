@@ -78,7 +78,7 @@ import { parseLectioNavigation, type LectioNavigationSnapshot } from "@/lib/lect
 import { getLocale } from "@/lib/i18n";
 import { applyThemeForSchool, getThemePreferenceForSchool } from "@/lib/theme-storage";
 import { loadTeacherNames, replaceTeacherInitialsInDOM, shortenTeacherDisplayName } from "@/lib/teacher-cache";
-import { scanDOMForHolds, replaceHoldCodesInDOM, getHoldHue, getHoldDisplayName, getFullHoldDisplayName } from "@/lib/hold-mapping";
+import { scanDOMForHolds, replaceHoldCodesInDOM, getHoldHue, getHoldDisplayName, getFullHoldDisplayName, learnHoldSubjectNames } from "@/lib/hold-mapping";
 import { parseBrickParts, renderEnhancedBrick } from "@/lib/schedule-brick";
 import { applyDayNotesMode, enhanceDayNotes, isDayNotesMode, type DayNotesMode } from "@/lib/schedule-day-notes";
 import { hydrateHoldMappingsFromSupabase, seedKnownHoldMappingsToSupabase } from "@/lib/hold-mapping-sync";
@@ -3735,6 +3735,16 @@ function injectKaraktererPage(schoolId: string) {
 
   const data = parseKaraktererFromDOM();
   assertParsedPage("karakterer", checkKarakterer(document, data), data.grades.length, parserGuard("karakterer", schoolId));
+  // Lectio's own "Fag" names settle ambiguous hold codes (e.g. `er`) and
+  // name holds the subject dictionary does not know. Only the student's own
+  // report: another student's subjects say nothing about this student.
+  if (isViewingOwnPage()) {
+    try {
+      learnHoldSubjectNames(data.grades.map((row) => ({ hold: row.hold, fag: row.fag })));
+    } catch {
+      // Optional enrichment; never block the grades page.
+    }
+  }
 
   const contentContainer = document.getElementById("il-lectio-content");
   if (!contentContainer) return;

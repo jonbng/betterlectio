@@ -146,6 +146,44 @@ function repairLectioFilename(value: string): string {
     .replace(/Ã…/g, 'Å');
 }
 
+/**
+ * Resolve a file link exactly like the browser would on Lectio's own page.
+ * Lectio mixes `/lectio/<id>/ExerciseFileGet.aspx?…` and page-relative
+ * `ExerciseFileGet.aspx?…` hrefs; resolving the latter against the origin
+ * produced `https://www.lectio.dk/ExerciseFileGet.aspx` (a 404), which is why
+ * returned files "could not be opened". Script/hash links are not files.
+ */
+export function resolveLectioFileHref(href: string | null | undefined, pageUrl: string): string {
+  const raw = (href || '').trim();
+  if (!raw || raw.startsWith('#') || /^javascript:/i.test(raw)) return '';
+  try {
+    const page = new URL(pageUrl);
+    const url = new URL(raw, page);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return '';
+    return url.href;
+  } catch {
+    return '';
+  }
+}
+
+/** First usable file link in a Lectio cell (ExerciseFileGet, GetFile, dokumenthent, …). */
+function firstFileLink(root: Element | null, pageUrl: string): { name: string; url: string } | null {
+  if (!root) return null;
+  const links = Array.from(root.querySelectorAll('a[href]'));
+  // Prefer Lectio's dedicated assignment file handler, then any real link.
+  const ordered = [
+    ...links.filter(link => /ExerciseFileGet\.aspx/i.test(link.getAttribute('href') || '')),
+    ...links.filter(link => !/ExerciseFileGet\.aspx/i.test(link.getAttribute('href') || '')),
+  ];
+  for (const link of ordered) {
+    const url = resolveLectioFileHref(link.getAttribute('href'), pageUrl);
+    if (!url) continue;
+    const name = repairLectioFilename(elementText(link) || link.getAttribute('title')?.trim() || '');
+    return { name: name || 'Dokument', url };
+  }
+  return null;
+}
+
 function getLectioContextCardId(element: Element | null): string {
   if (!element) return '';
   const attribute = Array.from(element.attributes)
@@ -156,6 +194,27 @@ function getLectioContextCardId(element: Element | null): string {
 function findLectioContextCardElement(root: Element): HTMLElement | null {
   return Array.from(root.querySelectorAll<HTMLElement>('*'))
     .find(element => !!getLectioContextCardId(element)) || null;
+}
+
+function personKey(value: string): string {
+  return value
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLocaleLowerCase('da-DK');
+}
+
+function isResponsibleTeacher(user: string, responsible: string, studentNames: string[]): boolean {
+  const userKey = personKey(user);
+  if (!userKey || !responsible.trim()) return false;
+  if (studentNames.some(name => personKey(name) === userKey)) return false;
+  // "Ansvarlig" reads like "Lise Lærer (LL)" or lists several teachers.
+  const initials = Array.from(responsible.matchAll(/\(([^)]+)\)/g)).map(match => match[1].trim().toLocaleLowerCase('da-DK'));
+  if (initials.includes(userKey)) return true;
+  return responsible
+    .split(/[,;]| og /)
+    .map(personKey)
+    .some(name => name === userKey);
 }
 
 // ── Parser ─────────────────────────────────────────────────────────────
@@ -219,16 +278,16 @@ export function parseOpgaveDetail(doc: Document, pageUrl: string): OpgaveDetail 
     if (normalizedLabel(th.textContent) === 'opgavebeskrivelse') {
       const td = th.nextElementSibling;
       if (td) {
-        const fileLinks = td.querySelectorAll('a[href*="ExerciseFileGet.aspx"]');
-        for (const link of fileLinks) {
-          const href = link.getAttribute('href');
-          if (href) {
-            const name = repairLectioFilename(link.textContent?.trim() || 'Download');
-            descriptionFiles.push({
-              name,
-              url: new URL(href, origin).href,
-            });
-          }
+        // Teachers attach files both through ExerciseFileGet and as Lectio
+        // documents (`showdocumentHyperlnk` → GetFile/dokumenthent). Keep every
+        // real link, de-duplicated, resolved relative to this page.
+        const seen = new Set<string>();
+        for (const link of td.querySelectorAll('a[href]')) {
+          const url = resolveLectioFileHref(link.getAttribute('href'), pageUrl);
+          if (!url || seen.has(url)) continue;
+          seen.add(url);
+          const name = repairLectioFilename(link.textContent?.trim() || '') || 'Download';
+          descriptionFiles.push({ name, url });
         }
       }
       break;
@@ -307,13 +366,21 @@ export function parseOpgaveDetail(doc: Document, pageUrl: string): OpgaveDetail 
         const user = (userTitle && userTitle.length > userText.length ? userTitle : userText)
           || elementText(userCell || mobileValue('Bruger'));
         const userContextCardId = getLectioContextCardId(userSpan);
-        const isTeacher = userContextCardId.startsWith('T');
+        // Teacher rows normally carry a `T…` context card. Some schools render
+        // the author as plain text; then fall back to the responsible teacher
+        // (never to someone listed as a student on this assignment).
+        const isTeacher = userContextCardId
+          ? userContextCardId.startsWith('T')
+          : isResponsibleTeacher(user, responsible, students.map(item => item.name));
         const comment = elementText(commentCell || mobileValue('Indlæg'));
 
-        const docLink = (documentCell || mobileValue('Dokument'))?.querySelector('a[href*="ExerciseFileGet.aspx"]');
-        const documentName = repairLectioFilename(docLink?.textContent?.trim() || '');
-        const docHref = docLink?.getAttribute('href') || '';
-        const documentUrl = docHref ? new URL(docHref, origin).href : '';
+        const documentRoot = documentCell || mobileValue('Dokument');
+        const docLink = firstFileLink(documentRoot, pageUrl);
+        // A named document without a usable href (script-only link) still
+        // exists: open the native assignment page so Lectio serves it itself.
+        const documentText = docLink ? '' : repairLectioFilename(elementText(documentRoot));
+        const documentName = docLink?.name || documentText;
+        const documentUrl = docLink?.url || (documentText ? pageUrl : '');
 
         // A teacher can return text feedback without attaching a corrected
         // file. Those rows are feedback too and must be featured in the UI.

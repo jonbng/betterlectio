@@ -18,7 +18,15 @@ export interface LessonMapping {
 
 export interface HoldMappingRow {
   id: string;
-  kind: 'mapping';
+  /**
+   * `mapping` = shared subject key (synced per school in Supabase).
+   * `hold` = a single hold the dictionary cannot name (cross-class valgfag,
+   * custom codes). Hold rows stay on this device so mobile clients reading
+   * `school_lesson_mappings` never see per-hold keys.
+   */
+  kind: 'mapping' | 'hold';
+  /** Identity used by Opgaver's subject filters / "skjul fra Opgaver". */
+  subjectKey: string;
   codeLabel: string;
   displayName: string;
   autoGuessed: boolean;
@@ -127,8 +135,11 @@ const SUBJECT_DICTIONARY: Record<string, string> = {
   de: 'Design',
   bt: 'Bioteknologi',
   bro: 'Brobygning',
+  // `er` is ambiguous (Erhvervsøkonomi at STX/HF, Erhvervsjura at HHX); its
+  // name is resolved from school evidence in `resolveAmbiguousSubjectName`.
   er: 'Erhvervsøkonomi',
   eø: 'Erhvervsøkonomi',
+  ej: 'Erhvervsjura',
   ng: 'Naturgeografi',
   if: 'Informatik',
   ap: 'Almen sprogforståelse',
@@ -166,6 +177,21 @@ const SUBJECT_DICTIONARY: Record<string, string> = {
   idehis: 'Idéhistorie',
   sop: 'Studieområdeprojekt',
 };
+
+/**
+ * Two-letter codes whose subject differs between school types. They keep their
+ * canonical key (so existing per-student overrides keep working) but are never
+ * named from the dictionary alone: only Lectio's own subject names (grade
+ * report "Fag"), the student's school-type subjects, or a shared school row
+ * that was not the legacy dictionary guess may name them.
+ */
+const AMBIGUOUS_SUBJECT_ALIASES: Record<string, { legacyGuess: string; business: string; general: string }> = {
+  er: { legacyGuess: 'Erhvervsøkonomi', business: 'Erhvervsjura', general: 'Erhvervsøkonomi' },
+};
+/** Subjects that only exist at HHX (business gymnasium). */
+const BUSINESS_SCHOOL_KEYS = ['vø', 'af', 'mak'];
+/** Subjects that only exist at STX. */
+const GENERAL_SCHOOL_KEYS = ['at', 'sro'];
 
 const SUBJECT_NAME_LOOKUP = new Map<string, string>();
 const SUBJECT_CANONICAL_KEY_BY_NAME = new Map<string, string>();
@@ -342,6 +368,12 @@ function getCanonicalKeyForSubjectName(subjectName: string): string | null {
 
 function resolveCanonicalLesson(value: string): { canonicalKey: string; defaultName: string } | null {
   const normalizedValue = normalizeKey(value);
+  if (AMBIGUOUS_SUBJECT_ALIASES[normalizedValue]) {
+    return {
+      canonicalKey: normalizedValue,
+      defaultName: resolveAmbiguousSubjectName(normalizedValue),
+    };
+  }
   const subjectNameFromAlias = SUBJECT_DICTIONARY[normalizedValue];
   if (subjectNameFromAlias) {
     return {
@@ -357,6 +389,205 @@ function resolveCanonicalLesson(value: string): { canonicalKey: string; defaultN
     canonicalKey: getCanonicalKeyForSubjectName(subjectNameFromFullName) ?? normalizedValue,
     defaultName: subjectNameFromFullName,
   };
+}
+
+// ── School evidence (Lectio's own subject names) ───────────────────────
+
+const EVIDENCE_STORAGE_KEY = 'bl-hold-subject-evidence';
+const HOLD_ENTRIES_STORAGE_KEY = 'bl-hold-entries';
+const SEEN_WRITE_INTERVAL_MS = 24 * 60 * 60_000;
+/** Subjects not seen in the student's own holds for this long leave the Fag list. */
+const STALE_SUBJECT_MS = 120 * 24 * 60 * 60_000;
+
+interface SubjectEvidenceStore {
+  version: 1;
+  schoolId: string;
+  /** Normalized hold code → subject name from Lectio (e.g. grade report "Fag"). */
+  holdNames: Record<string, string>;
+  /** Ambiguous token (e.g. `er`) → subject name proven by one of the student's holds. */
+  tokenNames: Record<string, string>;
+  /** Canonical key → last time one of this student's own holds used it. */
+  seenAt: Record<string, number>;
+  /** Shared school default names for ambiguous keys (from Supabase rows). */
+  schoolNames: Record<string, string>;
+}
+
+interface HoldEntry {
+  holdCode: string;
+  defaultName: string;
+  displayName: string;
+  autoGuessed: boolean;
+  colorHue: number | null;
+  seenAt: number;
+}
+
+interface HoldEntryStore {
+  version: 1;
+  schoolId: string;
+  entries: Record<string, HoldEntry>;
+}
+
+let cachedEvidence: SubjectEvidenceStore | null = null;
+let cachedHoldEntries: HoldEntryStore | null = null;
+
+function readJson<T>(key: string): T | null {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) as T : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeJson(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+function loadEvidence(): SubjectEvidenceStore {
+  const schoolId = getCurrentSchoolId();
+  if (cachedEvidence && cachedEvidence.schoolId === schoolId) return cachedEvidence;
+  const parsed = readJson<Partial<SubjectEvidenceStore>>(EVIDENCE_STORAGE_KEY);
+  cachedEvidence = parsed && parsed.version === 1 && parsed.schoolId === schoolId
+    ? {
+        version: 1,
+        schoolId,
+        holdNames: parsed.holdNames ?? {},
+        tokenNames: parsed.tokenNames ?? {},
+        seenAt: parsed.seenAt ?? {},
+        schoolNames: parsed.schoolNames ?? {},
+      }
+    : { version: 1, schoolId, holdNames: {}, tokenNames: {}, seenAt: {}, schoolNames: {} };
+  return cachedEvidence;
+}
+
+function saveEvidence(evidence: SubjectEvidenceStore): void {
+  cachedEvidence = evidence;
+  writeJson(EVIDENCE_STORAGE_KEY, evidence);
+}
+
+function loadHoldEntries(): HoldEntryStore {
+  const schoolId = getCurrentSchoolId();
+  if (cachedHoldEntries && cachedHoldEntries.schoolId === schoolId) return cachedHoldEntries;
+  const parsed = readJson<Partial<HoldEntryStore>>(HOLD_ENTRIES_STORAGE_KEY);
+  cachedHoldEntries = parsed && parsed.version === 1 && parsed.schoolId === schoolId && parsed.entries
+    ? { version: 1, schoolId, entries: parsed.entries }
+    : { version: 1, schoolId, entries: {} };
+  return cachedHoldEntries;
+}
+
+function saveHoldEntries(store: HoldEntryStore): void {
+  cachedHoldEntries = store;
+  writeJson(HOLD_ENTRIES_STORAGE_KEY, store);
+}
+
+/** "Erhvervsjura B, Mundtlig" → "Erhvervsjura". */
+export function subjectNameFromLectioFag(fag: string): string {
+  return normalizeWhitespace(fag)
+    .replace(/,\s*(?:skriftlig|mundtlig|skr\.?|mdt\.?|praktisk)\s*$/i, '')
+    .replace(/\s+(?:[ABC]|[ABC]\d|[ABC]-niveau)$/i, '')
+    .trim();
+}
+
+function holdTokens(holdCode: string): string[] {
+  return normalizeKey(holdCode).split(/[\s_\-/]+/).filter(Boolean);
+}
+
+function resolveAmbiguousSubjectName(alias: string): string {
+  const rule = AMBIGUOUS_SUBJECT_ALIASES[alias];
+  if (!rule) return SUBJECT_DICTIONARY[alias] ?? alias.toLocaleUpperCase('da');
+  const evidence = loadEvidence();
+  // 1. Lectio itself named one of the student's holds with this code.
+  const proven = evidence.tokenNames[alias];
+  if (proven) return proven;
+  // 2. The student's own subjects reveal the school type.
+  const seen = (key: string) => evidence.seenAt[key] !== undefined;
+  if (BUSINESS_SCHOOL_KEYS.some(seen)) return rule.business;
+  if (GENERAL_SCHOOL_KEYS.some(seen)) return rule.general;
+  // 3. A shared school row written with evidence (never the legacy guess).
+  const shared = evidence.schoolNames[alias];
+  if (shared && shared !== rule.legacyGuess) return shared;
+  // 4. Unknown: show Lectio's own code instead of guessing a subject.
+  return alias.toLocaleUpperCase('da');
+}
+
+/**
+ * Learn subject names Lectio itself attaches to holds (grade report "Hold" +
+ * "Fag" columns). Used to name ambiguous codes and holds the dictionary does
+ * not know. Returns true when something new was learned.
+ */
+export function learnHoldSubjectNames(pairs: Array<{ hold: string; fag: string }>): boolean {
+  const evidence = loadEvidence();
+  let changed = false;
+  for (const { hold, fag } of pairs) {
+    const holdKey = normalizeKey(hold || '');
+    const name = subjectNameFromLectioFag(fag || '');
+    if (!holdKey || !name || name.length > 80) continue;
+    if (evidence.holdNames[holdKey] !== name) {
+      evidence.holdNames[holdKey] = name;
+      changed = true;
+    }
+    for (const token of holdTokens(hold)) {
+      if (!AMBIGUOUS_SUBJECT_ALIASES[token]) continue;
+      if (evidence.tokenNames[token] !== name) {
+        evidence.tokenNames[token] = name;
+        changed = true;
+      }
+    }
+  }
+  if (!changed) return false;
+  saveEvidence(evidence);
+  refreshAmbiguousDefaults();
+  refreshHoldEntryDefaults();
+  return true;
+}
+
+function markCanonicalKeySeen(canonicalKey: string): void {
+  const evidence = loadEvidence();
+  const previous = evidence.seenAt[canonicalKey];
+  const now = Date.now();
+  if (previous !== undefined && now - previous < SEEN_WRITE_INTERVAL_MS) return;
+  evidence.seenAt[canonicalKey] = now;
+  saveEvidence(evidence);
+  // A newly seen school-type subject can settle an ambiguous name.
+  if (previous === undefined && (BUSINESS_SCHOOL_KEYS.includes(canonicalKey) || GENERAL_SCHOOL_KEYS.includes(canonicalKey))) {
+    refreshAmbiguousDefaults();
+  }
+}
+
+/** Re-derive default names of ambiguous keys after new evidence arrived. */
+function refreshAmbiguousDefaults(): void {
+  const store = loadStore();
+  let changed = false;
+  for (const alias of Object.keys(AMBIGUOUS_SUBJECT_ALIASES)) {
+    const mapping = store.mappings[alias];
+    if (!mapping) continue;
+    const nextDefault = resolveAmbiguousSubjectName(alias);
+    if (mapping.defaultName === nextDefault) continue;
+    if (mapping.autoGuessed) mapping.displayName = nextDefault;
+    mapping.defaultName = nextDefault;
+    mapping.autoGuessed = mapping.displayName === nextDefault;
+    changed = true;
+  }
+  if (changed) saveStore(store);
+}
+
+function refreshHoldEntryDefaults(): void {
+  const holdStore = loadHoldEntries();
+  const evidence = loadEvidence();
+  let changed = false;
+  for (const [key, entry] of Object.entries(holdStore.entries)) {
+    const nextDefault = evidence.holdNames[key] ?? entry.holdCode;
+    if (entry.defaultName === nextDefault) continue;
+    if (entry.autoGuessed) entry.displayName = nextDefault;
+    entry.defaultName = nextDefault;
+    entry.autoGuessed = entry.displayName === nextDefault;
+    changed = true;
+  }
+  if (changed) saveHoldEntries(holdStore);
 }
 
 function migrateLegacyStore(parsed: LegacyHoldMappingStore, schoolId: string): HoldMappingStore {
@@ -559,6 +790,17 @@ function resolveStandaloneSubject(holdCode: string): HoldDescriptor | null {
   if (!match) return null;
 
   const [, token, suffix] = match;
+  const categorySubject = resolveCategorySubjectSuffix(token, suffix);
+  if (categorySubject) {
+    return {
+      holdCode,
+      prefix: null,
+      suffix: categorySubject.suffix,
+      classification: 'mapping',
+      canonicalKey: categorySubject.resolved.canonicalKey,
+      defaultName: categorySubject.resolved.defaultName,
+    };
+  }
   const subject = resolveSubjectToken(token);
   const trimmedSuffix = suffix.trim();
   if (!subject || !isAutoDetectableSubjectSuffix(subject.effectiveToken, trimmedSuffix)) {
@@ -647,6 +889,29 @@ function resolveHyphenatedHold(holdCode: string): HoldDescriptor | null {
   };
 }
 
+/**
+ * Umbrella subjects that Lectio splits into sub-subjects: `ks sa`, `KS hi`
+ * are Samfundsfag/Historie inside Kultur- og samfundsfag. They must not merge
+ * under the umbrella key (the hyphenated `ks-sa` form is handled by
+ * `resolveCompoundSubjectToken`).
+ */
+const UMBRELLA_SUBJECT_KEYS = new Set(['ks']);
+
+function resolveCategorySubjectSuffix(categoryToken: string, suffix: string): {
+  resolved: { canonicalKey: string; defaultName: string };
+  suffix: string;
+} | null {
+  const category = resolveCanonicalLesson(categoryToken);
+  if (!category || !UMBRELLA_SUBJECT_KEYS.has(category.canonicalKey)) return null;
+  const match = suffix.match(/^\s+(\S+)(.*)$/);
+  if (!match) return null;
+  const [, subjectToken, rest] = match;
+  const subject = resolveSubjectToken(subjectToken);
+  if (!subject || subject.resolved.canonicalKey === category.canonicalKey) return null;
+  if (!isAutoDetectableSubjectSuffix(subject.effectiveToken, rest.trim())) return null;
+  return { resolved: subject.resolved, suffix: rest };
+}
+
 function analyzeHold(holdCode: string): HoldDescriptor {
   const normalizedHoldCode = normalizeWhitespace(holdCode);
   if (!normalizedHoldCode) {
@@ -701,6 +966,18 @@ function analyzeHold(holdCode: string): HoldDescriptor {
       classification: 'fallback',
       canonicalKey: null,
       defaultName: null,
+    };
+  }
+
+  const categorySubject = resolveCategorySubjectSuffix(subjectToken, suffix);
+  if (categorySubject) {
+    return {
+      holdCode: normalizedHoldCode,
+      prefix,
+      suffix: categorySubject.suffix,
+      classification: 'mapping',
+      canonicalKey: categorySubject.resolved.canonicalKey,
+      defaultName: categorySubject.resolved.defaultName,
     };
   }
 
@@ -791,6 +1068,23 @@ function expandHoldLabel(descriptor: HoldDescriptor, displayName: string): strin
   return `${trimmedDisplayName}${descriptor.suffix}`;
 }
 
+function holdEntryKey(holdCode: string): string {
+  return normalizeKey(holdCode);
+}
+
+/** The device-local entry for a hold the dictionary cannot name. */
+function getHoldEntry(descriptor: HoldDescriptor): HoldEntry | null {
+  if (descriptor.classification !== 'fallback' || !descriptor.holdCode) return null;
+  return loadHoldEntries().entries[holdEntryKey(descriptor.holdCode)] ?? null;
+}
+
+/** Name for an unmapped hold: user rename > Lectio's own subject name > code. */
+function getFallbackHoldName(descriptor: HoldDescriptor): string {
+  const entry = getHoldEntry(descriptor);
+  if (entry) return entry.displayName;
+  return loadEvidence().holdNames[holdEntryKey(descriptor.holdCode)] ?? descriptor.holdCode;
+}
+
 export function getCanonicalHoldKey(holdCode: string): string | null {
   const descriptor = analyzeHold(holdCode);
   return descriptor.classification === 'mapping' ? descriptor.canonicalKey : null;
@@ -836,10 +1130,26 @@ export function applySupabaseLessonMappings(rows: SupabaseLessonMappingRow[]): b
   const store = loadStore();
   let changed = false;
 
+  const evidence = loadEvidence();
+  let evidenceChanged = false;
+
   for (const row of rows) {
     const canonicalKey = normalizeKey(row.canonical_key);
-    const nextDefaultName = normalizeWhitespace(row.default_name);
-    const nextDisplayName = normalizeWhitespace(row.display_name || row.default_name);
+    if (canonicalKey.startsWith('hold:')) continue; // never shared; defensive
+    let nextDefaultName = normalizeWhitespace(row.default_name);
+    let nextDisplayName = normalizeWhitespace(row.display_name || row.default_name);
+    if (AMBIGUOUS_SUBJECT_ALIASES[canonicalKey]) {
+      // The shared default for an ambiguous code may be the old dictionary
+      // guess. Derive it from evidence; a student's own rename still wins.
+      if (evidence.schoolNames[canonicalKey] !== nextDefaultName) {
+        evidence.schoolNames[canonicalKey] = nextDefaultName;
+        evidenceChanged = true;
+        cachedEvidence = evidence;
+      }
+      nextDefaultName = resolveAmbiguousSubjectName(canonicalKey);
+      const override = row.override_display_name ? normalizeWhitespace(row.override_display_name) : '';
+      nextDisplayName = override || nextDefaultName;
+    }
     const nextColorHue = row.override_color_hue ?? null;
     const nextIcon = row.override_icon ?? null;
     const existing = store.mappings[canonicalKey];
@@ -875,6 +1185,8 @@ export function applySupabaseLessonMappings(rows: SupabaseLessonMappingRow[]): b
     }
   }
 
+  if (evidenceChanged) saveEvidence(evidence);
+
   if (changed) {
     saveStore(store);
   }
@@ -886,6 +1198,7 @@ export function getHoldDisplayName(holdCode: string): string {
   const store = loadStore();
   const descriptor = analyzeHold(holdCode);
 
+  if (descriptor.classification === 'fallback') return getFallbackHoldName(descriptor);
   if (descriptor.classification !== 'mapping') {
     return descriptor.holdCode;
   }
@@ -896,6 +1209,9 @@ export function getHoldDisplayName(holdCode: string): string {
 export function hasHoldMapping(holdCode: string): boolean {
   const store = loadStore();
   const descriptor = analyzeHold(holdCode);
+  if (descriptor.classification === 'fallback') {
+    return getFallbackHoldName(descriptor) !== descriptor.holdCode;
+  }
   return descriptor.classification === 'mapping' && !!descriptor.canonicalKey && !!store.mappings[descriptor.canonicalKey];
 }
 
@@ -903,6 +1219,7 @@ export function getFullHoldDisplayName(holdCode: string): string {
   const store = loadStore();
   const descriptor = analyzeHold(holdCode);
 
+  if (descriptor.classification === 'fallback') return getFallbackHoldName(descriptor);
   if (descriptor.classification !== 'mapping') {
     return descriptor.holdCode;
   }
@@ -914,6 +1231,9 @@ export function getHoldHue(holdCode: string): number {
   const store = loadStore();
   const descriptor = analyzeHold(holdCode);
 
+  if (descriptor.classification === 'fallback') {
+    return getHoldEntry(descriptor)?.colorHue ?? UNMAPPED_HUE;
+  }
   if (descriptor.classification !== 'mapping' || !descriptor.canonicalKey) {
     return UNMAPPED_HUE;
   }
@@ -926,12 +1246,51 @@ export function getHoldHue(holdCode: string): number {
   return getDefaultHue(descriptor.canonicalKey);
 }
 
+function registerFallbackHold(descriptor: HoldDescriptor): void {
+  if (!descriptor.holdCode || descriptor.holdCode.length > 80) return;
+  const holdStore = loadHoldEntries();
+  const key = holdEntryKey(descriptor.holdCode);
+  const now = Date.now();
+  const existing = holdStore.entries[key];
+  if (existing) {
+    if (now - existing.seenAt < SEEN_WRITE_INTERVAL_MS) return;
+    existing.seenAt = now;
+    saveHoldEntries(holdStore);
+    return;
+  }
+  const defaultName = loadEvidence().holdNames[key] ?? descriptor.holdCode;
+  holdStore.entries[key] = {
+    holdCode: descriptor.holdCode,
+    defaultName,
+    displayName: defaultName,
+    autoGuessed: true,
+    colorHue: null,
+    seenAt: now,
+  };
+  saveHoldEntries(holdStore);
+}
+
 export function registerHold(holdCode: string, _holdelementId?: string | null): void {
   const store = loadStore();
   const descriptor = analyzeHold(holdCode);
 
+  // Cross-class/valgfag holds and custom codes the dictionary cannot name
+  // still need a row in Fag settings so they can be named and coloured.
+  if (descriptor.classification === 'fallback') {
+    registerFallbackHold(descriptor);
+    return;
+  }
+
   if (descriptor.classification !== 'mapping' || !descriptor.canonicalKey || !descriptor.defaultName) {
     return;
+  }
+
+  markCanonicalKeySeen(descriptor.canonicalKey);
+  if (AMBIGUOUS_SUBJECT_ALIASES[descriptor.canonicalKey]
+    && store.mappings[descriptor.canonicalKey]
+    && store.mappings[descriptor.canonicalKey].defaultName !== descriptor.defaultName) {
+    // Stores written before ambiguity handling still carry the old guess.
+    refreshAmbiguousDefaults();
   }
 
   const changed = upsertMapping(store, descriptor.canonicalKey, {
@@ -970,13 +1329,46 @@ export function scanDOMForHolds(root?: Element): void {
   });
 }
 
+/**
+ * A shared school row is listed only if this student uses it (seen in their
+ * own holds recently) or has customised it. Before any hold was seen on this
+ * device every row is listed, so a fresh install never shows an empty list.
+ */
+function isMappingRelevant(mapping: LessonMapping, evidence: SubjectEvidenceStore, now: number): boolean {
+  if (!mapping.autoGuessed || mapping.colorHue !== null || mapping.icon !== null) return true;
+  if (Object.keys(evidence.seenAt).length === 0) return true;
+  const seenAt = evidence.seenAt[mapping.canonicalKey];
+  return seenAt !== undefined && now - seenAt < STALE_SUBJECT_MS;
+}
+
 export function getAllHolds(): HoldMappingRow[] {
   const store = loadStore();
+  const evidence = loadEvidence();
+  const now = Date.now();
+
+  const holdRows = Object.entries(loadHoldEntries().entries)
+    .filter(([, entry]) => (
+      !entry.autoGuessed || entry.colorHue !== null || now - entry.seenAt < STALE_SUBJECT_MS
+    ))
+    .map<HoldMappingRow>(([key, entry]) => ({
+      id: `hold:${key}`,
+      kind: 'hold',
+      subjectKey: `hold:${key}`,
+      codeLabel: entry.holdCode,
+      displayName: entry.displayName,
+      autoGuessed: entry.autoGuessed,
+      colorHue: entry.colorHue,
+      effectiveHue: entry.colorHue ?? UNMAPPED_HUE,
+      description: `Hold uden kendt fagkode (fx på tværs af klasser). Gemmes på denne enhed.`,
+      sortLabel: entry.displayName,
+    }));
 
   return Object.values(store.mappings)
+    .filter((mapping) => isMappingRelevant(mapping, evidence, now))
     .map<HoldMappingRow>((mapping) => ({
       id: mapping.canonicalKey,
       kind: 'mapping',
+      subjectKey: `subject:${mapping.canonicalKey}`,
       codeLabel: mapping.sampleHoldCode ?? mapping.canonicalKey.toLocaleUpperCase('da'),
       displayName: mapping.displayName,
       autoGuessed: mapping.autoGuessed,
@@ -987,13 +1379,29 @@ export function getAllHolds(): HoldMappingRow[] {
         : `Normaliseres til ${mapping.canonicalKey.toLocaleUpperCase('da')} på tværs af dine hold.`,
       sortLabel: mapping.displayName,
     }))
+    .concat(holdRows)
     .sort((a, b) => a.sortLabel.localeCompare(b.sortLabel, 'da'));
+}
+
+function getHoldEntryById(id: string): { store: HoldEntryStore; entry: HoldEntry } | null {
+  if (!id.startsWith('hold:')) return null;
+  const store = loadHoldEntries();
+  const entry = store.entries[id.slice('hold:'.length)];
+  return entry ? { store, entry } : null;
 }
 
 export function setHoldDisplayName(id: string, _kind: HoldMappingRow['kind'], name: string): void {
   const store = loadStore();
   const trimmed = normalizeWhitespace(name);
   if (!trimmed) return;
+
+  const holdEntry = getHoldEntryById(id);
+  if (holdEntry) {
+    holdEntry.entry.displayName = trimmed;
+    holdEntry.entry.autoGuessed = trimmed === holdEntry.entry.defaultName;
+    saveHoldEntries(holdEntry.store);
+    return;
+  }
 
   const mapping = store.mappings[id];
   if (!mapping) return;
@@ -1004,6 +1412,12 @@ export function setHoldDisplayName(id: string, _kind: HoldMappingRow['kind'], na
 }
 
 export function setHoldColorHue(id: string, _kind: HoldMappingRow['kind'], hue: number | null): void {
+  const holdEntry = getHoldEntryById(id);
+  if (holdEntry) {
+    holdEntry.entry.colorHue = hue;
+    saveHoldEntries(holdEntry.store);
+    return;
+  }
   const store = loadStore();
   const mapping = store.mappings[id];
   if (!mapping) return;
@@ -1022,6 +1436,14 @@ export function resetAllMappings(): void {
   }
 
   saveStore(store);
+
+  const holdStore = loadHoldEntries();
+  for (const entry of Object.values(holdStore.entries)) {
+    entry.displayName = entry.defaultName;
+    entry.autoGuessed = true;
+    entry.colorHue = null;
+  }
+  saveHoldEntries(holdStore);
 }
 
 export function replaceHoldCodesInDOM(container: Element, useFullName = false): number {
@@ -1045,9 +1467,13 @@ export function replaceHoldCodesInDOM(container: Element, useFullName = false): 
 
 export function clearHoldMappings(): void {
   cachedStore = null;
+  cachedEvidence = null;
+  cachedHoldEntries = null;
   try {
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(LEGACY_STORAGE_KEY);
+    localStorage.removeItem(EVIDENCE_STORAGE_KEY);
+    localStorage.removeItem(HOLD_ENTRIES_STORAGE_KEY);
   } catch {
     // Ignore errors
   }
