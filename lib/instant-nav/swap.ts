@@ -182,5 +182,5 @@ export function clearPageClasses(doc: Document): void {
       doc.body.classList.remove(cls);
     }
   }
-  doc.documentElement.classList.remove('il-studieplan-page', 'il-proevehold-page');
+  doc.documentElement.classList.remove('il-studieplan-page', 'il-proevehold-page', 'il-spoergeskema-page');
 }
