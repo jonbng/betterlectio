@@ -12,6 +12,14 @@
  * IndexedDB failure degrades silently to memory-only.
  */
 
+import { OFFLINE_OWNER_KEY, OFFLINE_RETENTION_MS, isUsableLastGood, shouldWipeForOwner } from '@/lib/offline-copy/policy';
+import type { LessonItem } from '@/lib/notifications/types';
+
+/**
+ * How long a snapshot counts as *fresh* for stale-while-revalidate paints.
+ * Rows are kept longer (`OFFLINE_RETENTION_MS`) for the offline "last good
+ * copy" (lib/offline-copy), which never presents them as fresh.
+ */
 export const SNAPSHOT_TTL_MS = 10 * 60 * 1000;
 export const SNAPSHOT_MAX_BYTES = 1_500_000;
 const MEMORY_MAX_ENTRIES = 8;
@@ -28,6 +36,34 @@ export interface PageSnapshot {
   bodyClasses: string[];
   title: string;
   savedAt: number;
+  /** `rendered` (default): `html` holds our redesign. `schedule`: parsed week. */
+  kind?: 'rendered' | 'schedule';
+  schedule?: OfflineScheduleWeek;
+}
+
+/** Parsed own-schedule week kept for the offline copy (no HTML). */
+export interface OfflineScheduleWeek {
+  /** ISO week key, e.g. `2026-W51`. */
+  week: string;
+  /** YYYY-MM-DD day columns. */
+  days: string[];
+  lessons: LessonItem[];
+}
+
+/** Never persist anything that looks like a login form. */
+export function looksLikeLoginMarkup(html: string): boolean {
+  return /<input[^>]+type=["']?password/i.test(html)
+    || /name="m\$Content\$username"/i.test(html)
+    || /<form[^>]+action="[^"]*login(?:_list)?\.aspx/i.test(html);
+}
+
+function isStorable(snapshot: PageSnapshot): boolean {
+  if (snapshot.kind === 'schedule') {
+    const week = snapshot.schedule;
+    return Boolean(week && Array.isArray(week.lessons) && Array.isArray(week.days) && week.days.length > 0);
+  }
+  if (!snapshot.html || snapshot.html.length > SNAPSHOT_MAX_BYTES) return false;
+  return !looksLikeLoginMarkup(snapshot.html);
 }
 
 export function snapshotId(studentId: string, routeKey: string): string {
@@ -52,6 +88,7 @@ export class SnapshotCache {
     private readonly persistent: SnapshotStore | null,
     private readonly now: () => number = Date.now,
     private readonly ttl = SNAPSHOT_TTL_MS,
+    private readonly retention = OFFLINE_RETENTION_MS,
   ) {}
 
   /** Synchronous memory lookup (used to paint without awaiting IDB). */
@@ -79,15 +116,45 @@ export class SnapshotCache {
     }
   }
 
+  /**
+   * Last good copy for the offline view: any stored snapshot younger than
+   * the retention window, fresh or not. Callers must label it as old.
+   */
+  async getLastGood(id: string): Promise<PageSnapshot | null> {
+    const now = this.now();
+    const mem = this.memory.get(id);
+    if (mem && isUsableLastGood(mem.savedAt, now, this.retention)) return mem;
+    if (!this.persistent) return null;
+    try {
+      const stored = await this.persistent.get(id);
+      if (!stored || !isUsableLastGood(stored.savedAt, now, this.retention)) return null;
+      return stored;
+    } catch {
+      return null;
+    }
+  }
+
   put(snapshot: PageSnapshot): void {
-    if (!snapshot.html || snapshot.html.length > SNAPSHOT_MAX_BYTES) return;
-    this.remember(snapshot);
+    if (!isStorable(snapshot)) return;
+    if (snapshot.kind !== 'schedule') this.remember(snapshot);
     void this.persistent?.put(snapshot).catch(() => {});
   }
 
   clear(): void {
     this.memory.clear();
     void this.persistent?.clear().catch(() => {});
+  }
+
+  /**
+   * Copies belong to one student. When another student's (or school's)
+   * pages start arriving, everything stored so far is wiped first.
+   */
+  claimOwner(owner: string, storage: Pick<Storage, 'getItem' | 'setItem'> | null = safeLocalStorage()): void {
+    try {
+      const stored = storage?.getItem(OFFLINE_OWNER_KEY) ?? null;
+      if (shouldWipeForOwner(stored, owner)) this.clear();
+      if (stored !== owner) storage?.setItem(OFFLINE_OWNER_KEY, owner);
+    } catch { /* storage blocked: ids are per student anyway */ }
   }
 
   private remember(snapshot: PageSnapshot): void {
@@ -101,6 +168,14 @@ export class SnapshotCache {
   }
 }
 
+function safeLocalStorage(): Storage | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
 function requestToPromise<T>(req: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     req.onsuccess = () => resolve(req.result);
@@ -108,8 +183,11 @@ function requestToPromise<T>(req: IDBRequest<T>): Promise<T> {
   });
 }
 
-/** IndexedDB store; also purges expired rows when opened. */
-export function createIdbSnapshotStore(ttl = SNAPSHOT_TTL_MS): SnapshotStore | null {
+/**
+ * IndexedDB store; also purges rows older than the offline retention window
+ * when opened (fresh-vs-stale is decided by the reader, not by deletion).
+ */
+export function createIdbSnapshotStore(ttl = OFFLINE_RETENTION_MS): SnapshotStore | null {
   if (typeof indexedDB === 'undefined') return null;
   let dbPromise: Promise<IDBDatabase> | null = null;
   const open = () => {
@@ -127,6 +205,11 @@ export function createIdbSnapshotStore(ttl = SNAPSHOT_TTL_MS): SnapshotStore | n
         req.onerror = () => reject(req.error);
         req.onblocked = () => reject(new Error('idb blocked'));
       }).then((db) => {
+        // Let a logout purge (deleteDatabase) proceed instead of blocking.
+        db.onversionchange = () => {
+          try { db.close(); } catch { /* ignore */ }
+          dbPromise = null;
+        };
         // Opportunistic purge of expired snapshots (privacy on shared PCs).
         try {
           const tx = db.transaction(IDB_STORE, 'readwrite');
@@ -169,9 +252,62 @@ export function createIdbSnapshotStore(ttl = SNAPSHOT_TTL_MS): SnapshotStore | n
 /** Best-effort wipe of persisted snapshots (logout / login page). */
 export function purgePersistedSnapshots(): void {
   try {
+    sharedCache?.clear();
+    safeLocalStorage()?.removeItem(OFFLINE_OWNER_KEY);
+  } catch { /* ignore */ }
+  try {
     if (typeof indexedDB === 'undefined') return;
     indexedDB.deleteDatabase(IDB_NAME);
   } catch { /* ignore */ }
+}
+
+let sharedCache: SnapshotCache | null = null;
+
+/**
+ * One cache per document, shared by instant navigation (SWR paints) and the
+ * offline last-good copy, so both read and write the same rows.
+ */
+export function getSharedSnapshotCache(): SnapshotCache {
+  if (!sharedCache) sharedCache = new SnapshotCache(createIdbSnapshotStore());
+  return sharedCache;
+}
+
+/** Leaving a page whose redesign is still loading: don't snapshot spinners. */
+export const SNAPSHOT_LOADING_SELECTOR = '[aria-busy="true"], .il-fravaer-initial-loading, [data-bl-loading]';
+
+/** Ids of our own overlays that must never end up inside a snapshot. */
+export const SNAPSHOT_EXCLUDED_IDS = ['bl-instant-snapshot', 'bl-offline-copy'];
+
+/**
+ * Build a snapshot of the rendered redesign in `#il-lectio-content`
+ * (everything but the native wrapper). Returns null while the page is still
+ * loading, when nothing is rendered, or when the markup looks like a login.
+ */
+export function captureRenderedSnapshot(opts: {
+  container: Element;
+  wrapper: Element;
+  id: string;
+  studentId: string;
+  bodyClasses: string[];
+  title: string;
+  now: number;
+}): PageSnapshot | null {
+  const parts = Array.from(opts.container.children).filter(
+    (el) => el !== opts.wrapper && !SNAPSHOT_EXCLUDED_IDS.includes(el.id),
+  );
+  if (parts.length === 0) return null;
+  if (parts.some((el) => el.matches(SNAPSHOT_LOADING_SELECTOR) || el.querySelector(SNAPSHOT_LOADING_SELECTOR))) return null;
+  const html = parts.map((el) => el.outerHTML).join('');
+  if (looksLikeLoginMarkup(html)) return null;
+  return {
+    id: opts.id,
+    studentId: opts.studentId,
+    html,
+    bodyClasses: opts.bodyClasses.filter((c) => /^il-.+-page-active$/.test(c)),
+    title: opts.title,
+    savedAt: opts.now,
+    kind: 'rendered',
+  };
 }
 
 /**

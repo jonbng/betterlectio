@@ -20,6 +20,8 @@ const STUDENT = '111';
 
 let counter = 0;
 let loginMode = false;
+/** Lectio "down": every page answers 503 with a gateway-style error page. */
+let downMode = false;
 let inFlight = 0;
 const log = [];
 
@@ -28,8 +30,9 @@ const PAGES = {
   'material_lektieoversigt.aspx': { title: 'Lektier', body: '<table class="ls-table-layout1"><tr><th>Dato</th></tr></table>' },
   'grade_report.aspx': {
     title: 'Karakterer',
-    body: `<table id="s_m_Content_Content_karakterView_KarakterGV"><tr><th>Hold</th><th>Fag</th><th>1. standpunkt</th></tr>
-      <tr><td>1x MA</td><td>Matematik A</td><td>10</td></tr></table>`,
+    // Real Lectio marks the desktop cells; the parser health contract needs them.
+    body: `<table id="s_m_Content_Content_karakterView_KarakterGV"><tr><th class="OnlyDesktop">Hold</th><th class="OnlyDesktop">Fag</th><th class="OnlyDesktop">1. standpunkt</th></tr>
+      <tr><td class="OnlyDesktop">1x MA</td><td class="OnlyDesktop">Matematik A</td><td class="OnlyDesktop"><div>10</div></td></tr></table>`,
   },
   'opgaverelev.aspx': {
     title: 'Opgaver',
@@ -92,6 +95,10 @@ const server = Bun.serve({
       if (name === 'login.aspx') {
         return new Response('<html><head><title>Log ind</title></head><body><form id="aspnetForm"><input type="password"></form></body></html>',
           { headers: { 'content-type': 'text/html; charset=utf-8' } });
+      }
+      if (downMode) {
+        return new Response('<html><head><title>Service Unavailable</title></head><body><h1>Service Unavailable</h1><p>HTTP Error 503. The service is unavailable.</p></body></html>',
+          { status: 503, headers: { 'content-type': 'text/html; charset=utf-8' } });
       }
       if (loginMode) return Response.redirect(`https://www.lectio.dk/lectio/94/login.aspx?ReturnUrl=${encodeURIComponent(pathName)}`, 302);
       if (!PAGES[name]) return new Response('<html><body>other</body></html>', { headers: { 'content-type': 'text/html' } });
@@ -272,14 +279,69 @@ try {
   const getsAfter = log.filter((e) => e.method === 'GET' && /material_lektieoversigt/i.test(e.path)).length;
   check('hover prefetch is reused by the click (one GET)', () => assert.equal(getsAfter - getsBefore, 1));
 
-  // 8. Session lost: login redirect falls back to a real navigation.
+  // 8. Lectio down (503): the last good copy (saved when the page was left)
+  //    replaces the browser's error page, with an age banner, inert.
+  const karakterHref = await tab.evaluate(() =>
+    document.querySelector('#il-root a[href$="grade_report.aspx"]')?.getAttribute('href'));
+  await tab.waitForTimeout(500);
+  downMode = true;
+  await clickSidebar('opgaverelev.aspx');
+  await tab.waitForSelector('#bl-offline-copy', { timeout: 15000 });
+  const down1 = await tab.evaluate(() => ({
+    text: document.getElementById('bl-offline-copy').innerText,
+    url: location.href,
+    inert: !!document.querySelector('#bl-offline-copy [inert]'),
+    controls: document.querySelectorAll('#bl-offline-copy [inert] form, #bl-offline-copy [inert] input, #bl-offline-copy [inert] button').length,
+    opgaver: !!document.querySelector('#bl-offline-copy [inert] *'),
+  }));
+  check('instant nav + Lectio 503: last good copy with age banner', () => {
+    assert.match(down1.text, /(Viser gemt data fra .+ Lectio svarer ikke lige nu|Showing saved data from .+ Lectio is not responding right now)/);
+    assert.match(down1.url, /opgaverelev\.aspx$/i);
+    assert.ok(down1.inert && down1.opgaver, 'copy not rendered inert');
+    assert.equal(down1.controls, 0);
+  });
+  check('Lectio 503 during instant nav does not reload', async () => {});
+  assert.equal(await marker(), true, 'page reloaded on 503');
+
+  // Full page load of a key page while Lectio answers 503.
+  await tab.goto(new URL(karakterHref, `${base}/`).href);
+  await tab.waitForSelector('html.il-ready', { timeout: 15000 });
+  const down2 = await tab.evaluate(() => ({
+    standalone: document.documentElement.classList.contains('bl-offline-standalone'),
+    text: document.getElementById('bl-offline-copy')?.innerText ?? '',
+  }));
+  check('Lectio 503 error page replaced by saved Karakterer copy', () => {
+    assert.ok(down2.standalone, 'no standalone copy');
+    assert.match(down2.text, /(Lectio svarer ikke|Lectio is not responding)/);
+  });
+
+  // A page without a saved copy keeps Lectio's own error page.
+  await tab.goto(`${base}/beskeder2.aspx`);
+  await tab.waitForSelector('html.il-ready', { timeout: 15000 });
+  check('no copy for pages outside the allowlist', async () => {});
+  assert.equal(await tab.evaluate(() => !!document.getElementById('bl-offline-copy')), false);
+  downMode = false;
+  await tab.goto(`${base}/forside.aspx`);
+  await tab.waitForSelector('html.il-ready', { timeout: 15000 });
+  await tab.waitForTimeout(800);
+
+  // 9. Session lost: login redirect falls back to a real navigation.
   loginMode = true;
   await Promise.all([
     tab.waitForURL(/login\.aspx/i, { timeout: 15000 }),
     clickSidebar('grade_report.aspx'),
   ]);
   check('login redirect falls back to full navigation', () => assert.match(tab.url(), /login\.aspx/i));
+  check('login page never replaced by a saved copy', async () => {});
+  assert.equal(await tab.evaluate(() => !!document.getElementById('bl-offline-copy')), false);
+  // login.aspx purges every saved copy: a 503 afterwards shows Lectio's page.
   loginMode = false;
+  downMode = true;
+  await tab.goto(new URL(karakterHref, `${base}/`).href);
+  await tab.waitForSelector('html.il-ready', { timeout: 15000 });
+  check('saved copies are gone after logout/login page', async () => {});
+  assert.equal(await tab.evaluate(() => !!document.getElementById('bl-offline-copy')), false);
+  downMode = false;
 
   // Nothing from instant-nav should have overlapped another instant-nav GET.
   const pageGets = log.filter((e) => e.method === 'GET' && /\.aspx$/i.test(e.path));

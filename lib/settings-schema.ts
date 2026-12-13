@@ -149,6 +149,15 @@ function makeSchema<T>(run: Runner<T>): Schema<T> {
   return schema;
 }
 
+/**
+ * Lenient field: `coerce` maps any input (incl. `undefined`) to a valid
+ * value and never reports an issue, so a malformed synced value can never
+ * fail the whole settings parse (zod equivalent: `.catch(fallback)`).
+ */
+export function lenient<T>(coerce: (input: unknown) => T): Schema<T> {
+  return makeSchema((input) => coerce(input));
+}
+
 export function boolean(): Schema<boolean> {
   return makeSchema((input, path, issues) => {
     if (typeof input !== 'boolean') issues.push({ expected: 'boolean', code: 'invalid_type', input, path });
