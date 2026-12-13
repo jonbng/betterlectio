@@ -16,6 +16,7 @@ import { getGroupEditUrl, parseHoldGroupLinks } from "@/lib/group-admin";
 import { LektierPage, parseLektierFromDOM } from "@/components/LektierPage";
 import { OpgaverPage, parseOpgaverFromDOM, fetchAllOpgaver, type OpgaveEntry } from "@/components/OpgaverPage";
 import { readOpgaverShowAll, writeOpgaverShowAll } from "@/lib/opgaver-show-all";
+import { layoutDeadlines, readLessonSpans } from "@/lib/deadline-layout";
 import { getCachedOpgaver, fetchAndCacheOpgaver } from "@/lib/opgaver-deadlines-cache";
 import {
   OPEN_ABSENCE_EDIT_EVENT,
@@ -2294,9 +2295,20 @@ function clearDeadlineBricks() {
     .forEach((el) => el.remove());
 }
 
-function renderDeadlineBrick(entry: OpgaveEntry, topEm: number, atEdge: boolean): HTMLAnchorElement {
+function renderDeadlineBrick(
+  entry: OpgaveEntry,
+  topEm: number,
+  atEdge: boolean,
+  mode: "full" | "marker" = "full",
+  slot = 0,
+): HTMLAnchorElement {
   const brick = document.createElement("a");
   brick.className = "il-deadline-brick" + (atEdge ? " il-deadline-brick--edge" : "");
+  if (mode === "marker") {
+    // Over a lesson: compact marker that expands on hover/focus (lib/deadline-layout.ts).
+    brick.classList.add("il-deadline-brick--marker");
+    brick.style.setProperty("--deadline-slot", String(slot));
+  }
   brick.href = entry.url || "#";
   brick.style.top = `${topEm}em`;
 
@@ -2331,6 +2343,7 @@ function renderDeadlineBrick(entry: OpgaveEntry, topEm: number, atEdge: boolean)
 
   // Tooltip text the native cluetip won't replace (we don't add a data-tooltip)
   brick.title = `${entry.title}\nFrist: ${hh}:${mm}${subjectLabel ? ` · ${subjectLabel}` : ""}`;
+  brick.setAttribute("aria-label", `${subjectLabel ? `${subjectLabel} · ` : ""}${entry.title}, frist ${hh}:${mm}`);
 
   return brick;
 }
@@ -2474,6 +2487,7 @@ function injectDeadlineBricks() {
     const container = cell.querySelector<HTMLElement>(".s2skemabrikcontainer");
     if (!container) return;
 
+    const placedTimes: { entry: OpgaveEntry; topEm: number; atEdge: boolean }[] = [];
     bucket.forEach((entry) => {
       const minutes = entry.deadline.getHours() * 60 + entry.deadline.getMinutes();
       // Keep using the module-derived em/min rate past the last class —
@@ -2495,8 +2509,20 @@ function injectDeadlineBricks() {
         atEdge = true;
       }
 
-      const brick = renderDeadlineBrick(entry, topEm, atEdge);
-      container.appendChild(brick);
+      placedTimes.push({ entry, topEm, atEdge });
+    });
+
+    // Keep lesson text readable: full bricks only in free space, markers over lessons.
+    const containerHeightEm = parseFloat(container.style.height) || 0;
+    const layout = layoutDeadlines(
+      placedTimes.map((p, i) => ({ key: String(i), topEm: p.topEm })),
+      readLessonSpans(container),
+      containerHeightEm,
+      brickHeightEm,
+    );
+    placedTimes.forEach((p, i) => {
+      const place = layout[i];
+      container.appendChild(renderDeadlineBrick(p.entry, place.topEm, p.atEdge, place.mode, place.slot));
     });
   });
 }

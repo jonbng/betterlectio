@@ -7,7 +7,7 @@ import { getCachedProfile } from '@/lib/profile-cache';
 import { getPageSlug } from '@/lib/posthog';
 import { ensureSupabaseSession } from '@/lib/supabase/session';
 import { getCachedSchedule, getTodaySchedule } from '@/lib/schedule-cache';
-import { getCountdownState } from '@/components/ScheduleCountdown';
+import { getCountdownState } from '@/lib/countdown-state';
 import { cn } from '@/lib/utils';
 import { keyEventRoot } from '@/lib/key-events';
 

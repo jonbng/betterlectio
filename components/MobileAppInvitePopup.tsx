@@ -24,7 +24,7 @@ import {
   recordMobileAppPromotionActiveDay,
 } from '@/lib/mobile-app';
 import { getCachedSchedule, getTodaySchedule, type ScheduleBlock } from '@/lib/schedule-cache';
-import { getCountdownState } from '@/components/ScheduleCountdown';
+import { getCountdownState } from '@/lib/countdown-state';
 import { keyEventRoot } from '@/lib/key-events';
 
 type Student = Tables<'students'>;

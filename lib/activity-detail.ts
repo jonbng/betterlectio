@@ -757,10 +757,15 @@ export async function fetchActivityDetail(
   url: string,
   signal?: AbortSignal,
   lane: LectioLane = 'user',
+  opts: { cacheTtlMs?: number } = {},
 ): Promise<ActivityDetail> {
   try {
     const absolute = new URL(url, window.location.origin).href;
-    const { doc, url: resolvedUrl } = await fetchActivityDoc(absolute, { signal, lane });
+    const { doc, url: resolvedUrl } = await fetchActivityDoc(absolute, {
+      signal,
+      lane,
+      ...(opts.cacheTtlMs ? { cacheTtlMs: opts.cacheTtlMs } : {}),
+    });
     return parseActivityDetail(doc, resolvedUrl);
   } catch (err) {
     if (err instanceof Error && err.message === 'SESSION_EXPIRED') throw err;

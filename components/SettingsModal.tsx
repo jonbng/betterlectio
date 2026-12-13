@@ -940,6 +940,13 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
                 onChange={(v) => handleSettingChange('schedule', 'countdownBar', v)}
               />
               <FeatureToggle
+                id="schedule-countdown-percent"
+                label={t('settings.appearance.countdownPercentLabel')}
+                description={t('settings.appearance.countdownPercentDescription')}
+                enabled={settings.schedule?.countdownPercent ?? false}
+                onChange={(v) => handleSettingChange('schedule', 'countdownPercent', v)}
+              />
+              <FeatureToggle
                 id="schedule-subject-colors"
                 label={t('settings.appearance.subjectColorsLabel')}
                 description={t('settings.appearance.subjectColorsDescription')}

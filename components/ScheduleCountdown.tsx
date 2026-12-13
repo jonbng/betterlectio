@@ -1,5 +1,17 @@
 import { useEffect, useState, useRef } from 'react';
+import { createPortal } from 'preact/compat';
 import confetti from '@hiseb/confetti';
+import { Maximize2 } from 'lucide-react';
+import {
+  type CountdownState,
+  type RunningLesson,
+  elapsedPercent,
+  getCountdownState,
+  runningLessonKey,
+} from '@/lib/countdown-state';
+import { fmtClock, fmtCountdown } from '@/lib/countdown-format';
+import { keyEventRoot } from '@/lib/key-events';
+import { CountdownFullscreen } from './CountdownFullscreen';
 import { getHoldHue } from '@/lib/hold-mapping';
 import { type ScheduleBlock, getTodaySchedule, getCachedSchedule } from '@/lib/schedule-cache';
 import { getSettings } from '@/lib/settings-storage';
@@ -24,91 +36,10 @@ function endSoonIntensity(remaining: number): number {
 }
 
 // ── State machine ──────────────────────────────────────────────────────
+// Pure logic lives in lib/countdown-state.ts; re-exported for old imports.
 
-export type CountdownState =
-  | { type: 'loading' }
-  | { type: 'in-class'; label: string; holdCode: string; elapsed: number; total: number; remaining: number; activityUrl?: string }
-  | { type: 'break'; label: string; holdCode: string; remaining: number; activityUrl?: string }
-  | { type: 'before-school'; label: string; holdCode: string; remaining: number; activityUrl?: string }
-  | { type: 'after-school' }
-  | { type: 'no-classes' }
-  | { type: 'cancelled-class'; label: string; holdCode: string; remaining: number; nextLabel?: string; nextHoldCode?: string; nextStart?: number; nextActivityUrl?: string };
-
-export function getCountdownState(blocks: ScheduleBlock[], nowMinutes: number, nowSeconds: number): CountdownState {
-  const active = blocks.filter(b => !b.cancelled);
-  const cancelled = blocks.filter(b => b.cancelled);
-
-  /** Build a cancelled-class state with next-active-class info */
-  function makeCancelled(c: ScheduleBlock): CountdownState {
-    const rem = Math.max(0, (c.end - nowMinutes) * 60 - nowSeconds);
-    const next = active.find(b => b.start >= nowMinutes);
-    return {
-      type: 'cancelled-class', label: c.label, holdCode: c.holdCode, remaining: rem,
-      ...(next ? { nextLabel: next.label, nextHoldCode: next.holdCode, nextStart: next.start, nextActivityUrl: next.activityUrl } : {}),
-    };
-  }
-
-  if (active.length === 0 && cancelled.length === 0) return { type: 'no-classes' };
-
-  // If only cancelled classes today, check if we're inside one
-  if (active.length === 0) {
-    for (const c of cancelled) {
-      if (nowMinutes >= c.start && nowMinutes < c.end) return makeCancelled(c);
-    }
-    return { type: 'no-classes' };
-  }
-
-  const firstBlock = active[0];
-  const lastBlock = active[active.length - 1];
-
-  if (nowMinutes < firstBlock.start) {
-    // Check if a cancelled class covers right now (before first active class)
-    for (const c of cancelled) {
-      if (nowMinutes >= c.start && nowMinutes < c.end) return makeCancelled(c);
-    }
-    const remainingSec = (firstBlock.start - nowMinutes) * 60 - nowSeconds;
-    if (remainingSec > 0) {
-      return { type: 'before-school', label: firstBlock.label, holdCode: firstBlock.holdCode, remaining: remainingSec, activityUrl: firstBlock.activityUrl };
-    }
-  }
-
-  if (nowMinutes >= lastBlock.end) {
-    // Check if a cancelled class covers right now (after last active class)
-    for (const c of cancelled) {
-      if (nowMinutes >= c.start && nowMinutes < c.end) return makeCancelled(c);
-    }
-    return { type: 'after-school' };
-  }
-
-  for (const block of active) {
-    if (nowMinutes >= block.start && nowMinutes < block.end) {
-      const elapsedSec = (nowMinutes - block.start) * 60 + nowSeconds;
-      const totalSec = (block.end - block.start) * 60;
-      return {
-        type: 'in-class', label: block.label, holdCode: block.holdCode,
-        elapsed: elapsedSec, total: totalSec, remaining: Math.max(0, totalSec - elapsedSec),
-        ...(block.activityUrl ? { activityUrl: block.activityUrl } : {}),
-      };
-    }
-  }
-
-  // In a gap between active classes — check if a cancelled class covers this gap
-  for (const c of cancelled) {
-    if (nowMinutes >= c.start && nowMinutes < c.end) return makeCancelled(c);
-  }
-
-  for (const block of active) {
-    if (block.start > nowMinutes) {
-      return {
-        type: 'break', label: block.label, holdCode: block.holdCode,
-        remaining: Math.max(0, (block.start - nowMinutes) * 60 - nowSeconds),
-        activityUrl: block.activityUrl,
-      };
-    }
-  }
-
-  return { type: 'after-school' };
-}
+export { getCountdownState };
+export type { CountdownState };
 
 // ── Friendly "done" messages ─────────────────────────────────────────────
 // Message arrays are built inside the component to support translations.
@@ -130,18 +61,10 @@ function pickMessage(messages: { text: string; emoji: string }[]): { text: strin
 
 // ── Helpers ─────────────────────────────────────────────────────────────
 
-function fmt(totalSeconds: number): string {
-  if (totalSeconds <= 0) return '0:00';
-  const h = Math.floor(totalSeconds / 3600);
-  const m = Math.floor((totalSeconds % 3600) / 60);
-  const s = totalSeconds % 60;
-  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
-
-function fmtTime(minutes: number): string {
-  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
-}
+const fmt = fmtCountdown;
+const fmtTime = fmtClock;
+/** Concurrent lessons shown as rows in the sidebar widget. */
+const MAX_LESSON_ROWS = 3;
 
 // ── Component ───────────────────────────────────────────────────────────
 
@@ -158,11 +81,14 @@ export function ScheduleCountdown({
   const [loaded, setLoaded] = useState(false);
   const fetchedRef = useRef(false);
   const widgetRef = useRef<HTMLDivElement>(null);
-  const prevStateRef = useRef<CountdownState>({ type: 'loading' });
-  const firedForBlockRef = useRef<string | null>(null);
+  /** Lessons running at the previous tick (key -> end minute). */
+  const prevRunningRef = useRef<Map<string, number> | null>(null);
+  const firedForLessonRef = useRef<Set<string>>(new Set());
+  const [fullscreenHost, setFullscreenHost] = useState<HTMLElement | null>(null);
   const settings = getSettings();
   const subjectColorsEnabled = settings.schedule?.subjectColors ?? false;
   const endOfModuleEffectEnabled = settings.schedule?.endOfModuleEffect ?? true;
+  const showPercent = settings.schedule?.countdownPercent ?? false;
 
   const weekendMessages = [
     { text: t('scheduleCountdown.weekend.goodWeekend'), emoji: '🎉' },
@@ -231,24 +157,81 @@ export function ScheduleCountdown({
     return () => clearInterval(id);
   }, [blocks, loaded]);
 
-  // Fire confetti when transitioning from in-class to any non-in-class state.
+  // Fire confetti when a running lesson ends (also when an overlapping
+  // lesson ends while another one keeps running).
   useEffect(() => {
-    const prev = prevStateRef.current;
-    prevStateRef.current = state;
-
-    if (
-      endOfModuleEffectEnabled
-      && prev.type === 'in-class'
-      && state.type !== 'in-class'
-      && state.type !== 'loading'
-    ) {
-      const blockKey = `${prev.label}::${prev.holdCode}::${new Date().toDateString()}`;
-      if (firedForBlockRef.current === blockKey) return;
-      firedForBlockRef.current = blockKey;
-
+    if (state.type === 'loading') return;
+    const running = state.type === 'in-class' ? state.lessons : [];
+    const next = new Map(running.map((l) => [runningLessonKey(l), l.end]));
+    const prev = prevRunningRef.current;
+    prevRunningRef.current = next;
+    if (!prev || !endOfModuleEffectEnabled) return;
+    const now = new Date();
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    for (const [key, end] of prev) {
+      // Only lessons that really ended, not ones a schedule refresh dropped.
+      if (next.has(key) || nowMin < end) continue;
+      const fireKey = `${key}::${now.toDateString()}`;
+      if (firedForLessonRef.current.has(fireKey)) continue;
+      firedForLessonRef.current.add(fireKey);
       fireConfetti();
+      break;
     }
   }, [state]);
+
+  // ── Fullscreen (Fullscreen API on a <body> host; overlay fallback) ──
+  const fullscreenHostRef = useRef<HTMLElement | null>(null);
+  function closeFullscreen() {
+    const host = fullscreenHostRef.current;
+    if (!host) return;
+    fullscreenHostRef.current = null;
+    if (document.fullscreenElement === host) void document.exitFullscreen?.().catch(() => {});
+    host.remove();
+    setFullscreenHost(null);
+  }
+
+  function openFullscreen(event: Event) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (fullscreenHostRef.current) return;
+    const host = document.createElement('div');
+    host.id = 'bl-countdown-fullscreen';
+    document.body.appendChild(host);
+    fullscreenHostRef.current = host;
+    setFullscreenHost(host);
+    // Must run inside the click: requestFullscreen needs a user gesture.
+    try {
+      void host.requestFullscreen?.().catch(() => { /* fixed overlay stays */ });
+    } catch { /* fixed overlay stays */ }
+  }
+
+  useEffect(() => {
+    if (!fullscreenHost) return;
+    let entered = false;
+    const onChange = () => {
+      if (document.fullscreenElement === fullscreenHost) entered = true;
+      else if (entered) closeFullscreen();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeFullscreen();
+    };
+    document.addEventListener('fullscreenchange', onChange);
+    const keyRoot = keyEventRoot();
+    keyRoot.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('fullscreenchange', onChange);
+      keyRoot.removeEventListener('keydown', onKey);
+    };
+  }, [fullscreenHost]);
+
+  // Leaving the page/unmounting must not strand a fullscreen host.
+  useEffect(() => () => {
+    const host = fullscreenHostRef.current;
+    if (!host) return;
+    fullscreenHostRef.current = null;
+    if (document.fullscreenElement === host) void document.exitFullscreen?.().catch(() => {});
+    host.remove();
+  }, []);
 
   function fireConfetti() {
     try {
@@ -273,6 +256,33 @@ export function ScheduleCountdown({
   }, []);
 
   if (state.type === 'loading') return null;
+
+  const portal = fullscreenHost
+    ? createPortal(
+      <CountdownFullscreen
+        state={state}
+        subjectColors={subjectColorsEnabled}
+        showPercent={showPercent}
+        onClose={closeFullscreen}
+      />,
+      fullscreenHost,
+    )
+    : null;
+
+  const fullscreenButton = (
+    <button
+      type="button"
+      onClick={openFullscreen}
+      onKeyDown={(e) => e.stopPropagation()}
+      className="inline-flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground opacity-60 transition hover:bg-accent hover:text-foreground hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      aria-label={t('scheduleCountdown.fullscreen')}
+      title={t('scheduleCountdown.fullscreen')}
+    >
+      <Maximize2 className="size-3" aria-hidden="true" />
+    </button>
+  );
+
+  const widget = (() => {
 
   const baseCd = cn(
     "il-schedule-countdown flex flex-col gap-1 rounded-lg border border-border px-2.5 py-1.5 font-sans bg-card",
@@ -321,7 +331,6 @@ export function ScheduleCountdown({
     );
   }
 
-  const activeBlocks = blocks.filter(b => !b.cancelled);
   const hue = ('holdCode' in state && state.holdCode)
     ? (subjectColorsEnabled ? getHoldHue(state.holdCode) : 265)
     : 265;
@@ -382,13 +391,16 @@ export function ScheduleCountdown({
           <span className={cn("min-w-0 flex-1 truncate text-base font-semibold leading-tight il-cd-subject", variant === 'horizontal' && 'text-[0.8125rem]')}>{state.label}</span>
           <span className={cn("shrink-0 text-lg font-bold tabular-nums tracking-tight text-foreground", variant === 'horizontal' && 'text-[0.925rem]')}>{fmt(state.remaining)}</span>
         </div>
-        <div className={cn("text-sm text-muted-foreground", variant === 'horizontal' && 'hidden')}>{t('scheduleCountdown.startingAt', { time: fmtTime(activeBlocks[0]?.start ?? 0) })}</div>
+        <div className={cn("flex items-center justify-between gap-1 text-sm text-muted-foreground", variant === 'horizontal' && 'hidden')}>
+          <span>{t('scheduleCountdown.startingAt', { time: fmtTime(state.start) })}</span>
+          {fullscreenButton}
+        </div>
       </div>
     );
   }
 
   if (state.type === 'break') {
-    const nextStart = activeBlocks.find(b => b.start > (new Date().getHours() * 60 + new Date().getMinutes()))?.start ?? 0;
+    const nextStart = state.start;
     return (
       <div
         className={cn(baseCd, "border-dashed", interactiveClass(state.activityUrl))}
@@ -399,48 +411,103 @@ export function ScheduleCountdown({
           <span className={cn("text-base font-semibold text-muted-foreground", variant === 'horizontal' && 'truncate text-[0.8125rem]')}>{t('scheduleCountdown.pause')}</span>
           <span className={cn("shrink-0 text-lg font-bold tabular-nums tracking-tight text-foreground", variant === 'horizontal' && 'text-[0.925rem]')}>{fmt(state.remaining)}</span>
         </div>
-        <div className={cn("text-sm text-muted-foreground", variant === 'horizontal' && 'hidden')}>
-          <span className="il-cd-subject font-semibold">{state.label}</span>
-          {' '}{t('scheduleCountdown.startingAt', { time: fmtTime(nextStart) })}
+        <div className={cn("flex items-center justify-between gap-1 text-sm text-muted-foreground", variant === 'horizontal' && 'hidden')}>
+          <span className="min-w-0 truncate">
+            <span className="il-cd-subject font-semibold">{state.label}</span>
+            {' '}{t('scheduleCountdown.startingAt', { time: fmtTime(nextStart) })}
+          </span>
+          {fullscreenButton}
         </div>
       </div>
     );
   }
 
-  // In class
-  const progress = state.elapsed / state.total;
-  const endTime = activeBlocks.find(b => {
-    const now = new Date();
-    const m = now.getHours() * 60 + now.getMinutes();
-    return b.start <= m && b.end > m;
-  })?.end ?? 0;
-
-  const stage = endOfModuleEffectEnabled ? endSoonStage(state.remaining) : 'none';
-  const intensity = endOfModuleEffectEnabled ? endSoonIntensity(state.remaining) : 0;
+  // In class: one row per running lesson (overlapping lessons, 27404e21).
+  const lessons = state.lessons;
+  const primary = lessons[0];
+  const stage = endOfModuleEffectEnabled ? endSoonStage(primary.remaining) : 'none';
+  const intensity = endOfModuleEffectEnabled ? endSoonIntensity(primary.remaining) : 0;
   const endSoon = stage !== 'none';
+  const lessonHue = (l: RunningLesson) => (subjectColorsEnabled && l.holdCode ? getHoldHue(l.holdCode) : 265);
+  const percentChip = (l: RunningLesson) => showPercent ? (
+    <span className={cn("shrink-0 text-xs font-medium tabular-nums text-muted-foreground", variant === 'horizontal' && 'text-[0.6875rem]')}>
+      {t('scheduleCountdown.percentElapsed', { pct: elapsedPercent(l) })}
+    </span>
+  ) : null;
 
-  const activityUrl = state.activityUrl;
+  if (variant === 'horizontal' || lessons.length === 1) {
+    const others = lessons.slice(1);
+    return (
+      <div
+        ref={widgetRef}
+        className={cn(baseCd, endSoon && "il-cd-endsoon", interactiveClass(primary.activityUrl))}
+        data-endsoon-stage={stage}
+        style={{ '--cd-hue': hue, '--cd-intensity': intensity } as React.CSSProperties}
+        {...activityProps(primary.activityUrl, t('scheduleCountdown.openActivity'))}
+      >
+        <div className={baseTop}>
+          <span className={cn("min-w-0 flex-1 truncate text-base font-semibold leading-tight il-cd-subject", variant === 'horizontal' && 'text-[0.8125rem]')}>{primary.label}</span>
+          {others.length > 0 && (
+            <span
+              className="shrink-0 self-center rounded bg-muted px-1 text-[0.6875rem] font-semibold text-muted-foreground"
+              title={others.map((l) => `${l.label} ${fmt(l.remaining)}`).join(' · ')}
+            >
+              +{others.length}
+            </span>
+          )}
+          {percentChip(primary)}
+          {variant === 'horizontal' && fullscreenButton}
+          <span className={cn("shrink-0 text-lg font-bold tabular-nums tracking-tight il-cd-time", variant === 'horizontal' && 'text-[0.925rem]')}>{fmt(primary.remaining)}</span>
+        </div>
+        <div className={baseBar}>
+          <div className={cn(baseFill, "il-cd-bar")} style={{ width: `${((primary.elapsed / primary.total) * 100).toFixed(1)}%` }} />
+        </div>
+        <div className={cn("flex items-center justify-between gap-1 text-sm text-muted-foreground", variant === 'horizontal' && 'hidden')}>
+          <span>{t('scheduleCountdown.endsAt', { time: fmtTime(primary.end) })}</span>
+          {fullscreenButton}
+        </div>
+      </div>
+    );
+  }
 
+  const rows = lessons.slice(0, MAX_LESSON_ROWS);
   return (
     <div
       ref={widgetRef}
-      className={cn(
-        baseCd,
-        endSoon && "il-cd-endsoon",
-        interactiveClass(activityUrl),
-      )}
+      className={cn(baseCd, "gap-0", endSoon && "il-cd-endsoon")}
       data-endsoon-stage={stage}
+      data-lessons={lessons.length}
       style={{ '--cd-hue': hue, '--cd-intensity': intensity } as React.CSSProperties}
-      {...activityProps(activityUrl, t('scheduleCountdown.openActivity'))}
     >
-      <div className={baseTop}>
-        <span className={cn("min-w-0 flex-1 truncate text-base font-semibold leading-tight il-cd-subject", variant === 'horizontal' && 'text-[0.8125rem]')}>{state.label}</span>
-        <span className={cn("shrink-0 text-lg font-bold tabular-nums tracking-tight il-cd-time", variant === 'horizontal' && 'text-[0.925rem]')}>{fmt(state.remaining)}</span>
+      {rows.map((l, idx) => (
+        <div
+          key={runningLessonKey(l)}
+          className={cn(
+            "flex flex-col gap-1 rounded-md py-1",
+            idx > 0 && "border-t border-dashed border-border",
+            interactiveClass(l.activityUrl),
+          )}
+          style={{ '--cd-hue': lessonHue(l) } as React.CSSProperties}
+          {...activityProps(l.activityUrl, t('scheduleCountdown.openActivity'))}
+        >
+          <div className={baseTop}>
+            <span className={cn("min-w-0 flex-1 truncate font-semibold leading-tight il-cd-subject", idx === 0 ? "text-base" : "text-sm")}>{l.label}</span>
+            {percentChip(l)}
+            <span className={cn("shrink-0 font-bold tabular-nums tracking-tight il-cd-time", idx === 0 ? "text-lg" : "text-base")}>{fmt(l.remaining)}</span>
+          </div>
+          <div className={baseBar}>
+            <div className={cn(baseFill, "il-cd-bar")} style={{ width: `${((l.elapsed / l.total) * 100).toFixed(1)}%` }} />
+          </div>
+          <div className="text-xs text-muted-foreground">{t('scheduleCountdown.endsAt', { time: fmtTime(l.end) })}</div>
+        </div>
+      ))}
+      <div className="flex items-center justify-between gap-1 pt-0.5 text-xs text-muted-foreground">
+        <span>{lessons.length > rows.length ? t('scheduleCountdown.moreLessons', { count: lessons.length - rows.length }) : ''}</span>
+        {fullscreenButton}
       </div>
-      <div className={baseBar}>
-        <div className={cn(baseFill, "il-cd-bar")} style={{ width: `${(progress * 100).toFixed(1)}%` }} />
-      </div>
-      <div className={cn("text-sm text-muted-foreground", variant === 'horizontal' && 'hidden')}>{t('scheduleCountdown.endsAt', { time: fmtTime(endTime) })}</div>
     </div>
   );
+  })();
+
+  return <>{widget}{portal}</>;
 }
