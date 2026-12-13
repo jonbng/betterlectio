@@ -3,8 +3,7 @@
 // extension context (after an update, old content scripts lose the runtime).
 
 import { browser } from 'wxt/browser';
-import type { KeyValueStore } from './engine';
-import { loadState } from './engine';
+import { loadState, type KeyValueStore } from './state';
 import {
   STORAGE_KEYS,
   type FeedEntry,
