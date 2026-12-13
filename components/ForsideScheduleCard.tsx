@@ -3,6 +3,7 @@ import { useTranslation, formatWeekday, formatWeekdayCapitalized } from '@/lib/i
 import { ChevronLeft, ChevronRight, Calendar, ArrowUpRight, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { toLocalISODate } from '@/lib/local-date';
+import { applyExtendedHourMarks } from '@/lib/schedule-hour-marks';
 import { lectioFetch } from '@/lib/lectio-fetch';
 import { getLoggedInUserId } from '@/lib/profile-cache';
 import { countLessonsByDay, recordSchoolDays } from '@/lib/tonight/school-days';
@@ -164,6 +165,9 @@ export function ForsideSchedulePanel({ initialWeekData, schoolId, onBricksInject
     const timeEl = timeModuleRef.current;
     timeEl.innerHTML = currentDay.moduleHtml;
     timeEl.style.height = currentDay.containerHeight;
+    // Same as the SkemaNy time column: whole-hour marks below the last module
+    // when the week runs late, replacing Lectio's lone end-of-day "20:00".
+    applyExtendedHourMarks(timeEl);
 
     // Parse time indicator data BEFORE cleaning up module labels
     const timePoints: { minutes: number; em: number }[] = [];
@@ -496,13 +500,13 @@ export function ForsideSchedulePanel({ initialWeekData, schoolId, onBricksInject
           {/* Time column */}
           <div
             ref={timeModuleRef}
-            className="s2skemabrikcontainer relative shrink-0"
+            className="il-forside-time-col s2skemabrikcontainer relative shrink-0"
             style={{ width: '3.5em' }}
           />
           {/* Brick column */}
           <div
             ref={brickContainerRef}
-            className="s2skemabrikcontainer relative flex-1"
+            className="il-forside-day-col s2skemabrikcontainer relative flex-1"
           />
         </div>
       </div>

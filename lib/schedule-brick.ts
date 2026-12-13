@@ -112,6 +112,20 @@ export function titleLinesForHeight(heightEm: number | null, short = false): num
   return Math.max(1, Math.min(5, lines));
 }
 
+/**
+ * Full-text label for a brick from Lectio's tooltip: its first block (title,
+ * date/time, Hold, Lærer, Lokale), without the homework/notes that follow the
+ * first blank line. Empty when there is no tooltip.
+ */
+export function brickAccessibleLabel(tooltip: string): string {
+  const head = tooltip.replace(/\r\n?/g, '\n').split(/\n\s*\n/)[0] ?? '';
+  return head
+    .split('\n')
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join(', ');
+}
+
 /** Below this height (in em) a titled brick only shows its title. */
 export const SHORT_BRICK_EM = 3.6;
 
@@ -188,15 +202,20 @@ export function renderEnhancedBrick(
   const badges = statusBadges(doc, brick);
   const hasIcons = !!icons && icons.children.length > 0;
 
+  // Narrow and short bricks clip text visually; screen readers (and the
+  // hover/focus tooltip) always get the full description.
+  const label = brickAccessibleLabel(brick.getAttribute('data-tooltip') ?? '');
+  if (label && !brick.hasAttribute('aria-label')) brick.setAttribute('aria-label', label);
+
   if (parts.title) {
     const heightEm = parseFloat(brick.style.height);
     const short = Number.isFinite(heightEm) && heightEm > 0 && heightEm < SHORT_BRICK_EM;
     brick.classList.add('il-titled');
     if (short) brick.classList.add('il-short');
-    inner.style.setProperty(
-      '--il-title-lines',
-      String(titleLinesForHeight(Number.isFinite(heightEm) ? heightEm : null, short)),
-    );
+    const lines = titleLinesForHeight(Number.isFinite(heightEm) ? heightEm : null, short);
+    inner.style.setProperty('--il-title-lines', String(lines));
+    // In a narrow column the room badge wraps under the title and takes a line.
+    inner.style.setProperty('--il-title-lines-tight', String(parts.room ? Math.max(1, lines - 1) : lines));
 
     const header = el(doc, 'div', 'il-brick-header');
     header.appendChild(el(doc, 'span', 'il-brick-subject il-brick-title', parts.title));
