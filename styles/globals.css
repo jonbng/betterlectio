@@ -560,12 +560,14 @@ html {
      so our @layer components overrides still win easily.
 
      Injected components (FindSkema, Lektier, etc.) live OUTSIDE
-     #il-original-content, so they still get Tailwind's base. */
-  #il-original-content :where(*) {
+     #il-original-content, so they still get Tailwind's base. Our own UI
+     that must live inside the ASP.NET form (the Beskeder compose shell's
+     folder/list panes) opts back into the base with [data-bl-preflight]. */
+  #il-original-content :where(*:not([data-bl-preflight], [data-bl-preflight] *)) {
     all: revert-layer;
   }
-  #il-original-content :where(*)::before,
-  #il-original-content :where(*)::after {
+  #il-original-content :where(*:not([data-bl-preflight], [data-bl-preflight] *))::before,
+  #il-original-content :where(*:not([data-bl-preflight], [data-bl-preflight] *))::after {
     all: revert-layer;
   }
 
@@ -5860,18 +5862,16 @@ html {
     border-color: var(--lectio-dark-element) !important;
   }
 
-  .dark #il-original-content a {
+  .dark #il-original-content a:not([data-bl-preflight] *) {
     color: var(--lectio-dark-link) !important;
   }
 
-  .dark #il-original-content a:hover {
+  .dark #il-original-content a:not([data-bl-preflight] *):hover {
     color: var(--lectio-dark-link-hover) !important;
   }
 
-  .dark #il-original-content input,
-  .dark #il-original-content select,
-  .dark #il-original-content textarea,
-  .dark #il-original-content button {
+  /* Our own panes inside the form ([data-bl-preflight]) keep their tokens. */
+  .dark #il-original-content :is(input, select, textarea, button):not([data-bl-preflight] *) {
     background-color: var(--lectio-dark-element) !important;
     color: var(--lectio-dark-text) !important;
   }

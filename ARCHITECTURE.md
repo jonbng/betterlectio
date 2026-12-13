@@ -303,6 +303,8 @@ Remote mobile schedule writes use `sync_student_week(...)`; lesson-content write
 
 ### Beskeder (Messages) System
 
+**Chat layout:** every Beskeder page (list, thread, compose) renders the same three-pane `ChatShell`. The thread page has no thread list in Lectio's HTML, so it shows the last list this tab parsed (sessionStorage snapshot) with links to the canonical thread URL; no extra Lectio requests are made. See `plan/reports/messages-chat-spec.md`.
+
 **No-reload architecture:** All message actions use hidden iframe POSTs instead of native `doPostBack()`. Serialized mutex prevents ASP.NET ViewState desync. Non-idempotent operations (send/reply/delete) avoid automatic native fallback on parse errors to prevent duplicate side effects.
 
 **Message navigation:** Lectio canonicalizes open threads to `beskeder2.aspx?type=visbesked&id=<threadId>`. The configurable redirect to the `Nyeste` folder is limited to the bare messages landing URL so thread, compose, folder, search, and future query-backed states are not discarded.
@@ -317,8 +319,8 @@ Remote mobile schedule writes use `sync_student_week(...)`; lesson-content write
 
 | File                               | Purpose                                                                                                                                                                                          |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `BeskederPage.tsx`                 | Thread list with folder pills, Supabase-first sender names/avatars, optimistic flag/read/delete, search, bulk actions                                                                            |
-| `BeskederThreadView.tsx`           | Thread reader with Supabase-first names/pictures, signature stripping, no-reload reply/file attachment, reaction picker/chips, and optimistic reaction state                                     |
+| `BeskederPage.tsx`                 | List page controller in the chat shell (`components/beskeder/`): folder rail, live thread list with optimistic flag/read/delete, local filter + Lectio search, bulk actions; saves the per-tab list snapshot used by thread/compose pages |
+| `BeskederThreadView.tsx`           | Chat conversation: grouped bubbles with day separators (`lib/beskeder-chat.ts`), pinned log + new-message pill, sticky composer, signature stripping, no-reload reply/file attachment, reactions, inline edit |
 | `BeskederCompose.tsx`              | Card-based compose with custom recipient picker (Supabase-first names/avatars, keyboard nav), recipient pills, no-reload add/remove/send, Ctrl+Enter. Falls back to native form if parser fails. |
 | `WysiwygEditor.tsx`                | contentEditable editor converting BBCode <-> rich HTML                                                                                                                                           |
 | `BBCodeToolbar.tsx`                | Formatting toolbar (bold, italic, underline, link)                                                                                                                                               |

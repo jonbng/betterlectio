@@ -1,17 +1,12 @@
-import { useState, useRef, useEffect, useCallback, useMemo } from 'preact/hooks';
-import {
-  ArrowLeft, Paperclip, Send, Flag, Trash2,
-  MoreHorizontal, Reply, Download, Users, X, Loader2, RefreshCw,
-  File, FileText, FileImage, FileSpreadsheet, FileArchive, FileCode, FileAudio, FileVideo,
-  SmilePlus, Pencil, Check,
-} from 'lucide-react';
+import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'preact/hooks';
+import { ArrowDown, ArrowLeft, ChevronDown, Loader2, Paperclip, RefreshCw, SendHorizontal, X } from 'lucide-react';
 import { WysiwygEditor } from '@/components/WysiwygEditor';
 import { DraftRestoredNotice } from '@/components/DraftRestoredNotice';
+import { Lightbox, type LightboxItem } from '@/components/Lightbox';
 import { threadDraftContext, useReplyDraft } from '@/lib/use-message-drafts';
 import {
   type BeskederThreadData,
   type ThreadMessage,
-  stripSignatures,
   shouldSkipSignature,
 } from '@/lib/beskeder-thread-parser';
 import {
@@ -31,34 +26,40 @@ import {
 } from '@/lib/beskeder-submit';
 import { replyLanded, type WriteOutcome } from '@/lib/write-verify';
 import {
-  REACTION_EMOJIS,
   buildReactionBody,
   messageLocatorKey,
   resolveThreadReactions,
   type MessageLocator,
   type ParsedReactionCarrier,
   type ReactionEmoji,
-  type ReactionGroup,
 } from '@/lib/message-reactions';
+import { ensureNameIdCache, getPersonScheduleUrlFromMessage } from '@/lib/findskema-storage';
+import { bbcodeToHtml } from '@/lib/bbcode-convert';
+import { parseFoldersFromDOM, selectFolder as selectFolderNative } from '@/lib/beskeder-parser';
 import {
-  ensureNameIdCache,
-  fetchPictureUrl,
-  getCachedPictureUrl,
-  isPictureCacheStale,
-  getPersonScheduleUrlFromMessage,
-} from '@/lib/findskema-storage';
-import { sanitizeHtml } from '@/lib/sanitize-html';
-import { formatMessageDate, getInitials, nameToHue } from '@/lib/beskeder-helpers';
+  clockTime,
+  dayLabelKind,
+  groupChatMessages,
+  runPosition,
+  summarizeNames,
+  threadIdFromUrl,
+} from '@/lib/beskeder-chat';
+import { startNewMessage } from '@/lib/beskeder-compose-nav';
 import { LectioUploadError } from '@/lib/lectio-file-upload';
-import { formatEditedTime } from '@/lib/message-edit-audit';
 import { fetchUnreadCount, broadcastUnreadCount } from '@/lib/unread-messages';
+import { getCachedProfile } from '@/lib/profile-cache';
 import { cn } from '@/lib/utils';
-import { getDisplayNameFromLookupId, getPictureUrlFromLookupId, useSchoolStudents, type StudentsMap } from '@/lib/supabase/student-lookup';
-import { useTranslation } from '@/lib/i18n';
+import { getDisplayNameFromLookupId, useSchoolStudents } from '@/lib/supabase/student-lookup';
+import { formatMonth, formatWeekdayCapitalized, useTranslation } from '@/lib/i18n';
 import { keyEventRoot } from '@/lib/key-events';
-import { lectioFetch } from '@/lib/lectio-fetch';
+import { ChatShell } from '@/components/beskeder/ChatShell';
+import { ChatAvatar, AvatarStack } from '@/components/beskeder/ChatAvatar';
+import { FolderRail } from '@/components/beskeder/FolderNav';
+import { ThreadListPane } from '@/components/beskeder/ThreadList';
+import { MessageBubble, PendingBubble } from '@/components/beskeder/ChatMessage';
+import { recallThreadList } from '@/components/beskeder/snapshot';
 
-/** Extract short display name: "Jonathan Arthur Hojer Bangert(k) (1x 17)" → "Jonathan Bangert" */
+/** Extract short display name: "Anna Marie Testesen(k) (1x 17)" → "Anna Testesen" */
 function shortName(fullName: string): string {
   const clean = fullName.replace(/\([^)]*\)/g, '').trim();
   const parts = clean.split(/\s+/);
@@ -66,743 +67,51 @@ function shortName(fullName: string): string {
   return `${parts[0]} ${parts[parts.length - 1]}`;
 }
 
-type AttachmentKind =
-  | 'image'
-  | 'document'
-  | 'spreadsheet'
-  | 'archive'
-  | 'code'
-  | 'audio'
-  | 'video'
-  | 'file';
-
-const ATTACHMENT_EXTENSION_KIND: Record<string, AttachmentKind> = {
-  // Images
-  png: 'image',
-  jpg: 'image',
-  jpeg: 'image',
-  gif: 'image',
-  webp: 'image',
-  avif: 'image',
-  heic: 'image',
-  heif: 'image',
-  bmp: 'image',
-  tif: 'image',
-  tiff: 'image',
-  svg: 'image',
-
-  // Documents
-  pdf: 'document',
-  doc: 'document',
-  docx: 'document',
-  odt: 'document',
-  rtf: 'document',
-  txt: 'document',
-  md: 'document',
-  pages: 'document',
-
-  // Spreadsheets
-  xls: 'spreadsheet',
-  xlsx: 'spreadsheet',
-  ods: 'spreadsheet',
-  csv: 'spreadsheet',
-  tsv: 'spreadsheet',
-  numbers: 'spreadsheet',
-
-  // Presentations as document-type visuals
-  ppt: 'document',
-  pptx: 'document',
-  odp: 'document',
-  key: 'document',
-
-  // Archives
-  zip: 'archive',
-  rar: 'archive',
-  '7z': 'archive',
-  tar: 'archive',
-  gz: 'archive',
-  tgz: 'archive',
-  bz2: 'archive',
-  xz: 'archive',
-  zst: 'archive',
-
-  // Audio
-  mp3: 'audio',
-  wav: 'audio',
-  ogg: 'audio',
-  m4a: 'audio',
-  aac: 'audio',
-  flac: 'audio',
-  opus: 'audio',
-  wma: 'audio',
-
-  // Video
-  mp4: 'video',
-  mov: 'video',
-  webm: 'video',
-  mkv: 'video',
-  avi: 'video',
-  m4v: 'video',
-  wmv: 'video',
-
-  // Code / data
-  js: 'code',
-  jsx: 'code',
-  ts: 'code',
-  tsx: 'code',
-  html: 'code',
-  css: 'code',
-  scss: 'code',
-  less: 'code',
-  json: 'code',
-  xml: 'code',
-  yml: 'code',
-  yaml: 'code',
-  py: 'code',
-  java: 'code',
-  c: 'code',
-  cc: 'code',
-  cpp: 'code',
-  cxx: 'code',
-  cs: 'code',
-  go: 'code',
-  rs: 'code',
-  php: 'code',
-  sh: 'code',
-  bash: 'code',
-  sql: 'code',
-};
-
-function getAttachmentExtension(name: string, url: string): string {
-  const source = name.trim() || url;
-  const cleanSource = source.split('?')[0].split('#')[0];
-  const extMatch = cleanSource.match(/\.([a-zA-Z0-9]{1,10})$/);
-  return extMatch ? extMatch[1].toLowerCase() : '';
-}
-
-function getAttachmentKind(name: string, url: string): AttachmentKind {
-  const ext = getAttachmentExtension(name, url);
-  return ATTACHMENT_EXTENSION_KIND[ext] || 'file';
-}
-
-function getAttachmentIcon(kind: AttachmentKind) {
-  switch (kind) {
-    case 'image':
-      return FileImage;
-    case 'document':
-      return FileText;
-    case 'spreadsheet':
-      return FileSpreadsheet;
-    case 'archive':
-      return FileArchive;
-    case 'code':
-      return FileCode;
-    case 'audio':
-      return FileAudio;
-    case 'video':
-      return FileVideo;
-    default:
-      return File;
-  }
-}
-
-const ATTACHMENT_ICON_CLASS: Record<AttachmentKind, string> = {
-  image: 'text-[oklch(0.59_0.11_215)] bg-[oklch(0.94_0.03_215/0.7)]',
-  document: 'text-[oklch(0.54_0.13_265)] bg-[oklch(0.93_0.03_265/0.75)]',
-  spreadsheet: 'text-[oklch(0.56_0.11_150)] bg-[oklch(0.93_0.028_150/0.75)]',
-  archive: 'text-[oklch(0.56_0.09_75)] bg-[oklch(0.94_0.026_75/0.75)]',
-  code: 'text-[oklch(0.58_0.1_245)] bg-[oklch(0.93_0.028_245/0.75)]',
-  audio: 'text-[oklch(0.6_0.1_330)] bg-[oklch(0.93_0.026_330/0.75)]',
-  video: 'text-[oklch(0.58_0.12_20)] bg-[oklch(0.93_0.028_20/0.75)]',
-  file: 'text-muted-foreground bg-muted/80',
-};
-
-// ── PDF Preview (fetches blob to bypass Content-Disposition: attachment) ─
-
-function PdfPreview({ url, title }: { url: string; title: string }) {
+function DaySeparator({ date }: { date: Date }) {
   const { t } = useTranslation();
-  const [blobUrl, setBlobUrl] = useState<string | null>(null);
-  const [error, setError] = useState(false);
-
-  useEffect(() => {
-    let revoked = false;
-    lectioFetch(url, { credentials: 'include', lane: 'user' })
-      .then((r) => {
-        if (!r.ok) throw new Error('Failed to fetch PDF');
-        return r.blob();
-      })
-      .then((blob) => {
-        if (revoked) return;
-        setBlobUrl(URL.createObjectURL(blob));
-      })
-      .catch(() => setError(true));
-
-    return () => {
-      revoked = true;
-      if (blobUrl) URL.revokeObjectURL(blobUrl);
-    };
-  }, [url]);
-
-  if (error) {
-    return (
-      <div className="flex flex-col items-center gap-3 text-center py-8">
-        <FileText size={48} className="text-muted-foreground/40" />
-        <p className="text-sm text-muted-foreground">{t('beskeder.thread.pdfLoadError')}</p>
-        <a
-          href={url}
-          target="_blank"
-          rel="noopener"
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-[color,background-color] duration-150"
-        >
-          <Download size={14} />
-          {t('beskeder.thread.downloadInstead')}
-        </a>
-      </div>
-    );
-  }
-
-  if (!blobUrl) {
-    return (
-      <div className="flex items-center justify-center w-full h-full">
-        <Loader2 size={24} className="animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
-
+  const kind = dayLabelKind(date, new Date());
+  const label = kind === 'today'
+    ? t('dates.todayCapitalized')
+    : kind === 'yesterday'
+      ? t('dates.yesterdayCapitalized')
+      : kind === 'weekday'
+        ? formatWeekdayCapitalized(date)
+        : `${date.getDate()}. ${formatMonth(date, 'short')}${kind === 'dateWithYear' ? ` ${date.getFullYear()}` : ''}`;
   return (
-    <iframe
-      src={blobUrl}
-      className="w-full h-full rounded-lg border"
-      title={title}
-    />
-  );
-}
-
-// ── Avatar Component ────────────────────────────────────────────────────
-
-interface AvatarProps {
-  name: string;
-  contextCardId: string;
-  schoolId: string;
-  size?: number;
-  studentsMap: StudentsMap | null;
-}
-
-function SenderAvatar({ name, contextCardId, schoolId, size = 36, studentsMap }: AvatarProps) {
-  const [pictureUrl, setPictureUrl] = useState<string | null>(null);
-  const [error, setError] = useState(false);
-  const fetchedRef = useRef<string | null>(null);
-  const preferredPictureUrl = getPictureUrlFromLookupId(studentsMap, contextCardId);
-
-  useEffect(() => {
-    if (preferredPictureUrl) {
-      setError(false);
-      setPictureUrl(preferredPictureUrl);
-      fetchedRef.current = null;
-      return;
-    }
-
-    if (!contextCardId) return;
-    const fetchKey = `${schoolId}:${contextCardId}`;
-    if (fetchedRef.current === fetchKey) return;
-    fetchedRef.current = fetchKey;
-    setError(false);
-    setPictureUrl(null);
-
-    // Try cache first
-    const cached = getCachedPictureUrl(contextCardId, { allowStale: true });
-    if (cached !== undefined) {
-      if (cached) setPictureUrl(cached);
-      else setError(true);
-      if (!isPictureCacheStale(contextCardId)) return;
-    }
-
-    fetchPictureUrl(contextCardId, schoolId).then((url) => {
-      setPictureUrl(url);
-      setError(!url);
-    });
-  }, [contextCardId, preferredPictureUrl, schoolId]);
-
-  const initials = getInitials(name);
-  const hue = nameToHue(name);
-
-  if (pictureUrl && !error) {
-    return (
-      <img
-        src={pictureUrl}
-        alt={name}
-        className="shrink-0 rounded-full object-cover object-top"
-        style={{ width: size, height: size }}
-        onError={() => setError(true)}
-      />
-    );
-  }
-
-  return (
-    <div
-      className="flex shrink-0 items-center justify-center rounded-full font-semibold tracking-[0.02em] select-none [background:oklch(0.92_0.03_var(--avatar-hue))] text-[oklch(0.35_0.08_var(--avatar-hue))] dark:[background:oklch(0.25_0.04_var(--avatar-hue))] dark:text-[oklch(0.75_0.08_var(--avatar-hue))]"
-      style={{
-        width: size,
-        height: size,
-        '--avatar-hue': hue,
-        fontSize: size * 0.38,
-      } as any}
-      title={name}
-    >
-      {initials}
+    <div className="my-5 flex items-center gap-3 text-base font-medium text-muted-foreground first:mt-1" role="separator">
+      <span className="h-px flex-1 bg-border" />
+      <span>{label}</span>
+      <span className="h-px flex-1 bg-border" />
     </div>
   );
 }
 
-// ── Message Component ────────────────────────────────────────────────────
-
-interface LightboxItem {
-  url: string;
-  name: string;
-  sizeLabel?: string;
-  ext: string;
-  kind: 'image' | 'pdf';
-}
-
-interface MessageItemProps {
-  message: ThreadMessage;
-  schoolId: string;
-  threadSubject: string;
-  index: number;
-  onImageClick: (img: LightboxItem) => void;
-  studentsMap: StudentsMap | null;
-  locator: MessageLocator | null;
-  reactionGroups: ReactionGroup[];
-  ownReaction: ReactionEmoji | null;
-  ownCarrier: ParsedReactionCarrier<ThreadMessage> | null;
-  canReact: boolean;
-  reactionPending: boolean;
-  pendingEmoji: ReactionEmoji | null | undefined;
-  now: Date;
-  editState: {
-    loading: boolean;
-    saving: boolean;
-    title: string;
-    body: string;
-    signature: string;
-    originalTitle: string;
-    originalBody: string;
-  } | null;
-  editingDisabled: boolean;
-  editError: string | null;
-  onBeginEdit: (message: ThreadMessage) => void;
-  onEditChange: (change: { title?: string; body?: string }) => void;
-  onSaveEdit: () => void;
-  onCancelEdit: () => void;
-  onReact: (
-    locator: MessageLocator,
-    emoji: ReactionEmoji,
-    ownReaction: ReactionEmoji | null,
-    ownCarrier: ParsedReactionCarrier<ThreadMessage> | null,
-  ) => void;
-}
-
-function MessageItem({
-  message,
-  schoolId,
-  threadSubject,
-  index,
-  onImageClick,
-  studentsMap,
-  locator,
-  reactionGroups,
-  ownReaction,
-  ownCarrier,
-  canReact,
-  reactionPending,
-  pendingEmoji,
-  now,
-  editState,
-  editingDisabled,
-  editError,
-  onBeginEdit,
-  onEditChange,
-  onSaveEdit,
-  onCancelEdit,
-  onReact,
-}: MessageItemProps) {
-  const { t, locale } = useTranslation();
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const pickerRef = useRef<HTMLDivElement>(null);
-  const displaySenderName = getDisplayNameFromLookupId(
-    studentsMap,
-    message.senderContextCardId,
-    message.senderName,
-  );
-  const strippedContent = stripSignatures(message.content);
-  const personScheduleUrl = getPersonScheduleUrlFromMessage(
-    message.senderContextCardId,
-    displaySenderName,
-    schoolId,
-  );
-
-  // Check if message title adds info beyond "Re: <subject>"
-  const showTitle =
-    message.title &&
-    message.title !== threadSubject &&
-    message.title !== `Re: ${threadSubject}`;
-
-  const dateStr = formatMessageDate(message.date, message.timestamp);
-  const editedTime = message.editedAt ? formatEditedTime(message.editedAt, now, locale) : null;
-  const editedLabel = editedTime?.kind === 'justNow'
-    ? t('beskeder.thread.editedJustNow')
-    : editedTime
-      ? t('beskeder.thread.editedAt', { time: editedTime.value })
-      : null;
-
-  useEffect(() => {
-    if (!pickerOpen && !menuOpen) return;
-    const close = (event: PointerEvent) => {
-      if (!pickerRef.current?.contains(event.target as Node)) {
-        setPickerOpen(false);
-        setMenuOpen(false);
-      }
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setPickerOpen(false);
-        setMenuOpen(false);
-      }
-    };
-    document.addEventListener('pointerdown', close);
-    keyEventRoot().addEventListener('keydown', closeOnEscape);
-    return () => {
-      document.removeEventListener('pointerdown', close);
-      keyEventRoot().removeEventListener('keydown', closeOnEscape);
-    };
-  }, [pickerOpen, menuOpen]);
-
-  useEffect(() => {
-    if (!canReact) setPickerOpen(false);
-  }, [canReact]);
-
-  const displayedReactionGroups = useMemo(() => {
-    if (pendingEmoji === undefined) return reactionGroups;
-    const byEmoji = new Map<ReactionEmoji, ReactionGroup>();
-    for (const group of reactionGroups) {
-      const reactors = group.reactors.filter((reactor) => !reactor.isOwn);
-      if (reactors.length) byEmoji.set(group.emoji, { ...group, reactors });
-    }
-    if (pendingEmoji !== null) {
-      const group = byEmoji.get(pendingEmoji) ?? { emoji: pendingEmoji, reactors: [] };
-      byEmoji.set(pendingEmoji, {
-        ...group,
-        reactors: [...group.reactors, { key: 'pending-own', name: t('beskeder.thread.you'), isOwn: true }],
-      });
-    }
-    return REACTION_EMOJIS
-      .filter((emoji) => byEmoji.has(emoji))
-      .map((emoji) => byEmoji.get(emoji)!);
-  }, [reactionGroups, pendingEmoji, t]);
-
-  const selectReaction = (emoji: ReactionEmoji) => {
-    if (!locator || !canReact) return;
-    setPickerOpen(false);
-    onReact(locator, emoji, ownReaction, ownCarrier);
+/** "Anna, Mikkel og Lene" / "Anna, Mikkel og 4 andre". */
+function useNameList() {
+  const { t } = useTranslation();
+  return (names: string[]): string => {
+    const { shown, rest } = summarizeNames(names);
+    if (rest > 0) return t('beskeder.chat.andOthers', { names: shown.join(', '), count: rest });
+    if (shown.length <= 1) return shown.join('');
+    return `${shown.slice(0, -1).join(', ')} ${t('beskeder.chat.and')} ${shown[shown.length - 1]}`;
   };
+}
 
-  return (
-    <div
-      className={cn(
-        'group/message animate-[thread-msg-in_0.3s_ease_both] flex gap-3.5 border-b border-border/50 py-4 last:border-b-0',
-        message.isOwnMessage && '-mx-4 rounded-lg border-b-transparent bg-primary/6 px-4',
-      )}
-      style={{ animationDelay: `${index * 40}ms` } as any}
-    >
-      <div className="shrink-0">
-        <SenderAvatar
-          name={displaySenderName}
-          contextCardId={message.senderContextCardId}
-          schoolId={schoolId}
-          studentsMap={studentsMap}
-        />
-      </div>
+function isOwnPerson(name: string, contextCardId: string): boolean {
+  const profile = getCachedProfile();
+  if (!profile) return false;
+  if (profile.studentId && contextCardId === `S${profile.studentId}`) return true;
+  const ownName = (profile.fullName || profile.name || '').trim().toLowerCase();
+  return !!ownName && name.replace(/\s*\([^)]*\)/g, '').trim().toLowerCase().startsWith(ownName);
+}
 
-      <div className="min-w-0 flex-1">
-        <div className="mb-1 flex items-center justify-between gap-2">
-          {personScheduleUrl ? (
-            <button
-              type="button"
-              className="truncate text-left text-xl font-semibold tracking-tight text-foreground transition-[color] duration-150 hover:text-primary"
-              onClick={() => {
-                window.location.href = personScheduleUrl;
-              }}
-              title={t('beskeder.thread.viewSchedule', { name: shortName(displaySenderName) })}
-            >
-              {shortName(displaySenderName)}
-            </button>
-          ) : (
-            <span className="truncate text-xl font-semibold tracking-tight text-foreground">
-              {shortName(displaySenderName)}
-            </span>
-          )}
-          <div className="relative flex shrink-0 items-center gap-1.5" ref={pickerRef}>
-            {!!message.editPostbackTarget && !editState && (
-              <button
-                type="button"
-                className="inline-flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-35"
-                onClick={() => setMenuOpen((open) => !open)}
-                disabled={editingDisabled}
-                aria-label={t('beskeder.thread.moreActions')}
-              >
-                <MoreHorizontal size={17} />
-              </button>
-            )}
-            {locator && (
-              <button
-                type="button"
-                className={cn(
-                  'inline-flex size-8 items-center justify-center rounded-full text-muted-foreground transition-[background-color,color,opacity,transform] duration-150 active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-35',
-                  'hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring/60',
-                  pickerOpen || ownReaction
-                    ? 'opacity-100'
-                    : 'opacity-100 sm:opacity-0 sm:group-hover/message:opacity-100 sm:group-focus-within/message:opacity-100',
-                )}
-                onClick={() => setPickerOpen((open) => !open)}
-                disabled={!canReact}
-                aria-label={t('beskeder.thread.addReaction')}
-                aria-expanded={pickerOpen}
-                title={canReact ? t('beskeder.thread.addReaction') : t('beskeder.thread.reactionUnavailable')}
-              >
-                {reactionPending ? <Loader2 size={15} className="animate-spin" /> : <SmilePlus size={16} />}
-              </button>
-            )}
-            <span className="flex flex-col items-end text-muted-foreground">
-              <span className="text-base">{dateStr}</span>
-              {editedLabel && <span className="text-sm leading-tight">{editedLabel}</span>}
-            </span>
-
-            {pickerOpen && locator && canReact && (
-              <div
-                className="absolute right-0 top-[calc(100%+0.45rem)] z-30 flex animate-[thread-msg-in_0.16s_var(--ease-out)_both] items-center gap-0.5 rounded-full border border-border/80 bg-popover p-1.5 text-popover-foreground shadow-[0_14px_34px_-14px_oklch(0_0_0/0.42)] motion-reduce:animate-none"
-                role="menu"
-                aria-label={t('beskeder.thread.reactionPicker')}
-              >
-                {REACTION_EMOJIS.map((emoji) => (
-                  <button
-                    key={emoji}
-                    type="button"
-                    role="menuitem"
-                    className={cn(
-                      'inline-flex size-9 items-center justify-center rounded-full text-xl transition-[background-color,transform] duration-150 hover:bg-accent active:scale-[0.94] focus-visible:outline-2 focus-visible:outline-ring/60',
-                      ownReaction === emoji && 'bg-primary/12 ring-1 ring-primary/30',
-                    )}
-                    onClick={() => selectReaction(emoji)}
-                    aria-label={t('beskeder.thread.reactWith', { emoji })}
-                  >
-                    {emoji}
-                  </button>
-                ))}
-              </div>
-            )}
-            {menuOpen && !!message.editPostbackTarget && (
-              <div className="absolute right-0 top-[calc(100%+0.4rem)] z-30 min-w-36 rounded-lg border border-border bg-popover p-1 shadow-lg">
-                <button
-                  type="button"
-                  className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm font-medium hover:bg-accent"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onBeginEdit(message);
-                  }}
-                >
-                  <Pencil size={14} />
-                  {t('beskeder.thread.edit')}
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {editState ? (
-          <div className="mt-3 overflow-hidden rounded-xl border border-primary/25 bg-card shadow-[0_12px_36px_-26px_oklch(0.45_0.18_265)]">
-            <div className="border-b border-border/70 px-3 py-2">
-              <input
-                value={editState.title}
-                maxLength={100}
-                disabled={editState.loading || editState.saving}
-                onInput={(event) => onEditChange({ title: event.currentTarget.value })}
-                className="w-full bg-transparent text-base font-semibold outline-none placeholder:text-muted-foreground"
-                placeholder={t('beskeder.thread.titlePlaceholder')}
-              />
-            </div>
-            {editState.loading ? (
-              <div className="flex min-h-32 items-center justify-center gap-2 text-sm text-muted-foreground">
-                <Loader2 size={16} className="animate-spin" /> {t('beskeder.thread.loadingEdit')}
-              </div>
-            ) : (
-              <WysiwygEditor
-                key={`${message.editPostbackTarget}-${editState.originalBody}`}
-                initialBBCode={editState.body}
-                onBBCodeChange={(body) => onEditChange({ body })}
-                onSubmit={onSaveEdit}
-                placeholder={t('beskeder.thread.bodyPlaceholder')}
-                className="rounded-none border-0 shadow-none focus-within:ring-0"
-              />
-            )}
-            {editError && (
-              <div className="mx-3 mb-2 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-2 text-sm text-destructive">
-                {editError}
-              </div>
-            )}
-            <div className="flex items-center justify-between border-t border-border/70 px-3 py-2">
-              <span className="text-xs text-muted-foreground">{(editState.body.length + editState.signature.length).toLocaleString()} / 100.000</span>
-              <div className="flex gap-2">
-                <button type="button" className="rounded-md px-3 py-1.5 text-sm font-medium hover:bg-accent" disabled={editState.saving} onClick={onCancelEdit}>
-                  {t('beskeder.thread.cancel')}
-                </button>
-                <button
-                  type="button"
-                  className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-45"
-                  disabled={editState.loading || editState.saving || editState.body.length + editState.signature.length > 100000 || (editState.title === editState.originalTitle && editState.body === editState.originalBody)}
-                  onClick={onSaveEdit}
-                >
-                  {editState.saving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
-                  {editState.saving ? t('beskeder.thread.saving') : t('beskeder.thread.save')}
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : showTitle && (
-          <div className="mb-1 mt-1 text-xl font-medium text-muted-foreground">{message.title}</div>
-        )}
-
-        {!editState && <div
-          className="mt-2 wrap-anywhere text-xl leading-relaxed text-foreground [&_a]:text-primary [&_a]:underline [&_a]:underline-offset-2 hover:[&_a]:decoration-2"
-          dangerouslySetInnerHTML={{ __html: sanitizeHtml(strippedContent) }}
-        />}
-
-        {message.attachments.length > 0 && (
-          <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-2">
-            {message.attachments.map((att, i) => {
-              const kind = getAttachmentKind(att.name, att.url);
-              const ext = getAttachmentExtension(att.name, att.url);
-              const Icon = getAttachmentIcon(kind);
-
-              if (kind === 'image') {
-                return (
-                  <div key={i} className="col-span-full max-w-[420px] overflow-hidden rounded-xl border border-border/90 bg-card/70">
-                    <button
-                      type="button"
-                      className="block w-full cursor-zoom-in bg-muted/30 p-0"
-                      onClick={() => onImageClick({ url: att.url, name: att.name, sizeLabel: att.sizeLabel, ext, kind: 'image' })}
-                    >
-                      <img
-                        src={att.url}
-                        alt={att.name}
-                        className="block max-h-80 w-full object-contain"
-                        loading="lazy"
-                      />
-                    </button>
-                    <div className="flex items-center gap-1.5 border-t border-border/60 px-2.5 py-1.5 text-sm">
-                      <FileImage size={14} className="shrink-0 text-[oklch(0.59_0.11_215)]" />
-                      <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{att.name}</span>
-                      <span className="shrink-0 text-xs font-medium text-muted-foreground">
-                        {att.sizeLabel || (ext ? ext.toUpperCase() : '')}
-                      </span>
-                      <a
-                        href={att.url}
-                        download={att.name}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="ml-auto inline-flex size-6 items-center justify-center rounded-md border border-border bg-background text-muted-foreground transition-[background-color,color] duration-150 hover:bg-accent hover:text-foreground"
-                        title="Download"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <Download size={13} />
-                      </a>
-                    </div>
-                  </div>
-                );
-              }
-
-              const isPdf = ext === 'pdf';
-              const sharedClassName = "inline-flex max-w-full items-center gap-2 rounded-xl border border-border/90 bg-card/70 px-2.5 py-2 text-foreground no-underline transition-[background-color,border-color] duration-150 hover:border-primary/40 hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-ring/60 focus-visible:outline-offset-2";
-              const inner = (
-                <>
-                  <span className={cn('inline-flex size-[1.9rem] shrink-0 items-center justify-center rounded-lg', ATTACHMENT_ICON_CLASS[kind])}>
-                    <Icon size={16} />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium text-foreground">{att.name}</span>
-                    <span className="block text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                      {att.sizeLabel || (ext ? ext.toUpperCase() : t('beskeder.thread.fileLabel'))}
-                    </span>
-                  </span>
-                  <Download size={14} className="shrink-0 text-muted-foreground/80" />
-                </>
-              );
-
-              if (isPdf) {
-                return (
-                  <button
-                    key={i}
-                    type="button"
-                    className={cn(sharedClassName, 'cursor-pointer')}
-                    title={att.name}
-                    onClick={() => onImageClick({ url: att.url, name: att.name, sizeLabel: att.sizeLabel, ext, kind: 'pdf' })}
-                  >
-                    {inner}
-                  </button>
-                );
-              }
-
-              return (
-                <a
-                  key={i}
-                  href={att.url}
-                  className={sharedClassName}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title={att.name}
-                >
-                  {inner}
-                </a>
-              );
-            })}
-          </div>
-        )}
-
-        {displayedReactionGroups.length > 0 && (
-          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-            {displayedReactionGroups.map((group) => {
-              const selected = group.reactors.some((reactor) => reactor.isOwn);
-              const names = group.reactors.map((reactor) => reactor.name).join(', ');
-              return (
-                <button
-                  key={group.emoji}
-                  type="button"
-                  className={cn(
-                    'inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-sm font-semibold transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-55',
-                    selected
-                      ? 'border-primary/35 bg-primary/10 text-primary'
-                      : 'border-border/80 bg-card text-foreground hover:border-primary/30 hover:bg-accent/70',
-                  )}
-                  onClick={() => selectReaction(group.emoji)}
-                  disabled={!canReact}
-                  title={names}
-                  aria-label={t('beskeder.thread.reactionSummary', {
-                    emoji: group.emoji,
-                    count: group.reactors.length,
-                    names,
-                  })}
-                >
-                  <span className="text-base leading-none">{group.emoji}</span>
-                  <span>{group.reactors.length}</span>
-                  {reactionPending && selected && <Loader2 size={11} className="animate-spin" />}
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
-    </div>
-  );
+interface Participant {
+  key: string;
+  name: string;
+  lectioName: string;
+  contextCardId: string;
+  own: boolean;
+  scheduleUrl: string | null;
 }
 
 // ── Main Component ────────────────────────────────────────────────────
@@ -899,7 +208,7 @@ export function BeskederThreadView({ data, schoolId }: BeskederThreadViewProps) 
     },
   });
   const { clear: clearReplyDraft, markReplyMaybeSent } = replyDraft;
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const scrollToLatestRef = useRef<(smooth?: boolean) => void>(() => {});
   const fileInputRef = useRef<HTMLInputElement>(null);
   const notifyRef = useRef<HTMLDivElement>(null);
   const pollTimeoutRef = useRef<number | null>(null);
@@ -912,11 +221,6 @@ export function BeskederThreadView({ data, schoolId }: BeskederThreadViewProps) 
     const timer = window.setInterval(() => setRelativeTimeNow(new Date()), 60_000);
     return () => window.clearInterval(timer);
   }, [messages]);
-
-  // Scroll to bottom on mount
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, []);
 
   // Move native notify dropdown into our reply footer
   useEffect(() => {
@@ -1044,16 +348,6 @@ export function BeskederThreadView({ data, schoolId }: BeskederThreadViewProps) 
     };
   }, [performRefresh, sending, uploadingFileName, removingIndex, pendingReaction, editing, replyBody, attachedFiles.length]);
 
-  // Close lightbox on Escape
-  useEffect(() => {
-    if (!lightboxItem) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLightboxItem(null);
-    };
-    keyEventRoot().addEventListener('keydown', handleKey);
-    return () => keyEventRoot().removeEventListener('keydown', handleKey);
-  }, [lightboxItem]);
-
   const handleFileSelect = useCallback((e: Event) => {
     const input = e.target as HTMLInputElement;
     const file = input.files?.[0];
@@ -1144,9 +438,7 @@ export function BeskederThreadView({ data, schoolId }: BeskederThreadViewProps) 
     setAttachedFiles([]);
     setEditorKey(k => k + 1);
     setSending(false);
-    setTimeout(() => {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }, 100);
+    requestAnimationFrame(() => scrollToLatestRef.current(true));
   }, [clearReplyDraft]);
 
   const handleSend = useCallback(async () => {
@@ -1381,166 +673,320 @@ export function BeskederThreadView({ data, schoolId }: BeskederThreadViewProps) 
   }, [editing, performRefresh, t]);
 
   const handleBack = () => {
-    // Navigate back to message list
-    const schoolMatch = window.location.pathname.match(/\/lectio\/(\d+)\//);
-    const sid = schoolMatch?.[1] || schoolId;
-    window.location.href = `${window.location.origin}/lectio/${sid}/beskeder2.aspx?mappeid=-70`;
+    window.location.href = `${window.location.origin}/lectio/${schoolId}/beskeder2.aspx?mappeid=-70`;
   };
 
-  const recipientEntries = recipients.map((recipient) => {
-    const displayName = getDisplayNameFromLookupId(
-      studentsMap,
-      recipient.contextCardId,
-      recipient.name,
-    );
-    return {
-      ...recipient,
-      displayName,
-      shortLabel: shortName(displayName),
-      scheduleUrl: getPersonScheduleUrlFromMessage(recipient.contextCardId, displayName, schoolId),
+  // ── Participants ─────────────────────────────────────────────────────
+  const participants = useMemo<Participant[]>(() => {
+    const seen = new Map<string, Participant>();
+    const add = (lectioName: string, contextCardId: string, own: boolean) => {
+      const key = contextCardId || lectioName.replace(/\s*\([^)]*\)/g, '').trim().toLowerCase();
+      if (!key || seen.has(key)) return;
+      const name = getDisplayNameFromLookupId(studentsMap, contextCardId, lectioName);
+      seen.set(key, {
+        key,
+        name,
+        lectioName,
+        contextCardId,
+        own,
+        scheduleUrl: getPersonScheduleUrlFromMessage(contextCardId, name, schoolId),
+      });
     };
-  });
+    for (const m of messages) add(m.senderName, m.senderContextCardId, m.isOwnMessage);
+    for (const r of recipients) add(r.name, r.contextCardId, isOwnPerson(r.name, r.contextCardId));
+    return Array.from(seen.values());
+  }, [messages, recipients, studentsMap, schoolId]);
+  const others = participants.filter((p) => !p.own);
+  const multiParty = others.length > 1;
+  const nameList = useNameList();
+  const toNames = recipients
+    .filter((r) => !isOwnPerson(r.name, r.contextCardId))
+    .map((r) => shortName(getDisplayNameFromLookupId(studentsMap, r.contextCardId, r.name)));
+  const [participantsOpen, setParticipantsOpen] = useState(false);
+  const participantsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!participantsOpen) return;
+    const close = (e: PointerEvent) => { if (!participantsRef.current?.contains(e.target as Node)) setParticipantsOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setParticipantsOpen(false); };
+    document.addEventListener('pointerdown', close);
+    keyEventRoot().addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('pointerdown', close);
+      keyEventRoot().removeEventListener('keydown', esc);
+    };
+  }, [participantsOpen]);
 
-  return (
-    <div className="mx-auto max-w-7xl space-y-4 px-10 pb-12 pt-8">
-      {/* ── Header ─────────────────────────────── */}
-      <div className="sticky top-0 z-10 -mx-10 flex items-center gap-3 border-b border-border bg-background/80 px-10 pb-5 pt-5 mb-3 backdrop-blur-md">
+  // ── Log: grouping, pinned scrolling, "new messages" pill ─────────────
+  const items = useMemo(() => groupChatMessages(resolvedThread.messages, (entry) => ({
+    date: entry.message.date,
+    senderKey: entry.message.senderContextCardId || entry.message.senderName,
+    own: entry.message.isOwnMessage,
+  })), [resolvedThread]);
+
+  const logRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLDivElement>(null);
+  const pinnedRef = useRef(true);
+  const lastCountRef = useRef(resolvedThread.messages.length);
+  const [newCount, setNewCount] = useState(0);
+  const [showJump, setShowJump] = useState(false);
+
+  const scrollToLatest = useCallback((smooth = false) => {
+    const el = logRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+    pinnedRef.current = true;
+    setNewCount(0);
+    setShowJump(false);
+  }, []);
+  scrollToLatestRef.current = scrollToLatest;
+
+  useLayoutEffect(() => {
+    const el = logRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+    const keepPinned = () => { if (pinnedRef.current) el.scrollTop = el.scrollHeight; };
+    el.addEventListener('load', keepPinned, true);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(keepPinned) : null;
+    ro?.observe(el);
+    return () => {
+      el.removeEventListener('load', keepPinned, true);
+      ro?.disconnect();
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const el = logRef.current;
+    const count = resolvedThread.messages.length;
+    const delta = count - lastCountRef.current;
+    lastCountRef.current = count;
+    if (!el) return;
+    if (pinnedRef.current) el.scrollTop = el.scrollHeight;
+    else if (delta > 0) setNewCount((n) => n + delta);
+  }, [resolvedThread.messages.length, sending]);
+
+  const onLogScroll = () => {
+    const el = logRef.current;
+    if (!el) return;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
+    pinnedRef.current = nearBottom;
+    setShowJump(!nearBottom);
+    if (nearBottom) setNewCount(0);
+  };
+
+  // "r" focuses the reply field.
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key !== 'r' || e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+      const editable = composerRef.current?.querySelector<HTMLElement>('[contenteditable="true"]');
+      if (!editable) return;
+      e.preventDefault();
+      editable.focus();
+    };
+    keyEventRoot().addEventListener('keydown', handler);
+    return () => keyEventRoot().removeEventListener('keydown', handler);
+  }, []);
+
+  // ── List pane (snapshot of the last list this tab showed) ────────────
+  const [activeThreadId] = useState(() => threadIdFromUrl(window.location.href));
+  const [snapshot] = useState(() => recallThreadList(schoolId, activeThreadId));
+  const [pageFolders] = useState(() => parseFoldersFromDOM());
+  const folders = pageFolders.length ? pageFolders : snapshot?.folders ?? [];
+  const compose = useCallback(() => startNewMessage(schoolId), [schoolId]);
+
+  const pendingHtml = useMemo(() => (sending && replyBody.trim() ? bbcodeToHtml(replyBody) : ''), [sending, replyBody]);
+  const canSend = !!replyBody.trim() && !sending && !uploadingFileName && removingIndex === null && !pendingReaction;
+  const header = (
+    <header className="flex h-16 shrink-0 items-center gap-3 border-b border-border px-3 @min-[640px]:px-4">
+      <button
+        type="button"
+        onClick={handleBack}
+        title={t('beskeder.thread.backTitle')}
+        aria-label={t('beskeder.thread.backTitle')}
+        className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground @min-[760px]:hidden"
+      >
+        <ArrowLeft size={19} />
+      </button>
+      <AvatarStack
+        people={(others.length ? others : participants).map((p) => ({ name: p.name, lectioName: p.lectioName, contextCardId: p.contextCardId }))}
+        schoolId={schoolId}
+        studentsMap={studentsMap}
+        size={30}
+      />
+      <div className="relative min-w-0 flex-1" ref={participantsRef}>
+        <h2 className="truncate text-xl font-semibold leading-tight tracking-[-0.01em] text-foreground">{data.threadSubject}</h2>
         <button
           type="button"
-          className="inline-flex size-9 items-center justify-center rounded-lg border border-border bg-background text-foreground transition-[background-color,transform] duration-150 hover:bg-accent active:scale-[0.95]"
-          onClick={handleBack}
-          title={t('beskeder.thread.backTitle')}
+          aria-expanded={participantsOpen}
+          onClick={() => setParticipantsOpen((v) => !v)}
+          title={t('beskeder.chat.showParticipants')}
+          className="flex max-w-full items-center gap-1 text-base text-muted-foreground transition-colors hover:text-foreground"
         >
-          <ArrowLeft size={18} />
-        </button>
-
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-[1.5rem] font-[800] tracking-[-0.02em] text-foreground">{data.threadSubject}</h1>
-          <div className="mt-0.5 inline-flex items-center gap-1.5 text-sm text-muted-foreground">
-            <Users size={13} className="text-muted-foreground" />
-            <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-              {recipientEntries.map((recipient, index) => (
-                recipient.scheduleUrl ? (
-                  <button
-                    key={`${recipient.contextCardId}-${recipient.name}-${index}`}
-                    type="button"
-                    className="truncate text-left transition-[color] duration-150 hover:text-primary"
-                    onClick={() => {
-                      window.location.href = recipient.scheduleUrl!;
-                    }}
-                    title={t('beskeder.thread.viewSchedule', { name: recipient.shortLabel })}
-                  >
-                    {recipient.shortLabel}
-                    {index < recipientEntries.length - 1 ? ',' : ''}
-                  </button>
-                ) : (
-                  <span key={`${recipient.contextCardId}-${recipient.name}-${index}`} className="truncate">
-                    {recipient.shortLabel}
-                    {index < recipientEntries.length - 1 ? ',' : ''}
-                  </span>
-                )
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div className="inline-flex items-center gap-3">
-          <span className="text-sm text-muted-foreground">
-            {resolvedThread.messages.length} {resolvedThread.messages.length === 1 ? t('beskeder.thread.message') : t('beskeder.thread.messages')}
+          <span className="truncate">
+            {toNames.length ? t('beskeder.chat.to', { names: nameList(toNames) }) : t('beskeder.chat.onlyYou')}
           </span>
-          <button
-            type="button"
-            className="inline-flex size-9 items-center justify-center rounded-lg border border-border bg-background text-foreground transition-[background-color,transform] duration-150 hover:bg-accent active:scale-[0.95] disabled:cursor-not-allowed disabled:opacity-60"
-            onClick={() => { void performRefresh({ manual: true }); }}
-            disabled={refreshing || !!pendingReaction}
-            title={t('beskeder.thread.refreshTitle')}
-            aria-label={t('beskeder.thread.refreshTitle')}
-          >
-            <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} />
-          </button>
+          <ChevronDown size={13} className={cn('shrink-0 transition-transform', participantsOpen && 'rotate-180')} />
+        </button>
+        {participantsOpen && (
+          <div className="absolute left-0 top-[calc(100%+8px)] z-40 max-h-80 w-72 overflow-y-auto rounded-xl border border-border bg-popover p-1.5 shadow-[0_10px_32px_oklch(0_0_0/0.14)]">
+            <div className="px-2.5 pb-1 pt-1.5 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+              {t('beskeder.chat.participants')} · {participants.length}
+            </div>
+            {participants.map((p) => {
+              const content = (
+                <>
+                  <ChatAvatar name={p.name} lectioName={p.lectioName} contextCardId={p.contextCardId} schoolId={schoolId} studentsMap={studentsMap} size={28} />
+                  <span className="min-w-0 flex-1 truncate">{shortName(p.name)}</span>
+                  {p.own && <span className="text-base text-muted-foreground">{t('beskeder.thread.you')}</span>}
+                </>
+              );
+              return p.scheduleUrl ? (
+                <a key={p.key} href={p.scheduleUrl} title={t('beskeder.thread.viewSchedule', { name: shortName(p.name) })} className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-lg text-foreground no-underline hover:bg-muted">
+                  {content}
+                </a>
+              ) : (
+                <div key={p.key} className="flex items-center gap-2.5 px-2.5 py-1.5 text-lg text-foreground">{content}</div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+      <span className="hidden text-base tabular-nums text-muted-foreground @min-[900px]:inline">
+        {resolvedThread.messages.length} {resolvedThread.messages.length === 1 ? t('beskeder.thread.message') : t('beskeder.thread.messages')}
+      </span>
+      <button
+        type="button"
+        onClick={() => { void performRefresh({ manual: true }); }}
+        disabled={refreshing || !!pendingReaction}
+        title={t('beskeder.thread.refreshTitle')}
+        aria-label={t('beskeder.thread.refreshTitle')}
+        className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
+      >
+        <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} />
+      </button>
+    </header>
+  );
+
+  const log = (
+    <div className="relative min-h-0 flex-1">
+      <div
+        ref={logRef}
+        onScroll={onLogScroll}
+        className="h-full overflow-y-auto px-3 pb-4 pt-2 @min-[640px]:px-5"
+        role="log"
+        aria-live="polite"
+      >
+        <div className="mx-auto flex max-w-[860px] flex-col">
+          {items.map((item) => {
+            if (item.type === 'day') return <DaySeparator key={item.key} date={item.date} />;
+            const first = item.messages[0].message;
+            const senderName = getDisplayNameFromLookupId(studentsMap, first.senderContextCardId, first.senderName);
+            const scheduleUrl = item.own ? null : getPersonScheduleUrlFromMessage(first.senderContextCardId, senderName, schoolId);
+            const bubbles = item.messages.map((entry, i) => (
+              <MessageBubble
+                key={`${entry.message.timestamp}-${entry.message.senderContextCardId}-${entry.locatorKey ?? i}`}
+                message={entry.message}
+                own={item.own}
+                position={runPosition(i, item.messages.length)}
+                threadSubject={data.threadSubject}
+                now={relativeTimeNow}
+                onOpenAttachment={setLightboxItem}
+                locator={entry.locator}
+                reactionGroups={entry.reactions}
+                ownReaction={entry.ownEmoji}
+                ownCarrier={entry.ownCarrier}
+                canReact={!!replyTargets
+                  && !!entry.locator
+                  && !pendingReaction
+                  && !sending
+                  && !uploadingFileName
+                  && removingIndex === null
+                  && attachedFiles.length === 0}
+                reactionPending={pendingReaction?.targetKey === entry.locatorKey}
+                pendingEmoji={pendingReaction?.targetKey === entry.locatorKey ? pendingReaction.emoji : undefined}
+                onReact={handleReaction}
+                editState={editing?.target === entry.message.editPostbackTarget ? editing : null}
+                editingDisabled={!!editing || !!pendingReaction || sending || !!uploadingFileName || removingIndex !== null}
+                editError={editing?.target === entry.message.editPostbackTarget ? error : null}
+                onBeginEdit={handleBeginEdit}
+                onEditChange={(change) => setEditing((current) => current ? { ...current, ...change } : current)}
+                onSaveEdit={handleSaveEdit}
+                onCancelEdit={handleCancelEdit}
+              />
+            ));
+            const time = item.date ? clockTime(item.date) : first.timestamp;
+            if (item.own) {
+              return (
+                <div key={item.key} className="mt-3 flex flex-col items-end gap-[3px]">
+                  <span className="px-2 text-sm tabular-nums text-muted-foreground">{time}</span>
+                  {bubbles}
+                </div>
+              );
+            }
+            return (
+              <div key={item.key} className="mt-3 flex items-end gap-2">
+                <div className="mb-0.5 w-8 shrink-0">
+                  <ChatAvatar name={senderName} lectioName={first.senderName} contextCardId={first.senderContextCardId} schoolId={schoolId} studentsMap={studentsMap} size={30} />
+                </div>
+                <div className="flex min-w-0 flex-1 flex-col items-start gap-[3px]">
+                  <span className="flex items-baseline gap-1.5 px-2 text-sm text-muted-foreground">
+                    {multiParty && (scheduleUrl ? (
+                      <a href={scheduleUrl} className="font-semibold text-foreground/80 no-underline hover:text-primary" title={t('beskeder.thread.viewSchedule', { name: shortName(senderName) })}>
+                        {shortName(senderName)}
+                      </a>
+                    ) : (
+                      <span className="font-semibold text-foreground/80">{shortName(senderName)}</span>
+                    ))}
+                    <span className="tabular-nums">{time}</span>
+                  </span>
+                  {bubbles}
+                </div>
+              </div>
+            );
+          })}
+          {pendingHtml && <div className="mt-3"><PendingBubble html={pendingHtml} /></div>}
         </div>
       </div>
+      {showJump && (
+        <button
+          type="button"
+          onClick={() => scrollToLatest(true)}
+          className="absolute bottom-3 left-1/2 z-20 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-base font-semibold text-foreground shadow-[0_6px_20px_oklch(0_0_0/0.14)] transition-transform hover:-translate-y-px animate-[thread-msg-in_0.18s_ease-out_both]"
+        >
+          <ArrowDown size={14} />
+          {newCount > 0
+            ? (newCount === 1 ? t('beskeder.chat.newMessagesOne') : t('beskeder.chat.newMessagesMany', { count: newCount }))
+            : t('beskeder.chat.jumpLatest')}
+        </button>
+      )}
+    </div>
+  );
 
-      {/* ── Messages ───────────────────────────── */}
-      <div className="flex-1 space-y-2 py-3 pb-4">
-        {resolvedThread.messages.map((entry, idx) => (
-          <MessageItem
-            key={`${entry.message.timestamp}-${entry.message.senderContextCardId}-${idx}`}
-            message={entry.message}
-            schoolId={schoolId}
-            threadSubject={data.threadSubject}
-            index={idx}
-            onImageClick={setLightboxItem}
-            studentsMap={studentsMap}
-            locator={entry.locator}
-            reactionGroups={entry.reactions}
-            ownReaction={entry.ownEmoji}
-            ownCarrier={entry.ownCarrier}
-            canReact={!!replyTargets
-              && !!entry.locator
-              && !pendingReaction
-              && !sending
-              && !uploadingFileName
-              && removingIndex === null
-              && attachedFiles.length === 0}
-            reactionPending={pendingReaction?.targetKey === entry.locatorKey}
-            pendingEmoji={pendingReaction?.targetKey === entry.locatorKey
-              ? pendingReaction.emoji
-              : undefined}
-            now={relativeTimeNow}
-            editState={editing?.target === entry.message.editPostbackTarget ? editing : null}
-            editingDisabled={!!editing || !!pendingReaction || sending || !!uploadingFileName || removingIndex !== null}
-            editError={editing?.target === entry.message.editPostbackTarget ? error : null}
-            onBeginEdit={handleBeginEdit}
-            onEditChange={(change) => setEditing((current) => current ? { ...current, ...change } : current)}
-            onSaveEdit={handleSaveEdit}
-            onCancelEdit={handleCancelEdit}
-            onReact={handleReaction}
-          />
-        ))}
-        <div ref={messagesEndRef} />
-      </div>
-
-      {/* ── Reply Area ─────────────────────────── */}
-      {replyTargets && !editing && (
-        <div className="sticky bottom-0 z-10 pt-4 pb-6">
-        <div className="overflow-hidden rounded-xl border border-border bg-card shadow-[0_-4px_16px_oklch(0_0_0/0.06)]">
-          <div className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            <Reply size={13} className="text-muted-foreground/50" />
-            <span>{t('beskeder.thread.replyLabel')}</span>
-          </div>
-
-          <DraftRestoredNotice draft={replyDraft} className="mx-4 mb-2" />
-          <WysiwygEditor
-            key={editorKey}
-            initialBBCode={replyBody}
-            placeholder={t('beskeder.thread.replyPlaceholder')}
-            onBBCodeChange={(bbcode) => setReplyBody(bbcode)}
-            onSubmit={handleSend}
-            className="border-0 rounded-none shadow-none focus-within:ring-0 focus-within:border-0"
-          />
-
+  const composer = replyTargets ? (
+    <div ref={composerRef} className="shrink-0 border-t border-border bg-card px-3 pb-3 pt-2.5 @min-[640px]:px-5">
+      <div className="mx-auto max-w-[860px]">
+        {editing && (
+          <div className="mb-2 rounded-lg bg-muted px-3 py-2 text-base text-muted-foreground">{t('beskeder.chat.editingNotice')}</div>
+        )}
+        <div className={cn(editing && 'hidden')}>
+          <DraftRestoredNotice draft={replyDraft} className="mb-2" />
           {error && (
-            <div className="mx-4 mt-2 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-2 text-sm text-destructive">{error}</div>
+            <div className="mb-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-base text-destructive" role="alert">{error}</div>
           )}
-
-          {/* Attached files list */}
           {attachedFiles.length > 0 && (
-            <div className="mt-2 flex flex-wrap gap-1.5 px-4 pt-2">
+            <div className="mb-2 flex flex-wrap gap-1.5">
               {attachedFiles.map((file, i) => (
-                <span key={`${file.deleteArgument}-${i}`} className="inline-flex items-center gap-1.5 rounded-md bg-primary/8 px-2 py-1 text-sm text-foreground">
-                  {removingIndex === i ? (
-                    <Loader2 size={12} className="animate-spin" />
-                  ) : (
-                    <Paperclip size={12} />
-                  )}
-                  <span>{file.name}</span>
+                <span key={`${file.deleteArgument}-${i}`} className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/60 py-1 pl-2.5 pr-1 text-base text-foreground">
+                  {removingIndex === i ? <Loader2 size={12} className="animate-spin" /> : <Paperclip size={12} />}
+                  <span className="max-w-56 truncate">{file.name}</span>
                   <button
                     type="button"
-                    className="inline-flex size-5 items-center justify-center rounded border border-border bg-background text-muted-foreground transition-[background-color,color] duration-150 hover:bg-accent hover:text-foreground"
                     onClick={() => handleRemoveFile(file, i)}
                     disabled={removingIndex !== null}
                     title={t('beskeder.thread.removeAttachmentTitle')}
+                    aria-label={t('beskeder.thread.removeAttachmentTitle')}
+                    className="inline-flex size-6 items-center justify-center rounded-full text-muted-foreground hover:bg-card hover:text-foreground"
                   >
                     <X size={12} />
                   </button>
@@ -1548,121 +994,103 @@ export function BeskederThreadView({ data, schoolId }: BeskederThreadViewProps) 
               ))}
             </div>
           )}
-
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border/50 px-4 py-2.5">
-            <div className="inline-flex items-center gap-2">
+          <div
+            className={cn(
+              'overflow-hidden rounded-2xl border border-border bg-background transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/20',
+              sending && 'pointer-events-none',
+            )}
+            aria-busy={sending}
+          >
+            <WysiwygEditor
+              key={pendingHtml ? 'sending' : editorKey}
+              initialBBCode={pendingHtml ? '' : replyBody}
+              placeholder={t('beskeder.thread.replyPlaceholder')}
+              onBBCodeChange={(bbcode) => setReplyBody(bbcode)}
+              onSubmit={handleSend}
+              className="rounded-none border-0 bg-transparent shadow-none focus-within:border-0 focus-within:ring-0"
+              editableClassName="min-h-11 max-h-[min(40vh,18rem)] px-3.5 py-2.5 text-xl"
+            />
+            <div className="flex items-center gap-1.5 px-2 pb-2">
               {replyTargets.attachPostbackTarget && (
                 <>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    className="sr-only"
-                    onChange={handleFileSelect}
-                  />
+                  <input ref={fileInputRef} type="file" className="sr-only" onChange={handleFileSelect} tabIndex={-1} />
                   {uploadingFileName ? (
-                    <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
-                      <Loader2 size={14} className="animate-spin" />
-                      <span>{t('beskeder.thread.uploading', { fileName: uploadingFileName })}</span>
+                    <span className="inline-flex min-w-0 items-center gap-1.5 px-1.5 text-base text-muted-foreground">
+                      <Loader2 size={14} className="shrink-0 animate-spin" />
+                      <span className="truncate">{t('beskeder.thread.uploading', { fileName: uploadingFileName })}</span>
                     </span>
                   ) : (
                     <button
                       type="button"
-                      className="inline-flex items-center gap-1.5 rounded-md border border-input bg-background px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-[border-color,color,transform] duration-150 hover:border-foreground hover:text-foreground active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50"
                       onClick={() => fileInputRef.current?.click()}
                       title={t('beskeder.thread.attachFile')}
+                      aria-label={t('beskeder.thread.attachFile')}
                       disabled={!!pendingReaction || sending || removingIndex !== null}
+                      className="inline-flex size-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
                     >
-                      <Paperclip size={14} />
-                      <span>{t('beskeder.thread.attachFile')}</span>
+                      <Paperclip size={17} />
                     </button>
                   )}
                 </>
               )}
               <div
                 ref={notifyRef}
-                className="empty:hidden [&_select]:rounded-md [&_select]:border [&_select]:border-border [&_select]:bg-background [&_select]:px-2 [&_select]:py-1.5 [&_select]:text-sm [&_select]:text-foreground [&_select]:outline-none [&_select]:focus:border-primary [&_select]:focus:ring-2 [&_select]:focus:ring-primary/15"
+                className="min-w-0 empty:hidden [&_select]:h-8 [&_select]:max-w-48 [&_select]:rounded-full [&_select]:border [&_select]:border-border [&_select]:bg-card [&_select]:px-2.5 [&_select]:text-base [&_select]:text-muted-foreground [&_select]:outline-none [&_select]:focus:border-ring"
               />
-            </div>
-            <div className="ml-auto inline-flex items-center gap-2">
-              <span className="text-sm text-muted-foreground/60">
+              <span className="ml-auto hidden text-sm text-muted-foreground @min-[640px]:inline [@media(hover:none)]:hidden">
                 {t('beskeder.thread.keyboardHint')}
               </span>
               <button
                 type="button"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50"
                 onClick={handleSend}
-                disabled={!replyBody.trim() || sending || !!uploadingFileName || removingIndex !== null || !!pendingReaction}
-              >
-                <Send size={15} />
-                <span>{sending ? t('beskeder.thread.sending') : t('beskeder.thread.send')}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-        </div>
-      )}
-
-      {/* ── Lightbox (image + PDF) ───────────────────────── */}
-      {lightboxItem && (
-        <div
-          className="animate-[lightbox-fade-in_0.15s_ease-out] fixed inset-0 z-100 flex cursor-pointer items-center justify-center bg-[oklch(0_0_0/0.6)] backdrop-blur-sm"
-          onClick={() => setLightboxItem(null)}
-        >
-          <div
-            className={cn(
-              "animate-[lightbox-scale-in_0.2s_ease-out] flex cursor-default flex-col overflow-hidden rounded-xl bg-card shadow-[0_24px_80px_-12px_oklch(0_0_0/0.5),0_0_0_1px_oklch(1_0_0/0.08)]",
-              lightboxItem.kind === 'pdf'
-                ? 'w-[95vw] max-w-[1200px] h-[92vh]'
-                : 'max-h-[85vh] max-w-[min(85vw,900px)]',
-            )}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {lightboxItem.kind === 'pdf' ? (
-              <div className="flex-1 overflow-auto p-4 flex items-center justify-center min-h-0">
-                <PdfPreview url={lightboxItem.url} title={lightboxItem.name} />
-              </div>
-            ) : (
-              <img
-                src={lightboxItem.url}
-                alt={lightboxItem.name}
-                className="block max-h-[calc(85vh-3rem)] max-w-full object-contain bg-[oklch(0.12_0_0)]"
-              />
-            )}
-            <div className="flex min-h-11 items-center gap-2 border-t border-border/50 px-3 py-2">
-              {lightboxItem.kind === 'pdf'
-                ? <FileText size={15} className="shrink-0 text-[oklch(0.54_0.13_265)]" />
-                : <FileImage size={15} className="shrink-0 text-[oklch(0.59_0.11_215)]" />
-              }
-              <div className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium text-foreground">{lightboxItem.name}</span>
-                {(lightboxItem.sizeLabel || lightboxItem.ext) && (
-                  <span className="block text-xs font-medium uppercase tracking-[0.01em] text-muted-foreground">
-                    {lightboxItem.sizeLabel || lightboxItem.ext.toUpperCase()}
-                  </span>
+                disabled={!canSend}
+                title={t('beskeder.chat.sendShortcut')}
+                aria-label={t('beskeder.thread.send')}
+                className={cn(
+                  'ml-auto inline-flex size-9 shrink-0 items-center justify-center rounded-full transition-[background-color,color,transform] duration-150 active:scale-95 @min-[640px]:ml-1',
+                  canSend ? 'bg-primary text-primary-foreground hover:opacity-90' : 'bg-muted text-muted-foreground',
                 )}
-              </div>
-              <a
-                href={lightboxItem.url}
-                download={lightboxItem.name}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex size-8 items-center justify-center rounded-lg bg-transparent text-muted-foreground transition-[background-color,color] duration-150 hover:bg-accent/60 hover:text-foreground"
-                title="Download"
               >
-                <Download size={15} />
-              </a>
-              <button
-                type="button"
-                className="inline-flex size-8 items-center justify-center rounded-lg bg-transparent text-muted-foreground transition-[background-color,color] duration-150 hover:bg-accent/60 hover:text-foreground"
-                onClick={() => setLightboxItem(null)}
-                title={t('beskeder.thread.close')}
-              >
-                <X size={16} />
+                {sending ? <Loader2 size={16} className="animate-spin" /> : <SendHorizontal size={16} />}
               </button>
             </div>
           </div>
         </div>
-      )}
+      </div>
     </div>
+  ) : (
+    <div className="shrink-0 border-t border-border px-4 py-3 text-center text-base text-muted-foreground">
+      {error || t('beskeder.chat.repliesDisabled')}
+    </div>
+  );
+
+  return (
+    <>
+      <ChatShell
+        mode="thread"
+        rail={<FolderRail folders={folders} onSelect={selectFolderNative} onCompose={compose} />}
+        list={(
+          <ThreadListPane
+            schoolId={schoolId}
+            threads={snapshot?.threads ?? []}
+            studentsMap={studentsMap}
+            folders={folders}
+            currentFolderName={snapshot?.currentFolderName || t('beskeder.page.title')}
+            onSelectFolder={selectFolderNative}
+            onCompose={compose}
+            activeThreadId={activeThreadId}
+            snapshotMissing={!snapshot}
+          />
+        )}
+        main={(
+          <div className="flex min-h-0 flex-1 flex-col">
+            {header}
+            {log}
+            {composer}
+          </div>
+        )}
+      />
+      <Lightbox item={lightboxItem} onClose={() => setLightboxItem(null)} />
+    </>
   );
 }

@@ -9,6 +9,8 @@ interface WysiwygEditorProps {
   onBBCodeChange: (bbcode: string) => void;
   placeholder?: string;
   className?: string;
+  /** Classes for the editable area (overrides the default height/padding). */
+  editableClassName?: string;
   onSubmit?: () => void;
   /** Ref that receives a forceSyncAndGet function for external callers */
   syncRef?: RefObject<(() => string) | null>;
@@ -19,6 +21,7 @@ export function WysiwygEditor({
   onBBCodeChange,
   placeholder = 'Skriv her...',
   className,
+  editableClassName,
   onSubmit,
   syncRef,
 }: WysiwygEditorProps) {
@@ -202,6 +205,7 @@ export function WysiwygEditor({
             "[&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-6",
             "[&_ol]:my-1 [&_ol]:list-decimal [&_ol]:pl-6",
             "[&_li]:my-0.5",
+            editableClassName,
           )}
           contentEditable
           onInput={handleInput}
