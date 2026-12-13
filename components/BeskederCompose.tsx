@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'preact/hooks';
 import { ArrowLeft, X, Paperclip, Send, Loader2, Search, UserRound } from 'lucide-react';
 import { WysiwygEditor } from '@/components/WysiwygEditor';
+import { DraftRestoredNotice } from '@/components/DraftRestoredNotice';
+import { useComposeDraft } from '@/lib/use-message-drafts';
 import { type ComposeFormData, type ComposeRecipient, shouldSkipSignature } from '@/lib/beskeder-thread-parser';
 import { doPostBack, parseFormTokens } from '@/lib/beskeder-parser';
 import {
@@ -99,6 +101,22 @@ export function BeskederComposePage({ data, schoolId }: BeskederComposePageProps
   const noReplyRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const editorSyncRef = useRef<(() => string) | null>(null);
+  const [editorKey, setEditorKey] = useState(0);
+  // Draft autosave (survives session-expiry reloads); a restored "maybe sent"
+  // draft re-arms the Sendte-beskeder check before the next send.
+  const composeDraft = useComposeDraft({
+    initialTitle: data.currentTitle,
+    initialBody: data.currentBody,
+    title,
+    body: bodyBBCode,
+    onRestore: (nextTitle, nextBody, pending) => {
+      setTitle(nextTitle);
+      setBodyBBCode(nextBody);
+      setEditorKey((k) => k + 1);
+      pendingComposeCheckRef.current = pending ? { ...pending, rechecked: false } : null;
+    },
+  });
+  const { clear: clearComposeDraft, markComposeMaybeSent } = composeDraft;
 
   // Derive field names from native inputs
   const titleFieldName = data.nativeTitleInput.getAttribute('name') || '';
@@ -388,8 +406,11 @@ export function BeskederComposePage({ data, schoolId }: BeskederComposePageProps
   const goToSentMessage = useCallback(() => {
     // Signal BeskederPage to auto-open the first (newest) thread
     sessionStorage.setItem('bl-autoopen-thread', 'first');
-    window.location.href = `${window.location.origin}/lectio/${schoolId}/beskeder2.aspx?mappeid=-70`;
-  }, [schoolId]);
+    // Only called once the message is verified sent: drop the draft first.
+    void clearComposeDraft().finally(() => {
+      window.location.href = `${window.location.origin}/lectio/${schoolId}/beskeder2.aspx?mappeid=-70`;
+    });
+  }, [schoolId, clearComposeDraft]);
 
   const handleSend = useCallback(async () => {
     if (sending) return;
@@ -462,9 +483,10 @@ export function BeskederComposePage({ data, schoolId }: BeskederComposePageProps
       setError(t('beskeder.errors.sendNotSent'));
     } else {
       pendingComposeCheckRef.current = { subject: title, startedAt, rechecked: false };
+      markComposeMaybeSent(startedAt);
       setError(t('beskeder.errors.sendMaybeSent'));
     }
-  }, [sending, title, bodyBBCode, formState, formStateWithNoReply, sendTarget, titleFieldName, bodyFieldName, recipientsWithContext, verifyComposeLanded, goToSentMessage, t]);
+  }, [sending, title, bodyBBCode, formState, formStateWithNoReply, sendTarget, titleFieldName, bodyFieldName, recipientsWithContext, verifyComposeLanded, goToSentMessage, markComposeMaybeSent, t]);
 
   const handleRemoveRecipient = useCallback((targetAndArg: string) => {
     // Format: "eventTarget:eventArgument" (e.g. "s$m$...GV:DEL$0")
@@ -844,8 +866,10 @@ export function BeskederComposePage({ data, schoolId }: BeskederComposePageProps
           className="mt-4 [&_[contenteditable]]:min-h-72 [&_[contenteditable]]:max-h-[28rem] [&_[contenteditable]]:px-4 [&_[contenteditable]]:py-3.5 [&_[contenteditable]]:text-lg"
           id="bl-compose-editor"
         >
+          <DraftRestoredNotice draft={composeDraft} className="mb-2" />
           <WysiwygEditor
-            initialBBCode={data.currentBody}
+            key={editorKey}
+            initialBBCode={bodyBBCode}
             onBBCodeChange={setBodyBBCode}
             placeholder={t('beskeder.compose.bodyPlaceholder')}
             onSubmit={handleSend}

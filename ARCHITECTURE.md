@@ -39,7 +39,7 @@ betterlectio/
 │   ├── login.content.tsx     # Login page redesign
 │   ├── hide-flash.content.ts # FOUC prevention + CSS layer wrapping
 │   ├── elevfeedback-frame.content.ts # document_start chrome strip for Elevfeedback editor iframe
-│   ├── session-renew.content.ts # Blocks session timeout popup
+│   ├── session-renew.content.ts # Session dialogs + renewal; draft-aware expiry reload
 │   ├── redirect-forside.content.ts # Redirects default.aspx to forside.aspx
 │   └── background.ts         # Background service worker
 ├── components/               # UI components (AppSidebar, FindSkemaPage, etc.)
@@ -326,6 +326,7 @@ Remote mobile schedule writes use `sync_student_week(...)`; lesson-content write
 | `docs/message-editing-protocol.md` | Canonical native Lectio sent-message edit postbacks, field scoping, limits, and platform behavior                                                                                                |
 | `lib/iframe-post.ts`               | Hidden iframe POST utility, form token extraction, session expiry detection                                                                                                                      |
 | `lib/beskeder-submit.ts`           | Mutex-serialized submission. Thread list actions, thread reply/reaction edit postbacks, compose actions, and shared file upload/attachment operations. Message and assignment attachments use `lib/lectio-file-upload.ts`, which sanitizes only the multipart filename characters Lectio rejects while preserving bytes, MIME type, and extension. |
+| `lib/use-message-drafts.ts`        | Reply/compose draft autosave wrappers over `lib/use-draft.ts` (`browser.storage.local`, per school+student+thread, 7-day expiry, kept until a verified send; a restored "maybe sent" draft re-arms the pre-send re-check). Session expiry with a dirty draft renews in the background before any reload. |
 | `lib/message-reactions.ts`         | `blr1` encode/decode, strict carrier validation, portable sender/timestamp/occurrence locators, latest-per-actor aggregation, and safe carrier hiding                                            |
 | `lib/message-edit-audit.ts`        | Strict terminal Lectio edit-audit extraction, Copenhagen timestamp conversion, and localized relative/absolute edit-time formatting                                                              |
 

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'preact/hooks';
+import { useState, useEffect, useCallback, useMemo } from 'preact/hooks';
 import { createPortal } from 'preact/compat';
 import {
   X,
@@ -19,6 +19,8 @@ import {
 } from '@/lib/fravaer-parse';
 import { getHoldHue, getHoldDisplayName } from '@/lib/hold-mapping';
 import { keyEventRoot } from '@/lib/key-events';
+import { draftContext, useDraft } from '@/lib/use-draft';
+import { DraftRestoredNotice } from '@/components/DraftRestoredNotice';
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -39,6 +41,28 @@ export function FravaerEditSheet({ open, onOpenChange, record, onSaved }: Fravae
   const [selectedAarsag, setSelectedAarsag] = useState('');
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  /** editUrl `formData` was fetched for: the draft only binds to its own record. */
+  const [formFor, setFormFor] = useState<string | null>(null);
+
+  // Reason draft autosave per absence record (survives session-expiry reloads).
+  // Baseline = the form as Lectio returned it, so a draft that did land (the
+  // form now shows it) or one written against an older form state is dropped.
+  const draftBaseline = useMemo(
+    () => ({ aarsag: formData?.currentAarsag ?? '', note: formData?.currentNote ?? '' }),
+    [formData],
+  );
+  const reasonDraft = useDraft({
+    context: record?.editUrl ? draftContext('fravaer', record.editUrl) : null,
+    fields: { aarsag: selectedAarsag, note },
+    baseline: draftBaseline,
+    enabled: open && !!formData && !loading && !error && formFor === record?.editUrl,
+    onRestore: (fields) => {
+      if (formData?.availableAarsager.some((opt) => opt.value === fields.aarsag)) {
+        setSelectedAarsag(fields.aarsag ?? '');
+      }
+      setNote(fields.note ?? '');
+    },
+  });
 
   // Load form data when opened
   useEffect(() => {
@@ -52,6 +76,7 @@ export function FravaerEditSheet({ open, onOpenChange, record, onSaved }: Fravae
       .then(data => {
         if (data) {
           setFormData(data);
+          setFormFor(record.editUrl);
           setSelectedAarsag(data.currentAarsag);
           setNote(data.currentNote);
         } else {
@@ -81,12 +106,14 @@ export function FravaerEditSheet({ open, onOpenChange, record, onSaved }: Fravae
     try {
       const outcome = await submitEditReason(formData, selectedAarsag, note);
       if (outcome === 'landed') {
+        void reasonDraft.clear();
         toast.success(t('fravaerEditSheet.success'));
         onOpenChange(false);
         onSaved();
       } else if (outcome === 'unknown') {
         // May have been saved: refresh the list so the real state is shown.
         toast.warning(t('fravaerEditSheet.maybeSaved'));
+        reasonDraft.markMaybeSent();
         onSaved();
       } else {
         toast.error(t('fravaerEditSheet.saveError'));
@@ -96,7 +123,7 @@ export function FravaerEditSheet({ open, onOpenChange, record, onSaved }: Fravae
     } finally {
       setSubmitting(false);
     }
-  }, [formData, selectedAarsag, note, onOpenChange, onSaved]);
+  }, [formData, selectedAarsag, note, onOpenChange, onSaved, reasonDraft.clear, reasonDraft.markMaybeSent]);
 
   if (!open) return null;
 
@@ -179,6 +206,7 @@ export function FravaerEditSheet({ open, onOpenChange, record, onSaved }: Fravae
                       .then(data => {
                         if (data) {
                           setFormData(data);
+                          setFormFor(record.editUrl);
                           setSelectedAarsag(data.currentAarsag);
                           setNote(data.currentNote);
                         } else {
@@ -197,6 +225,7 @@ export function FravaerEditSheet({ open, onOpenChange, record, onSaved }: Fravae
 
           {formData && !loading && !error && (
             <div className="space-y-3">
+              <DraftRestoredNotice draft={reasonDraft} />
               {/* Reason select */}
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground" htmlFor="fravaer-aarsag">

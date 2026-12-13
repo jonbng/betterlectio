@@ -52,6 +52,10 @@ import { useTranslation, type TFunction } from '@/lib/i18n';
 
 import type { OpgaveEntry } from '@/components/OpgaverPage';
 import { keyEventRoot } from '@/lib/key-events';
+import { draftContext, useDraft } from '@/lib/use-draft';
+import { DraftRestoredNotice } from '@/components/DraftRestoredNotice';
+
+const EMPTY_COMMENT_DRAFT = { comment: '' };
 
 interface OpgaveDetailSheetProps {
   open: boolean;
@@ -170,6 +174,8 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
   const { t } = useTranslation();
   const isModal = viewMode === 'modal';
   const [detail, setDetail] = useState<OpgaveDetail | null>(null);
+  /** URL `detail` was fetched for: the comment draft only binds to its own assignment. */
+  const [detailUrl, setDetailUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [comment, setComment] = useState('');
@@ -185,6 +191,17 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
   const { studentsMap } = useSchoolStudents(schoolId);
   const { isPinned, togglePin } = useAssignmentPins(schoolId);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Comment draft autosave per assignment (survives session-expiry reloads).
+  const commentDraft = useDraft({
+    context: entry?.url ? draftContext('opgave', getExerciseIdFromUrl(entry.url) ?? entry.url) : null,
+    fields: { comment },
+    baseline: EMPTY_COMMENT_DRAFT,
+    enabled: open && !!entry?.url && detailUrl === entry.url && !!detail?.hasSubmissionForm,
+    onRestore: (fields) => {
+      setComment(fields.comment ?? '');
+      if (fields.comment) setSubmitFormOpen(true);
+    },
+  });
 
   const loadDetail = useCallback(async (url: string) => {
     setError(null);
@@ -192,6 +209,7 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
     try {
       const fetched = await fetchOpgaveDetail(url);
       setDetail(fetched);
+      setDetailUrl(url);
       const summary = summarizeTeacherReturn(fetched);
       cacheTeacherReturn(url, schoolId, summary);
       window.dispatchEvent(new CustomEvent('betterlectio:opgaveReturnUpdated', {
@@ -265,9 +283,11 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
         // form (so nothing is lost) but show the real state instead of a
         // failure that invites a duplicate hand-in.
         toast.warning(t('opgaveDetail.errors.maybeSent'));
+        commentDraft.markMaybeSent();
         loadDetail(entry.url);
       } else if (outcome === 'landed') {
         toast.success(t('opgaveDetail.success.entrySent'));
+        void commentDraft.clear();
         setComment('');
         setSelectedFile(null);
         setSubmitFormOpen(false);
@@ -554,6 +574,7 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
   // Identical markup in the sheet footer and the modal's submit section.
   const renderSubmitFields = () => (
     <>
+      <DraftRestoredNotice draft={commentDraft} />
       <textarea
         className="min-h-12 w-full resize-none rounded-md border border-border bg-background px-3 py-2 text-base text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-60"
         placeholder={t('opgaveDetail.submit.commentPlaceholder')}
