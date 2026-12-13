@@ -196,10 +196,11 @@ function openAssignment(deadline: TonightDeadline) {
 
 // ── Small pieces ──────────────────────────────────────────────────────
 
-function TickButton({ done, onToggle, label }: { done: boolean; onToggle: () => void; label: string }) {
+function TickButton({ done, onToggle, label, tourTarget }: { done: boolean; onToggle: () => void; label: string; tourTarget?: string }) {
   return (
     <button
       type="button"
+      data-tour={tourTarget}
       role="checkbox"
       aria-checked={done}
       aria-label={label}
@@ -450,6 +451,7 @@ function HomeworkRow({ item, done, onToggle, t }: { item: TonightHomework; done:
       <TickButton
         done={done}
         onToggle={onToggle}
+        tourTarget="homework-check"
         label={`${done ? t('forside.tonight.markNotDone') : t('forside.tonight.markDone')}: ${item.text}`}
       />
       <button

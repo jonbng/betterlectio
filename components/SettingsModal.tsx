@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { createPortal } from "preact/compat";
 import { browser } from "wxt/browser";
 import { safeGetManifest, safeRuntimeUrl } from "@/lib/safe-runtime";
@@ -7,21 +7,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import {
-  SidebarContent,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-} from "@/components/ui/sidebar";
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from "@/components/ui/breadcrumb";
 import { FeatureToggle } from "@/components/settings/FeatureToggle";
 import { SettingsSection } from "@/components/settings/SettingsSection";
 import { HoldMappingEditor } from "@/components/settings/HoldMappingEditor";
@@ -91,7 +76,25 @@ import {
   UserPlus,
   CalendarSync,
   Bell,
+  Compass,
+  Megaphone,
+  Search,
+  Settings2,
+  Lock,
 } from "lucide-react";
+import { makeT } from "@/lib/i18n/t";
+import { loadDictionary } from "@/lib/i18n/dictionaries";
+import {
+  SETTINGS_CATEGORIES,
+  findSettingEntry,
+  resolveSettingsSection,
+  searchSettings,
+  type SettingEntry,
+  type SettingsCategory,
+} from "@/lib/settings-registry";
+import { syncVersionInfo, type VersionInfo } from "@/lib/version-info";
+import { OPEN_WHATS_NEW_EVENT } from "@/lib/whats-new";
+import { TOUR_START_EVENT, TOUR_STATE_EVENT, readTourState, type TourStatus } from "@/lib/onboarding-tour";
 import { cn } from "@/lib/utils";
 import { DesignPlayground } from "@/components/DesignPlayground";
 import { ReferralShareCard } from "@/components/ReferralShareCard";
@@ -106,54 +109,30 @@ interface SettingsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onShowOnboarding?: () => void;
+  /** Category id (or a legacy alias such as `sidebar`) to open on. */
   initialSection?: string;
+  /** Registry id of one setting to scroll to and highlight (lib/settings-registry.ts). */
+  initialSetting?: string;
 }
 
+const CATEGORY_ICONS: Record<SettingsCategory, typeof Palette> = {
+  general: Settings2,
+  appearance: Palette,
+  schedule: Calendar,
+  navigation: PanelLeft,
+  subjects: GraduationCap,
+  notifications: Bell,
+  calendar: CalendarSync,
+  invite: UserPlus,
+  privacy: Lock,
+  sessions: Shield,
+  advanced: Wrench,
+  about: Info,
+};
 
-const VERSION_STORAGE_KEY = "betterlectio_version_info";
+/** Briefly marks the row a search result or deep link jumped to. */
+const HIGHLIGHT_CLASSES = ["ring-2", "ring-primary", "ring-inset", "bg-primary/5", "rounded-lg"];
 
-interface VersionInfo {
-  version: string;
-  firstInstalledAt: string;
-  lastUpdatedAt: string;
-}
-
-function getVersionInfo(currentVersion: string): VersionInfo {
-  try {
-    const stored = localStorage.getItem(VERSION_STORAGE_KEY);
-    if (stored) {
-      const info = JSON.parse(stored);
-      const firstInstalledAt = info.firstInstalledAt || info.installedAt || new Date().toISOString();
-
-      if (info.version === currentVersion) {
-        return {
-          version: currentVersion,
-          firstInstalledAt,
-          lastUpdatedAt: info.lastUpdatedAt || firstInstalledAt,
-        };
-      }
-
-      const updatedInfo: VersionInfo = {
-        version: currentVersion,
-        firstInstalledAt,
-        lastUpdatedAt: new Date().toISOString(),
-      };
-      localStorage.setItem(VERSION_STORAGE_KEY, JSON.stringify(updatedInfo));
-      return updatedInfo;
-    }
-  } catch {
-    // Ignore parse errors
-  }
-
-  const now = new Date().toISOString();
-  const newInfo: VersionInfo = {
-    version: currentVersion,
-    firstInstalledAt: now,
-    lastUpdatedAt: now,
-  };
-  localStorage.setItem(VERSION_STORAGE_KEY, JSON.stringify(newInfo));
-  return newInfo;
-}
 
 function formatDate(isoString: string): string {
   const date = new Date(isoString);
@@ -235,24 +214,30 @@ function getSchoolNameFromPage(): string | null {
   return el?.textContent?.trim() || null;
 }
 
-export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSection }: SettingsModalProps) {
-  const { t } = useTranslation();
-  const navItems = [
-    { id: "appearance", name: t('settings.nav.appearance'), icon: Palette },
-    { id: "sidebar", name: t('settings.nav.sidebar'), icon: PanelLeft },
-    { id: "subjects", name: t('settings.nav.subjects'), icon: GraduationCap },
-    { id: "calendar", name: t('settings.nav.calendar'), icon: CalendarSync },
-    { id: "notifications", name: t('settings.nav.notifications'), icon: Bell },
-    { id: "invite", name: "Inviter", icon: UserPlus },
-    { id: "sessions", name: t('settings.nav.sessions'), icon: Shield },
-    { id: "advanced", name: t('settings.nav.advanced'), icon: Wrench },
-    { id: "about", name: t('settings.nav.about'), icon: Info },
-  ];
+export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSection, initialSetting }: SettingsModalProps) {
+  const { t, locale } = useTranslation();
+  const categoryName = (id: SettingsCategory, translate: (key: never) => string = t as never) =>
+    translate((id === "navigation" ? "settings.nav.sidebar" : `settings.nav.${id}`) as never);
+  const navItems = SETTINGS_CATEGORIES.map((id) => ({
+    id,
+    name: categoryName(id),
+    summary: t(`settings.categorySummary.${id}` as never),
+    icon: CATEGORY_ICONS[id],
+  }));
   const version = safeGetManifest()?.version ?? '';
   const lectioVersion = (document.getElementById("s_m_VersionInfoLink") ?? document.getElementById("m_VersionInfoLink"))?.textContent?.replace(/^\s*Lectio\s+version\s*/i, "")?.trim() ?? null;
   const logoUrl = safeRuntimeUrl("/assets/logo-transparent.svg");
   const contentRef = useRef<HTMLDivElement>(null);
-  const [activeSection, setActiveSection] = useState("appearance");
+  const [activeSection, setActiveSection] = useState<SettingsCategory>("general");
+  const [query, setQuery] = useState("");
+  const [selectedResult, setSelectedResult] = useState(0);
+  const [pendingJump, setPendingJump] = useState<SettingEntry | null>(null);
+  const [dictionariesReady, setDictionariesReady] = useState(0);
+  const [tourStatus, setTourStatus] = useState<TourStatus | null>(() => {
+    try { return readTourState(localStorage)?.status ?? null; } catch { return null; }
+  });
+  const searchRef = useRef<HTMLInputElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const [versionInfo, setVersionInfo] = useState<VersionInfo | null>(null);
   const [settings, setSettings] = useState<FeatureSettings>(() => getSettings());
   const schoolId = getSchoolIdFromUrl();
@@ -268,20 +253,91 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
   const sessionsFetchedRef = useRef(false);
   const [deletingSessionIndex, setDeletingSessionIndex] = useState<number | null>(null);
 
+  // Deep links: `{ section }` (legacy ids like `sidebar` still work) and/or `{ setting }`.
   useEffect(() => {
-    if (open && initialSection && navItems.some((item) => item.id === initialSection)) {
-      setActiveSection(initialSection);
+    if (!open) return;
+    setQuery("");
+    const entry = findSettingEntry(initialSetting);
+    const section = resolveSettingsSection(initialSection) ?? entry?.category ?? null;
+    if (section) setActiveSection(section);
+    if (entry) setPendingJump(entry);
+  }, [open, initialSection, initialSetting]);
+
+  useEffect(() => {
+    const update = () => {
+      try { setTourStatus(readTourState(localStorage)?.status ?? null); } catch { /* ignore */ }
+    };
+    window.addEventListener(TOUR_STATE_EVENT, update);
+    if (open) update();
+    return () => window.removeEventListener(TOUR_STATE_EVENT, update);
+  }, [open]);
+
+  // Search covers every language: fetch the other dictionaries once the box is used.
+  const loadSearchDictionaries = () => {
+    for (const code of SUPPORTED_LOCALES) {
+      void loadDictionary(code).then((loaded) => { if (loaded) setDictionariesReady((n) => n + 1); });
     }
-  }, [open, initialSection]);
+  };
+
+  const searchResults = useMemo(() => {
+    if (!query.trim()) return [];
+    const resolvers = SUPPORTED_LOCALES.map((code) => makeT(code) as unknown as (key: never) => string);
+    return searchSettings(query, resolvers as never, {
+      includeDevOnly: SHOW_DESIGN_PLAYGROUND,
+      categoryLabel: (category) => resolvers.map((resolve) => categoryName(category, resolve)),
+    }).slice(0, 30);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, dictionariesReady, locale]);
+
+  useEffect(() => setSelectedResult(0), [query]);
+
+  const jumpTo = (entry: SettingEntry) => {
+    setQuery("");
+    setActiveSection(entry.category);
+    setPendingJump(entry);
+  };
+
+  // After switching category: scroll to the row, highlight it and focus its control.
+  useEffect(() => {
+    if (!open || !pendingJump || query) return;
+    let cancelled = false;
+    let attempts = 0;
+    const tryJump = () => {
+      if (cancelled) return;
+      const root = scrollRef.current;
+      const selector = (id: string) => `[data-setting-id="${CSS.escape(id)}"]`;
+      const row = root?.querySelector<HTMLElement>(selector(pendingJump.id))
+        ?? (pendingJump.fallbackId ? root?.querySelector<HTMLElement>(selector(pendingJump.fallbackId)) : null);
+      if (!row) {
+        // Some sections render after data loads (notifications, sessions).
+        if (attempts++ < 20) window.setTimeout(tryJump, 100);
+        else setPendingJump(null);
+        return;
+      }
+      const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      row.scrollIntoView({ block: "center", behavior: reduced ? "auto" : "smooth" });
+      row.classList.add(...HIGHLIGHT_CLASSES);
+      const control = row.querySelector<HTMLElement>('button, select, input, a[href], [role="switch"]');
+      control?.focus({ preventScroll: true });
+      // Not cleared on cleanup: it must outlive this effect (setPendingJump re-runs it).
+      window.setTimeout(() => row.classList.remove(...HIGHLIGHT_CLASSES), 1800);
+      setPendingJump(null);
+    };
+    const start = window.setTimeout(tryJump, 30);
+    return () => {
+      cancelled = true;
+      clearTimeout(start);
+    };
+  }, [open, pendingJump, activeSection, query]);
 
   const getPostHogDistinctId = () => {
     const profile = getCachedProfile();
     return profile?.studentId ? getDistinctId(profile.studentId) : null;
   };
 
-  // Get version info on mount
+  // Get version info on mount (shared with the "Hvad er nyt" logic, keeps previousVersion)
   useEffect(() => {
-    setVersionInfo(getVersionInfo(version));
+    setVersionInfo(syncVersionInfo(version));
   }, [version]);
 
   // Reload settings when modal opens
@@ -357,7 +413,19 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (searchRef.current && document.activeElement === searchRef.current && searchRef.current.value) {
+          setQuery("");
+          return;
+        }
         onOpenChange(false);
+        return;
+      }
+      // "/" or Ctrl/⌘+F jumps to the settings search.
+      const typing = document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement || document.activeElement instanceof HTMLSelectElement;
+      if ((e.key === "/" && !typing) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f")) {
+        e.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.select();
       }
     };
 
@@ -381,7 +449,8 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
 
   if (!open) return null;
 
-  const activeName = navItems.find((item) => item.id === activeSection)?.name ?? "Om";
+  const activeItem = navItems.find((item) => item.id === activeSection) ?? navItems[0];
+  const searching = query.trim().length > 0;
 
   const browserInfo = getBrowserInfo();
   const osInfo = getOSInfo();
@@ -550,7 +619,7 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
               </h1>
             </div>
 
-            <div className="grid gap-3">
+            <div data-setting-id="about-version" className="grid gap-3">
               <div className="flex items-center justify-between py-3 px-4 rounded-lg bg-muted/50">
                 <div className="flex items-center gap-3">
                   <div className="flex items-center justify-center size-8 rounded-md bg-primary/10">
@@ -776,6 +845,192 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
           </div>
         );
 
+      case "general":
+        return (
+          <div className="space-y-6">
+            <SettingsSection
+              title={t('settings.appearance.language')}
+              description={t('settings.appearance.languageDescription')}
+            >
+              <div data-setting-id="interface-language" className="px-4 py-3 flex items-center justify-between gap-4">
+                <Label htmlFor="interface-language" className="font-medium">
+                  {t('settings.appearance.language')}
+                </Label>
+                <select
+                  id="interface-language"
+                  value={settings.interface?.language ?? DEFAULT_LOCALE}
+                  onChange={(e) => {
+                    const v = (e.currentTarget as HTMLSelectElement).value;
+                    if (isSupportedLocale(v)) {
+                      handleSettingChange("interface", "language", v as LocaleCode);
+                    }
+                  }}
+                  className="h-9 w-44 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none cursor-pointer transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30 dark:hover:bg-input/50"
+                >
+                  {SUPPORTED_LOCALES.map((code) => (
+                    <option key={code} value={code}>
+                      {LOCALE_LABELS[code]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </SettingsSection>
+
+            <SettingsSection title={t('settings.advanced.behaviorTitle')}>
+              <div data-setting-id="behavior-activity-view" className="flex items-center justify-between gap-4 py-3 px-4">
+                <div className="space-y-0.5 pr-4">
+                  <Label className="font-medium">{t('settings.advanced.activityViewModeLabel')}</Label>
+                  <p className="text-sm text-muted-foreground">{t('settings.advanced.activityViewModeDescription')}</p>
+                </div>
+                <div
+                  role="radiogroup"
+                  aria-label={t('settings.advanced.activityViewModeLabel')}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-muted/40 p-1"
+                >
+                  {(['modal', 'sheet'] as const).map((mode) => {
+                    const active = (settings.behavior?.activityViewMode ?? 'modal') === mode;
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => handleSettingChange('behavior', 'activityViewMode', mode)}
+                        className={`cursor-pointer rounded-md px-3 py-1 text-sm font-medium transition-[background-color,color,box-shadow] duration-150 active:scale-[0.97] ${
+                          active
+                            ? 'bg-background text-foreground shadow-sm'
+                            : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        {t(`settings.advanced.activityViewMode.${mode}`)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div data-setting-id="behavior-opgave-view" className="flex items-center justify-between gap-4 py-3 px-4">
+                <div className="space-y-0.5 pr-4">
+                  <Label className="font-medium">{t('settings.advanced.opgaveViewModeLabel')}</Label>
+                  <p className="text-sm text-muted-foreground">{t('settings.advanced.opgaveViewModeDescription')}</p>
+                </div>
+                <div
+                  role="radiogroup"
+                  aria-label={t('settings.advanced.opgaveViewModeLabel')}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-muted/40 p-1"
+                >
+                  {(['modal', 'sheet'] as const).map((mode) => {
+                    const active = (settings.behavior?.opgaveViewMode ?? 'sheet') === mode;
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => handleSettingChange('behavior', 'opgaveViewMode', mode)}
+                        className={`cursor-pointer rounded-md px-3 py-1 text-sm font-medium transition-[background-color,color,box-shadow] duration-150 active:scale-[0.97] ${
+                          active
+                            ? 'bg-background text-foreground shadow-sm'
+                            : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        {t(`settings.advanced.opgaveViewMode.${mode}`)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <FeatureToggle
+                id="behavior-lastschool"
+                label={t('settings.advanced.lastSchoolLabel')}
+                description={t('settings.advanced.lastSchoolDescription')}
+                enabled={settings.behavior?.continueToLastSchool ?? true}
+                onChange={(v) => handleSettingChange('behavior', 'continueToLastSchool', v)}
+              />
+            </SettingsSection>
+
+            <SettingsSection title={t('settings.advanced.beskedTitle')}>
+              <FeatureToggle
+                id="behavior-messages"
+                label={t('settings.advanced.messagesLabel')}
+                description={t('settings.advanced.messagesDescription')}
+                enabled={settings.behavior?.messagesAutoRedirect ?? true}
+                onChange={(v) => handleSettingChange('behavior', 'messagesAutoRedirect', v)}
+              />
+              <FeatureToggle
+                id="behavior-signature"
+                label={t('settings.advanced.signatureLabel')}
+                description={t('settings.advanced.signatureDescription')}
+                enabled={settings.behavior?.disableSignature ?? false}
+                onChange={(v) => handleSettingChange('behavior', 'disableSignature', v)}
+              />
+            </SettingsSection>
+
+            <SettingsSection title={t('settings.general.guidesTitle')}>
+              <div data-setting-id="guide-tour" className="flex items-center justify-between gap-4 py-3 px-4">
+                <div className="space-y-0.5 pr-4">
+                  <Label className="font-medium">{t('settings.general.tourLabel')}</Label>
+                  <p className="text-sm text-muted-foreground">{t('settings.general.tourDescription')}</p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    const mode = tourStatus === 'paused' || tourStatus === 'active' ? 'resume' : 'restart';
+                    onOpenChange(false);
+                    window.dispatchEvent(new CustomEvent(TOUR_START_EVENT, { detail: { mode } }));
+                  }}
+                  className="cursor-pointer shrink-0"
+                >
+                  <Compass className="size-4" />
+                  {tourStatus === 'paused' || tourStatus === 'active'
+                    ? t('settings.general.tourResume')
+                    : tourStatus
+                      ? t('settings.general.tourRestart')
+                      : t('settings.general.tourStart')}
+                </Button>
+              </div>
+              {onShowOnboarding && (
+                <div data-setting-id="guide-welcome" className="flex items-center justify-between gap-4 py-3 px-4">
+                  <div className="space-y-0.5 pr-4">
+                    <Label className="font-medium">{t('settings.advanced.welcomeGuideLabel')}</Label>
+                    <p className="text-sm text-muted-foreground">{t('settings.advanced.welcomeGuideDescription')}</p>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      onOpenChange(false);
+                      onShowOnboarding();
+                    }}
+                    className="cursor-pointer shrink-0"
+                  >
+                    <Sparkles className="size-4" />
+                    {t('settings.advanced.welcomeGuideButton')}
+                  </Button>
+                </div>
+              )}
+              <div data-setting-id="guide-whats-new" className="flex items-center justify-between gap-4 py-3 px-4">
+                <div className="space-y-0.5 pr-4">
+                  <Label className="font-medium">{t('settings.general.whatsNewLabel')}</Label>
+                  <p className="text-sm text-muted-foreground">{t('settings.general.whatsNewDescription')}</p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    onOpenChange(false);
+                    window.dispatchEvent(new CustomEvent(OPEN_WHATS_NEW_EVENT));
+                  }}
+                  className="cursor-pointer shrink-0"
+                >
+                  <Megaphone className="size-4" />
+                  {t('settings.general.whatsNewButton')}
+                </Button>
+              </div>
+            </SettingsSection>
+          </div>
+        );
+
       case "appearance":
         return (
           <div className="space-y-6">
@@ -787,10 +1042,10 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
                   : t('settings.appearance.themeDescriptionDefault')
               }
             >
-              <div className="px-4 py-3 space-y-3">
+              <div data-setting-id="visual-theme" className="px-4 py-3 space-y-3">
                 <div className="flex items-center justify-between">
                   <Label className="font-medium">{t('settings.appearance.colorThemeLabel')}</Label>
-                  <div className="flex items-center gap-2">
+                  <div data-setting-id="visual-darkmode" className="flex items-center gap-2">
                     <Label htmlFor="visual-darkmode" className="text-sm text-muted-foreground cursor-pointer">
                       {t('settings.appearance.darkModeLabel')}
                     </Label>
@@ -858,34 +1113,6 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
               </div>
             </SettingsSection>
 
-            <SettingsSection
-              title={t('settings.appearance.language')}
-              description={t('settings.appearance.languageDescription')}
-            >
-              <div className="px-4 py-3 flex items-center justify-between gap-4">
-                <Label htmlFor="interface-language" className="font-medium">
-                  {t('settings.appearance.language')}
-                </Label>
-                <select
-                  id="interface-language"
-                  value={settings.interface?.language ?? DEFAULT_LOCALE}
-                  onChange={(e) => {
-                    const v = (e.currentTarget as HTMLSelectElement).value;
-                    if (isSupportedLocale(v)) {
-                      handleSettingChange("interface", "language", v as LocaleCode);
-                    }
-                  }}
-                  className="h-9 w-44 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none cursor-pointer transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30 dark:hover:bg-input/50"
-                >
-                  {SUPPORTED_LOCALES.map((code) => (
-                    <option key={code} value={code}>
-                      {LOCALE_LABELS[code]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </SettingsSection>
-
             <SettingsSection title={t('settings.appearance.forsideTitle')}>
               <FeatureToggle
                 id="forside-aktuel-info"
@@ -895,7 +1122,12 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
                 onChange={(v) => handleSettingChange('forside', 'showAktuelInfo', v)}
               />
             </SettingsSection>
+          </div>
+        );
 
+      case "schedule":
+        return (
+          <div className="space-y-6">
             <SettingsSection title={t('settings.appearance.scheduleTitle')}>
               <FeatureToggle
                 id="schedule-today"
@@ -997,7 +1229,7 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
                 enabled={settings.schedule?.workload ?? true}
                 onChange={(v) => handleSettingChange('schedule', 'workload', v)}
               />
-              <div className="flex items-center justify-between gap-4 py-3 px-4">
+              <div data-setting-id="schedule-hidden-holds" className="flex items-center justify-between gap-4 py-3 px-4">
                 <div className="space-y-0.5 pr-4">
                   <Label className="font-medium">{t('settings.appearance.hiddenHoldsLabel')}</Label>
                   <p className="text-sm text-muted-foreground">{t('settings.appearance.hiddenHoldsDescription')}</p>
@@ -1027,7 +1259,7 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
                   );
                 })()}
               </div>
-              <div className="flex items-center justify-between gap-4 py-3 px-4">
+              <div data-setting-id="schedule-day-notes" className="flex items-center justify-between gap-4 py-3 px-4">
                 <div className="space-y-0.5 pr-4">
                   <Label className="font-medium">{t('settings.appearance.dayNotesLabel')}</Label>
                   <p className="text-sm text-muted-foreground">{t('settings.appearance.dayNotesDescription')}</p>
@@ -1059,15 +1291,14 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
                 </div>
               </div>
             </SettingsSection>
-
           </div>
         );
 
-      case "sidebar":
+      case "navigation":
         return (
           <div className="space-y-6">
             <SettingsSection title={t('settings.sidebar.layoutTitle')} description={t('settings.sidebar.layoutDescription')}>
-              <div className="grid grid-cols-2 gap-3 px-4 py-4">
+              <div data-setting-id="nav-layout" className="grid grid-cols-2 gap-3 px-4 py-4">
                 {([
                   {
                     value: 'sidebar' as const,
@@ -1254,16 +1485,19 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
 
       case "subjects":
         return (
-          <HoldMappingEditor
-            hiddenSubjectKeys={settings.assignments.hiddenSubjectKeys}
-            onHiddenSubjectKeysChange={(keys) => handleSettingChange('assignments', 'hiddenSubjectKeys', keys)}
-          />
+          <div data-setting-id="subjects-editor">
+            <HoldMappingEditor
+              hiddenSubjectKeys={settings.assignments.hiddenSubjectKeys}
+              onHiddenSubjectKeysChange={(keys) => handleSettingChange('assignments', 'hiddenSubjectKeys', keys)}
+            />
+          </div>
         );
 
       case "calendar":
         return (
           <div className="space-y-6">
             <SettingsSection
+              settingId="calendar-feed"
               title={t('settings.calendar.title')}
               description={t('settings.calendar.description')}
             >
@@ -1279,8 +1513,9 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
         return (
           <div className="space-y-6">
             <SettingsSection
-              title="Inviter venner"
-              description="Del dit personlige link og få æren for at have inviteret dem."
+              settingId="invite-share"
+              title={t('settings.invite.title')}
+              description={t('settings.invite.description')}
             >
               <ReferralShareCard />
               {studentId && schoolId && (
@@ -1296,10 +1531,84 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
           </div>
         );
 
+      case "privacy":
+        return (
+          <div className="space-y-6">
+            <SettingsSection title={t('settings.advanced.privacyTitle')}>
+              <FeatureToggle
+                id="behavior-analytics"
+                label={t('settings.advanced.analyticsLabel')}
+                description={t('settings.advanced.analyticsDescription')}
+                enabled={settings.behavior?.analyticsOptOut ?? false}
+                onChange={(v) => handleSettingChange('behavior', 'analyticsOptOut', v)}
+              />
+            </SettingsSection>
+
+            <SettingsSection title={t('settings.advanced.dataTitle')}>
+              <FeatureToggle
+                id="behavior-offline-copy"
+                label={t('settings.advanced.offlineCopyLabel')}
+                description={t('settings.advanced.offlineCopyDescription')}
+                enabled={settings.behavior?.offlineCopy ?? true}
+                onChange={(v) => handleSettingChange('behavior', 'offlineCopy', v)}
+              />
+              <FeatureToggle
+                id="data-starred"
+                label={t('settings.advanced.starredLabel')}
+                description={t('settings.advanced.starredDescription', { count: String(starredCount) })}
+                enabled={settings.data?.starredPeople ?? false}
+                onChange={(v) => handleSettingChange('data', 'starredPeople', v)}
+              />
+              <FeatureToggle
+                id="data-recents"
+                label={t('settings.advanced.recentsLabel')}
+                description={t('settings.advanced.recentsDescription', { count: String(recentsCount) })}
+                enabled={settings.data?.recentSearches ?? false}
+                onChange={(v) => handleSettingChange('data', 'recentSearches', v)}
+              />
+            </SettingsSection>
+
+            <SettingsSection title={t('settings.advanced.cacheTitle')} description={t('settings.advanced.cacheDescription')}>
+              <div data-setting-id="cache-pictures" className="flex items-center justify-between py-3 px-4">
+                <div className="space-y-0.5">
+                  <Label className="font-medium">{t('settings.advanced.clearPictureCacheLabel')}</Label>
+                  <p className="text-sm text-muted-foreground">
+                    {t('settings.advanced.clearPictureCacheDescription')}
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleClearPictureCache}
+                  className="cursor-pointer"
+                >
+                  {t('settings.advanced.clearPictureCacheButton')}
+                </Button>
+              </div>
+              <div data-setting-id="cache-clear-all" className="flex items-center justify-between py-3 px-4">
+                <div className="space-y-0.5">
+                  <Label className="font-medium">{t('settings.advanced.clearAllDataLabel')}</Label>
+                  <p className="text-sm text-muted-foreground">
+                    {t('settings.advanced.clearAllDataDescription')}
+                  </p>
+                </div>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  onClick={handleClearAllData}
+                  className="cursor-pointer"
+                >
+                  {t('settings.advanced.clearAllDataButton')}
+                </Button>
+              </div>
+            </SettingsSection>
+          </div>
+        );
+
       case "sessions":
         return (
           <div className="space-y-6">
-            <SettingsSection title={t('settings.sessions.title')} description={t('settings.sessions.description')}>
+            <SettingsSection settingId="sessions-list" title={t('settings.sessions.title')} description={t('settings.sessions.description')}>
               {sessionsLoading ? (
                 <div className="flex items-center gap-2 px-4 py-6 text-sm text-muted-foreground">
                   <Loader2 className="size-4 animate-spin" />
@@ -1408,75 +1717,6 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
         return (
           <div className="space-y-6">
             <SettingsSection title={t('settings.advanced.behaviorTitle')}>
-              <div className="flex items-center justify-between gap-4 py-3 px-4">
-                <div className="space-y-0.5 pr-4">
-                  <Label className="font-medium">{t('settings.advanced.activityViewModeLabel')}</Label>
-                  <p className="text-sm text-muted-foreground">{t('settings.advanced.activityViewModeDescription')}</p>
-                </div>
-                <div
-                  role="radiogroup"
-                  aria-label={t('settings.advanced.activityViewModeLabel')}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-muted/40 p-1"
-                >
-                  {(['modal', 'sheet'] as const).map((mode) => {
-                    const active = (settings.behavior?.activityViewMode ?? 'modal') === mode;
-                    return (
-                      <button
-                        key={mode}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        onClick={() => handleSettingChange('behavior', 'activityViewMode', mode)}
-                        className={`cursor-pointer rounded-md px-3 py-1 text-sm font-medium transition-[background-color,color,box-shadow] duration-150 active:scale-[0.97] ${
-                          active
-                            ? 'bg-background text-foreground shadow-sm'
-                            : 'text-muted-foreground hover:text-foreground'
-                        }`}
-                      >
-                        {t(`settings.advanced.activityViewMode.${mode}`)}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-              <div className="flex items-center justify-between gap-4 py-3 px-4">
-                <div className="space-y-0.5 pr-4">
-                  <Label className="font-medium">{t('settings.advanced.opgaveViewModeLabel')}</Label>
-                  <p className="text-sm text-muted-foreground">{t('settings.advanced.opgaveViewModeDescription')}</p>
-                </div>
-                <div
-                  role="radiogroup"
-                  aria-label={t('settings.advanced.opgaveViewModeLabel')}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-muted/40 p-1"
-                >
-                  {(['modal', 'sheet'] as const).map((mode) => {
-                    const active = (settings.behavior?.opgaveViewMode ?? 'sheet') === mode;
-                    return (
-                      <button
-                        key={mode}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        onClick={() => handleSettingChange('behavior', 'opgaveViewMode', mode)}
-                        className={`cursor-pointer rounded-md px-3 py-1 text-sm font-medium transition-[background-color,color,box-shadow] duration-150 active:scale-[0.97] ${
-                          active
-                            ? 'bg-background text-foreground shadow-sm'
-                            : 'text-muted-foreground hover:text-foreground'
-                        }`}
-                      >
-                        {t(`settings.advanced.opgaveViewMode.${mode}`)}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-              <FeatureToggle
-                id="behavior-messages"
-                label={t('settings.advanced.messagesLabel')}
-                description={t('settings.advanced.messagesDescription')}
-                enabled={settings.behavior?.messagesAutoRedirect ?? true}
-                onChange={(v) => handleSettingChange('behavior', 'messagesAutoRedirect', v)}
-              />
               <FeatureToggle
                 id="behavior-instant-navigation"
                 label={t('settings.advanced.instantNavLabel')}
@@ -1484,62 +1724,11 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
                 enabled={settings.behavior?.instantNavigation ?? false}
                 onChange={(v) => handleSettingChange('behavior', 'instantNavigation', v)}
               />
-              <FeatureToggle
-                id="behavior-offline-copy"
-                label={t('settings.advanced.offlineCopyLabel')}
-                description={t('settings.advanced.offlineCopyDescription')}
-                enabled={settings.behavior?.offlineCopy ?? true}
-                onChange={(v) => handleSettingChange('behavior', 'offlineCopy', v)}
-              />
-              <FeatureToggle
-                id="behavior-lastschool"
-                label={t('settings.advanced.lastSchoolLabel')}
-                description={t('settings.advanced.lastSchoolDescription')}
-                enabled={settings.behavior?.continueToLastSchool ?? true}
-                onChange={(v) => handleSettingChange('behavior', 'continueToLastSchool', v)}
-              />
-            </SettingsSection>
-
-            <SettingsSection title={t('settings.advanced.dataTitle')}>
-              <FeatureToggle
-                id="data-starred"
-                label={t('settings.advanced.starredLabel')}
-                description={t('settings.advanced.starredDescription', { count: String(starredCount) })}
-                enabled={settings.data?.starredPeople ?? false}
-                onChange={(v) => handleSettingChange('data', 'starredPeople', v)}
-              />
-              <FeatureToggle
-                id="data-recents"
-                label={t('settings.advanced.recentsLabel')}
-                description={t('settings.advanced.recentsDescription', { count: String(recentsCount) })}
-                enabled={settings.data?.recentSearches ?? false}
-                onChange={(v) => handleSettingChange('data', 'recentSearches', v)}
-              />
-            </SettingsSection>
-
-            <SettingsSection title={t('settings.advanced.beskedTitle')}>
-              <FeatureToggle
-                id="behavior-signature"
-                label={t('settings.advanced.signatureLabel')}
-                description={t('settings.advanced.signatureDescription')}
-                enabled={settings.behavior?.disableSignature ?? false}
-                onChange={(v) => handleSettingChange('behavior', 'disableSignature', v)}
-              />
-            </SettingsSection>
-
-            <SettingsSection title={t('settings.advanced.privacyTitle')}>
-              <FeatureToggle
-                id="behavior-analytics"
-                label={t('settings.advanced.analyticsLabel')}
-                description={t('settings.advanced.analyticsDescription')}
-                enabled={settings.behavior?.analyticsOptOut ?? false}
-                onChange={(v) => handleSettingChange('behavior', 'analyticsOptOut', v)}
-              />
             </SettingsSection>
 
             {SHOW_DESIGN_PLAYGROUND && (
               <SettingsSection title={t('settings.advanced.designSystemTitle')}>
-                <div className="flex items-center justify-between py-3 px-4">
+                <div data-setting-id="design-playground" className="flex items-center justify-between py-3 px-4">
                   <div className="space-y-0.5">
                     <Label className="font-medium">{t('settings.advanced.designSystemPlaygroundLabel')}</Label>
                     <p className="text-sm text-muted-foreground">
@@ -1559,68 +1748,8 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
               </SettingsSection>
             )}
 
-            <SettingsSection title={t('settings.advanced.cacheTitle')} description={t('settings.advanced.cacheDescription')}>
-              <div className="flex items-center justify-between py-3 px-4">
-                <div className="space-y-0.5">
-                  <Label className="font-medium">{t('settings.advanced.clearPictureCacheLabel')}</Label>
-                  <p className="text-sm text-muted-foreground">
-                    {t('settings.advanced.clearPictureCacheDescription')}
-                  </p>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleClearPictureCache}
-                  className="cursor-pointer"
-                >
-                  {t('settings.advanced.clearPictureCacheButton')}
-                </Button>
-              </div>
-              <div className="flex items-center justify-between py-3 px-4">
-                <div className="space-y-0.5">
-                  <Label className="font-medium">{t('settings.advanced.clearAllDataLabel')}</Label>
-                  <p className="text-sm text-muted-foreground">
-                    {t('settings.advanced.clearAllDataDescription')}
-                  </p>
-                </div>
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  onClick={handleClearAllData}
-                  className="cursor-pointer"
-                >
-                  {t('settings.advanced.clearAllDataButton')}
-                </Button>
-              </div>
-            </SettingsSection>
-
-            {onShowOnboarding && (
-              <SettingsSection title={t('settings.advanced.welcomeGuideTitle')}>
-                <div className="flex items-center justify-between py-3 px-4">
-                  <div className="space-y-0.5">
-                    <Label className="font-medium">{t('settings.advanced.welcomeGuideLabel')}</Label>
-                    <p className="text-sm text-muted-foreground">
-                      {t('settings.advanced.welcomeGuideDescription')}
-                    </p>
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      onOpenChange(false);
-                      onShowOnboarding();
-                    }}
-                    className="cursor-pointer"
-                  >
-                    <Sparkles className="size-4 mr-1.5" />
-                    {t('settings.advanced.welcomeGuideButton')}
-                  </Button>
-                </div>
-              </SettingsSection>
-            )}
-
             <SettingsSection title={t('settings.advanced.resetTitle')} description={t('settings.advanced.resetDescription')}>
-              <div className="flex items-center justify-between py-3 px-4">
+              <div data-setting-id="reset-settings" className="flex items-center justify-between py-3 px-4">
                 <div className="space-y-0.5">
                   <Label className="font-medium">{t('settings.advanced.resetLabel')}</Label>
                   <p className="text-sm text-muted-foreground">
@@ -1676,51 +1805,148 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
           <X className="size-5" />
         </button>
 
-        <div className="settings-modal flex items-stretch min-h-0 h-full w-full">
-          <aside className="w-64 shrink-0 border-r py-4 bg-sidebar text-sidebar-foreground">
-            <SidebarContent className="overflow-hidden">
-              <SidebarGroup>
-                <SidebarGroupContent>
-                  <SidebarMenu>
-                    {navItems.map((item) => (
-                      <SidebarMenuItem key={item.id}>
-                        <SidebarMenuButton
-                          isActive={item.id === activeSection}
-                          onClick={() => setActiveSection(item.id)}
-                          className="cursor-pointer h-11! text-base!"
-                        >
-                          <item.icon className="size-[18px]!" />
-                          <span>{item.name}</span>
-                        </SidebarMenuButton>
-                      </SidebarMenuItem>
-                    ))}
-                  </SidebarMenu>
-                </SidebarGroupContent>
-              </SidebarGroup>
-            </SidebarContent>
+        <div className="settings-modal flex min-h-0 h-full w-full flex-col sm:flex-row sm:items-stretch">
+          <aside className="flex shrink-0 flex-col border-b bg-sidebar text-sidebar-foreground sm:w-60 sm:border-b-0 sm:border-r">
+            <div className="px-3 pb-2 pt-4 pr-12 sm:pr-3">
+              <label htmlFor="bl-settings-search" className="sr-only">{t('settings.search.label')}</label>
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                <input
+                  ref={searchRef}
+                  id="bl-settings-search"
+                  type="search"
+                  role="combobox"
+                  aria-expanded={searching}
+                  aria-controls="bl-settings-results"
+                  aria-activedescendant={searching && searchResults[selectedResult] ? `bl-settings-result-${searchResults[selectedResult].entry.id}` : undefined}
+                  aria-describedby="bl-settings-search-hint"
+                  autoComplete="off"
+                  spellcheck={false}
+                  value={query}
+                  placeholder={t('settings.search.placeholder')}
+                  onFocus={loadSearchDictionaries}
+                  onInput={(e) => setQuery((e.currentTarget as HTMLInputElement).value)}
+                  onKeyDown={(e) => {
+                    if (!searching) return;
+                    if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      setSelectedResult((i) => Math.min(i + 1, Math.max(0, searchResults.length - 1)));
+                    } else if (e.key === "ArrowUp") {
+                      e.preventDefault();
+                      setSelectedResult((i) => Math.max(0, i - 1));
+                    } else if (e.key === "Enter") {
+                      const hit = searchResults[selectedResult];
+                      if (hit) {
+                        e.preventDefault();
+                        jumpTo(hit.entry);
+                      }
+                    }
+                  }}
+                  className="h-9 w-full rounded-md border border-input bg-background pl-8 pr-8 text-sm text-foreground shadow-xs outline-none transition-[color,box-shadow] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-search-cancel-button]:hidden"
+                />
+                {query && (
+                  <button
+                    type="button"
+                    onClick={() => { setQuery(""); searchRef.current?.focus(); }}
+                    aria-label={t('settings.search.clear')}
+                    className="absolute right-1 top-1/2 inline-flex size-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                )}
+              </div>
+              <p id="bl-settings-search-hint" className="sr-only">{t('settings.search.keyboardHint')}</p>
+            </div>
+            <nav aria-label={t('settings.breadcrumb')} className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden px-2 pb-2 [scrollbar-width:thin] sm:overflow-y-auto sm:overflow-x-hidden sm:pb-4">
+              <ul className="m-0 flex list-none gap-0.5 p-0 sm:flex-col">
+                {navItems.map((item) => {
+                  const current = !searching && item.id === activeSection;
+                  return (
+                    <li key={item.id} className="shrink-0">
+                      <button
+                        type="button"
+                        aria-current={current ? "page" : undefined}
+                        onClick={() => { setQuery(""); setActiveSection(item.id); scrollRef.current?.scrollTo({ top: 0 }); }}
+                        className={cn(
+                          "flex h-10 w-full cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 text-left text-base transition-[background-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          current
+                            ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                            : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground",
+                        )}
+                      >
+                        <item.icon className="size-[18px] shrink-0 opacity-80" aria-hidden="true" />
+                        <span>{item.name}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </nav>
           </aside>
 
           <main className="settings-modal-main flex flex-1 min-h-0 flex-col overflow-hidden">
-            <header className="flex h-12 shrink-0 items-center gap-2 border-b mt-4">
-              <div className="flex items-center gap-2 px-6">
-                <Breadcrumb>
-                  <BreadcrumbList className="text-base">
-                    <BreadcrumbItem>
-                      <span className="text-muted-foreground">
-                        {t('settings.breadcrumb')}
-                      </span>
-                    </BreadcrumbItem>
-                    <BreadcrumbSeparator />
-                    <BreadcrumbItem>
-                      <BreadcrumbPage>{activeName}</BreadcrumbPage>
-                    </BreadcrumbItem>
-                  </BreadcrumbList>
-                </Breadcrumb>
-              </div>
+            <header className="shrink-0 border-b px-6 pb-3 pt-4 pr-14">
+              <h2 id="settings-title" className="m-0 text-lg font-semibold text-foreground">
+                {searching ? t('settings.search.resultsTitle') : activeItem.name}
+              </h2>
+              <p className="m-0 mt-0.5 text-sm text-muted-foreground" aria-live="polite">
+                {searching
+                  ? searchResults.length === 1
+                    ? t('settings.search.resultsCountOne')
+                    : t('settings.search.resultsCount', { count: String(searchResults.length) })
+                  : activeItem.summary}
+              </p>
             </header>
 
-            <div className="settings-modal-scroll flex flex-1 min-h-0 flex-col gap-4 p-6 overflow-y-auto overscroll-contain">
-              {renderContent()}
+            <div ref={scrollRef} className="settings-modal-scroll flex flex-1 min-h-0 flex-col gap-4 p-6 overflow-y-auto overscroll-contain">
+              {searching ? (
+                searchResults.length === 0 ? (
+                  <div className="py-10 text-center">
+                    <Search className="mx-auto size-6 text-muted-foreground" aria-hidden="true" />
+                    <p className="m-0 mt-3 text-sm font-medium text-foreground">{t('settings.search.noResults', { query: query.trim() })}</p>
+                    <p className="m-0 mt-1 text-sm text-muted-foreground">{t('settings.search.noResultsHint')}</p>
+                  </div>
+                ) : (
+                  <ul id="bl-settings-results" role="listbox" aria-label={t('settings.search.resultsTitle')} className="m-0 list-none space-y-1 p-0">
+                    {searchResults.map(({ entry }, index) => {
+                      const Icon = CATEGORY_ICONS[entry.category];
+                      const selected = index === selectedResult;
+                      return (
+                        <li
+                          key={entry.id}
+                          id={`bl-settings-result-${entry.id}`}
+                          role="option"
+                          aria-selected={selected}
+                          onMouseEnter={() => setSelectedResult(index)}
+                          onClick={() => jumpTo(entry)}
+                          className={cn(
+                            "flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 transition-[background-color,border-color] duration-100",
+                            selected ? "border-primary/40 bg-primary/5" : "border-transparent hover:bg-muted/60",
+                          )}
+                        >
+                          <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                            <Icon className="size-4" aria-hidden="true" />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm font-medium text-foreground">{t(entry.label)}</span>
+                            {entry.description && (
+                              <span className="mt-0.5 block truncate text-sm text-muted-foreground">
+                                {t(entry.description, { count: "" }).replace(/\s*\(\s*\w*\s*\)\s*$/, "")}
+                              </span>
+                            )}
+                          </span>
+                          <span className="mt-0.5 shrink-0 text-xs text-muted-foreground">
+                            {categoryName(entry.category)}
+                            {entry.section ? ` › ${t(entry.section)}` : ""}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )
+              ) : (
+                renderContent()
+              )}
             </div>
           </main>
         </div>

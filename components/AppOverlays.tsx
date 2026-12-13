@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { getCachedProfile } from '@/lib/profile-cache';
 import { getSettings, updateSetting } from '@/lib/settings-storage';
 import { SettingsModal } from './SettingsModal';
@@ -12,6 +12,8 @@ import { FravaerEditSheet } from './FravaerEditSheet';
 import { CommandPalette } from './CommandPalette';
 import type { FravaerRecord } from '@/lib/fravaer-parse';
 import { OPEN_ABSENCE_EDIT_EVENT, fetchAndCacheScheduleAbsence } from '@/lib/schedule-absence';
+import { OnboardingTour } from './OnboardingTour';
+import { readTourState, startTour, writeTourState } from '@/lib/onboarding-tour';
 
 const WELCOME_STORAGE_KEY = 'bl-welcome-popup-seen-v1';
 const LEGACY_WELCOME_STORAGE_KEY = 'il-welcome-popup-seen-v1';
@@ -25,7 +27,10 @@ export function AppOverlays() {
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<string>();
+  const [settingsSetting, setSettingsSetting] = useState<string>();
   const [welcomeOpen, setWelcomeOpen] = useState(false);
+  // True when the wizard opened by itself (first run), not from Settings.
+  const welcomeFirstRunRef = useRef(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [activityUrl, setActivityUrl] = useState<string | null>(null);
   const [activityViewMode, setActivityViewMode] = useState<'modal' | 'sheet'>(
@@ -45,8 +50,9 @@ export function AppOverlays() {
 
   useEffect(() => {
     const openSettings = (event: Event) => {
-      const section = (event as CustomEvent<{ section?: string }>).detail?.section;
-      setSettingsSection(section);
+      const detail = (event as CustomEvent<{ section?: string; setting?: string }>).detail;
+      setSettingsSection(detail?.section);
+      setSettingsSetting(detail?.setting);
       setSettingsOpen(true);
     };
     const openActivity = (event: Event) => {
@@ -101,8 +107,12 @@ export function AppOverlays() {
     try {
       const seen = (localStorage.getItem(WELCOME_STORAGE_KEY) ?? localStorage.getItem(LEGACY_WELCOME_STORAGE_KEY)) === 'true';
       if (!localStorage.getItem(WELCOME_STORAGE_KEY) && seen) localStorage.setItem(WELCOME_STORAGE_KEY, 'true');
-      if (!seen) setWelcomeOpen(true);
+      if (!seen) {
+        welcomeFirstRunRef.current = true;
+        setWelcomeOpen(true);
+      }
     } catch {
+      welcomeFirstRunRef.current = true;
       setWelcomeOpen(true);
     }
 
@@ -122,9 +132,17 @@ export function AppOverlays() {
     };
   }, []);
 
-  const closeWelcome = () => {
+  const closeWelcome = (startFirstRunTour = false) => {
     setWelcomeOpen(false);
     try { localStorage.setItem(WELCOME_STORAGE_KEY, 'true'); } catch { /* non-critical */ }
+    // After the first-run wizard, the "try it" tour takes over. Written before
+    // the wizard may reload the page (layout change), so it resumes after.
+    if (startFirstRunTour && welcomeFirstRunRef.current) {
+      try {
+        if (!readTourState(localStorage)) writeTourState(localStorage, startTour());
+      } catch { /* non-critical */ }
+    }
+    welcomeFirstRunRef.current = false;
   };
 
   const closeActivity = useCallback((open: boolean) => {
@@ -149,14 +167,19 @@ export function AppOverlays() {
         open={settingsOpen}
         onOpenChange={(open) => {
           setSettingsOpen(open);
-          if (!open) setSettingsSection(undefined);
+          if (!open) {
+            setSettingsSection(undefined);
+            setSettingsSetting(undefined);
+          }
         }}
-        onShowOnboarding={() => setWelcomeOpen(true)}
+        onShowOnboarding={() => { welcomeFirstRunRef.current = false; setWelcomeOpen(true); }}
         initialSection={settingsSection}
+        initialSetting={settingsSetting}
       />
+      <OnboardingTour settingsOpen={settingsOpen} />
       <OnboardingWizard
         open={welcomeOpen}
-        onClose={closeWelcome}
+        onClose={() => closeWelcome(true)}
         schoolId={schoolId}
         studentId={profile?.studentId ?? null}
         portalTarget={portalTarget}

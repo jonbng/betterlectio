@@ -584,6 +584,7 @@ export function LektierPage({ entries }: LektierPageProps) {
                         <div className="flex items-center gap-3 p-4">
                           <button
                             type="button"
+                            data-tour="homework-check"
                             onClick={() => toggleDone(entry)}
                             aria-label={isDone ? t('lektierPage.markNotDone') : t('lektierPage.markDone')}
                             className={cn(

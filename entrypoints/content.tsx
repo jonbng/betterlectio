@@ -105,6 +105,7 @@ import {
 import { initBrickTooltips } from "@/lib/brick-tooltip";
 import { FeedbackWidget } from "@/components/FeedbackWidget";
 import { AnnouncementHost } from "@/components/AnnouncementHost";
+import { ProductPromptsHost } from "@/components/ProductPromptsHost";
 import {
   ExtensionHealthAnnouncement,
   ExtensionHealthProvider,
@@ -339,6 +340,7 @@ function DashboardExtras() {
       <MobileAppDrawer />
       <MobileAppInvitePopup />
       <AnnouncementHost />
+      <ProductPromptsHost />
       <ExtensionHealthProvider>
         <FeedbackWidget
           schoolId={profile?.schoolId}
