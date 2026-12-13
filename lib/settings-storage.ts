@@ -1,4 +1,5 @@
 import * as z from './settings-schema';
+import { sanitizeForsideLayout, type ForsideCardLayout } from './forside-layout';
 import { syncOptOutToExtensionStorage } from '@/lib/posthog';
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES, isSupportedLocale } from '@/lib/i18n/locales';
 import { setLocale } from '@/lib/i18n/state';
@@ -40,10 +41,24 @@ const BehaviorSettingsSchema = z.object({
   opgaveViewMode: z.enumOf(['modal', 'sheet']).default('sheet'),
   /** Beta: swap allowlisted read-only pages in place instead of reloading. */
   instantNavigation: z.boolean().default(false),
+  /**
+   * Keep a local copy of key pages (schedule, lektier, opgaver, karakterer,
+   * fravær) for at most 7 days and show it, clearly labelled, when Lectio
+   * is down or the student is offline (lib/offline-copy).
+   */
+  offlineCopy: z.boolean().default(true),
 });
+
+/**
+ * Customised forside card order/visibility (lib/forside-layout.ts). `null`
+ * = default layout. Lenient so a malformed synced value can never make the
+ * whole settings blob fail to parse; ids are sanitized and bounded.
+ */
+const ForsideCardLayoutSchema = z.lenient<ForsideCardLayout | null>((input) => sanitizeForsideLayout(input));
 
 const ForsideSettingsSchema = z.object({
   showAktuelInfo: z.boolean().default(true),
+  cardLayout: ForsideCardLayoutSchema,
 });
 
 const AssignmentSettingsSchema = z.object({
@@ -272,6 +287,8 @@ export function clearAllData(): void {
 
     // Also remove version info
     localStorage.removeItem('betterlectio_version_info');
+    // Saved page copies (instant navigation + offline last good copy).
+    if (typeof indexedDB !== 'undefined') indexedDB.deleteDatabase('bl-instant-nav');
   } catch {
     // Ignore errors
   }
@@ -353,7 +370,10 @@ export function applySettingsSideEffects(
     window.dispatchEvent(new CustomEvent('betterlectio:dayNotesModeChanged'));
   }
 
-  if (prev.forside?.showAktuelInfo !== next.forside?.showAktuelInfo) {
+  if (
+    prev.forside?.showAktuelInfo !== next.forside?.showAktuelInfo ||
+    JSON.stringify(prev.forside?.cardLayout ?? null) !== JSON.stringify(next.forside?.cardLayout ?? null)
+  ) {
     changed = true;
     window.dispatchEvent(new CustomEvent('betterlectio:forsideSettingsChanged'));
   }
@@ -361,6 +381,11 @@ export function applySettingsSideEffects(
   if (JSON.stringify(prev.assignments) !== JSON.stringify(next.assignments)) {
     changed = true;
     window.dispatchEvent(new CustomEvent('betterlectio:opgaverSettingsChanged'));
+  }
+
+  if ((prev.behavior?.offlineCopy ?? true) !== (next.behavior?.offlineCopy ?? true)) {
+    changed = true;
+    window.dispatchEvent(new CustomEvent('betterlectio:offlineCopyToggled'));
   }
 
   if (prev.behavior?.analyticsOptOut !== next.behavior?.analyticsOptOut) {

@@ -1419,6 +1419,13 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
                 onChange={(v) => handleSettingChange('behavior', 'instantNavigation', v)}
               />
               <FeatureToggle
+                id="behavior-offline-copy"
+                label={t('settings.advanced.offlineCopyLabel')}
+                description={t('settings.advanced.offlineCopyDescription')}
+                enabled={settings.behavior?.offlineCopy ?? true}
+                onChange={(v) => handleSettingChange('behavior', 'offlineCopy', v)}
+              />
+              <FeatureToggle
                 id="behavior-lastschool"
                 label={t('settings.advanced.lastSchoolLabel')}
                 description={t('settings.advanced.lastSchoolDescription')}

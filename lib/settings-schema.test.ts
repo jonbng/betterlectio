@@ -3,6 +3,8 @@ import { describe, test } from 'node:test';
 import { z } from 'zod';
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from './i18n/locales';
 import { FeatureSettingsSchema } from './settings-storage';
+import { sanitizeForsideLayout } from './forside-layout';
+import { boolean as miniBoolean, lenient, object as miniObject } from './settings-schema';
 
 // Verbatim copy of the zod schema lib/settings-storage.ts used before the
 // dependency-free replica (lib/settings-schema.ts). The replica must produce
@@ -40,10 +42,13 @@ const BehaviorSettingsSchema = z.object({
   opgaveViewMode: z.enum(['modal', 'sheet']).default('sheet'),
   /** Beta: swap allowlisted read-only pages in place instead of reloading. */
   instantNavigation: z.boolean().default(false),
+  offlineCopy: z.boolean().default(true),
 });
 
 const ForsideSettingsSchema = z.object({
   showAktuelInfo: z.boolean().default(true),
+  // lenient() == a transform that never fails.
+  cardLayout: z.unknown().transform((v) => sanitizeForsideLayout(v)).default(null),
 });
 
 const AssignmentSettingsSchema = z.object({
@@ -137,8 +142,8 @@ const SHAPE: Record<string, string[]> = {
   visual: ['darkMode'],
   interface: ['language', 'navigationLayout'],
   schedule: ['todayHighlight', 'currentTimeIndicator', 'currentTimeLabel', 'countdownBar', 'subjectColors', 'endOfModuleEffect', 'opgaveDeadlines', 'dayNotes'],
-  behavior: ['messagesAutoRedirect', 'continueToLastSchool', 'disableSignature', 'analyticsOptOut', 'activityViewMode', 'opgaveViewMode', 'instantNavigation'],
-  forside: ['showAktuelInfo'],
+  behavior: ['messagesAutoRedirect', 'continueToLastSchool', 'disableSignature', 'analyticsOptOut', 'activityViewMode', 'opgaveViewMode', 'instantNavigation', 'offlineCopy'],
+  forside: ['showAktuelInfo', 'cardLayout'],
   assignments: ['hiddenSubjectKeys'],
   data: ['starredPeople', 'recentSearches'],
   sidebar: ['showForside', 'showSkema', 'showElever', 'showLektier', 'showFravaer'],
@@ -214,3 +219,12 @@ describe('settings schema replica matches zod', () => {
   });
 });
 
+
+describe('lenient', () => {
+  test('coerces anything and never fails the parse', () => {
+    const schema = miniObject({ flag: miniBoolean().default(true), layout: lenient((v) => (Array.isArray(v) ? v.length : null)) });
+    assert.deepEqual(schema.parse({}), { flag: true, layout: null });
+    assert.deepEqual(schema.parse({ layout: [1, 2] }), { flag: true, layout: 2 });
+    assert.equal(schema.safeParse({ layout: 'junk' }).success, true);
+  });
+});

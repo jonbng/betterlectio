@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'preact/hooks';
 import { useTranslation, formatWeekdayCapitalized } from '@/lib/i18n';
-import { ArrowUpRight, Info, AlertTriangle, BookOpen, Mail, Clock, Flame, Upload, ClipboardList, FileText, Users, Star, CalendarClock, Bell } from 'lucide-react';
+import { ArrowUpRight, Info, AlertTriangle, BookOpen, Mail, Clock, Flame, Upload, ClipboardList, FileText, Users, Star, CalendarClock, Bell, SlidersHorizontal, Moon } from 'lucide-react';
 import { getHoldHue, getHoldDisplayName } from '@/lib/hold-mapping';
 import { fetchMissingOpgaver } from '@/lib/missing-opgaver';
 import { getExerciseIdFromUrl, loadIgnoredMissingIds, addIgnoredMissingId } from '@/lib/opgaver-ignored';
@@ -10,7 +10,19 @@ import { fetchPictureUrl, getCachedPictureUrl, lookupContextCardIdByName, ensure
 import { nameToHue } from '@/lib/beskeder-helpers';
 import type { ForsideOpgave } from '@/components/ForsideOpgaverCard';
 import { getDisplayNameFromLookupId, getPictureUrlFromLookupId, useSchoolStudents, type StudentsMap } from '@/lib/supabase/student-lookup';
-import { getSettings } from '@/lib/settings-storage';
+import { getSettings, updateSetting } from '@/lib/settings-storage';
+import {
+  AKTUEL_INFO_CARD,
+  TONIGHT_CARD,
+  extraCardId,
+  moveCard,
+  resolveForsideLayout,
+  setCardHidden,
+  visibleColumns,
+  type ForsideCardLayout,
+  type MoveDirection,
+} from '@/lib/forside-layout';
+import { ForsideCustomize, type CustomizeCard } from '@/components/ForsideCustomize';
 import type { HoldGroupLink } from '@/lib/group-admin';
 import { ForsideTonightCard } from '@/components/ForsideTonightCard';
 import { ForsideCountdowns } from '@/components/ForsideCountdowns';
@@ -1028,65 +1040,113 @@ export function ForsideDashboard({
     };
   }, []);
 
-  const showAktuelInfo = getSettings().forside?.showAktuelInfo ?? true;
+  const { t } = useTranslation();
+  const [editing, setEditing] = useState(false);
+  const forsideSettings = getSettings().forside;
+  const showAktuelInfo = forsideSettings?.showAktuelInfo ?? true;
 
-  // Alternate extras between left and right columns so they fill in masonry-style
-  const leftExtras = extras.filter((_, i) => i % 2 === 0);
-  const rightExtras = extras.filter((_, i) => i % 2 === 1);
+  // Every card this page can show, keyed by its stable layout id.
+  const cards = new Map<string, { name: string; icon: any; render: () => any }>();
+  cards.set(TONIGHT_CARD, { name: t('forside.tonight.title'), icon: Moon, render: () => <ForsideTonightCard lektier={lektier} opgaver={opgaver} schoolId={schoolId} /> });
+  if (aktuelInfo.length > 0) {
+    cards.set(AKTUEL_INFO_CARD, { name: t('forside.cards.aktuelInfo'), icon: Info, render: () => <AktuelInfoCard entries={aktuelInfo} schoolId={schoolId} /> });
+  }
+  cards.set('lektier', { name: t('forside.cards.lektier'), icon: BookOpen, render: () => <LektierCard entries={lektier} schoolId={schoolId} /> });
+  if (holdGroups.length > 0) {
+    cards.set('holdGroups', { name: t('forside.cards.holdGroups'), icon: Users, render: () => <HoldGroupsCard links={holdGroups} schoolId={schoolId} /> });
+  }
+  cards.set('opgaver', { name: t('forside.cards.opgaver'), icon: Clock, render: () => <OpgaverCard initialEntries={opgaver} schoolId={schoolId} /> });
+  cards.set('beskeder', { name: t('forside.cards.beskeder'), icon: Mail, render: () => <BeskederCard entries={beskeder} unreadCount={unreadCount} schoolId={schoolId} /> });
+  for (const extra of extras) {
+    const id = extraCardId(extra.id, extra.title);
+    if (cards.has(id)) continue;
+    cards.set(id, { name: extra.title, icon: getGenericIcon(extra.title), render: () => <GenericCard data={extra} schoolId={schoolId} /> });
+  }
+  const available = Array.from(cards.keys());
+  const layout = resolveForsideLayout(forsideSettings?.cardLayout as ForsideCardLayout | null | undefined, available);
+  const settingHidden = showAktuelInfo ? [] : [AKTUEL_INFO_CARD];
+  const columns = visibleColumns(layout, available, settingHidden);
+
+  const saveLayout = (next: ForsideCardLayout | null) => {
+    updateSetting('forside', 'cardLayout', next);
+    setSettingsTick((n) => n + 1);
+  };
+  const onMove = (id: string, direction: MoveDirection) => saveLayout(moveCard(layout, id, direction, available));
+  const onToggleHidden = (id: string, hidden: boolean) => {
+    if (id === AKTUEL_INFO_CARD) {
+      // Single source of truth that older versions also understand.
+      updateSetting('forside', 'showAktuelInfo', !hidden);
+      setSettingsTick((n) => n + 1);
+      return;
+    }
+    saveLayout(setCardHidden(layout, id, hidden));
+  };
+  const onReset = () => {
+    updateSetting('forside', 'showAktuelInfo', true);
+    saveLayout(null);
+  };
+
+  const customizeButtonRef = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(false);
+  useEffect(() => {
+    if (wasEditing.current && !editing) customizeButtonRef.current?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
+
+  if (editing) {
+    const customizeCards: CustomizeCard[] = available.map((id) => ({ id, name: cards.get(id)!.name, icon: cards.get(id)!.icon }));
+    return (
+      <div className="pb-10">
+        <ForsideCustomize
+          layout={layout}
+          cards={customizeCards}
+          hiddenIds={[...layout.hidden, ...settingHidden]}
+          onMove={onMove}
+          onToggleHidden={onToggleHidden}
+          onReset={onReset}
+          onDone={() => setEditing(false)}
+        />
+      </div>
+    );
+  }
+
+  const renderColumn = (ids: string[], delayOffset: number) => ids.map((id, i) => (
+    <div
+      key={id}
+      className="animate-[bl-fade-in_350ms_var(--ease-out)_both]"
+      style={{ animationDelay: `${delayOffset + i * 60}ms` }}
+    >
+      {cards.get(id)!.render()}
+    </div>
+  ));
 
   return (
-    <div className="flex flex-col gap-6 pb-10">
-      <div className="animate-[bl-fade-in_350ms_var(--ease-out)_both]">
+    <div className="flex flex-col pb-10">
+      <div className="-mt-2 mb-2 flex justify-end">
+        <button
+          ref={customizeButtonRef}
+          type="button"
+          onClick={() => setEditing(true)}
+          aria-label={t('forside.customize.buttonLabel')}
+          className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          <SlidersHorizontal size={13} aria-hidden="true" />
+          {t('forside.customize.button')}
+        </button>
+      </div>
+      <div className="mb-6 animate-[bl-fade-in_350ms_var(--ease-out)_both]">
         <ForsideCountdowns schoolId={schoolId} />
       </div>
-      <div className="il-forside-dashboard-grid grid grid-cols-1 gap-6">
-        {/* Left column */}
-        <div className="flex flex-col gap-6">
-          <div className="animate-[bl-fade-in_350ms_var(--ease-out)_both]">
-            <ForsideTonightCard lektier={lektier} opgaver={opgaver} schoolId={schoolId} />
-          </div>
-          {showAktuelInfo && (
-            <div className="animate-[bl-fade-in_350ms_var(--ease-out)_both]" style={{ animationDelay: '0ms' }}>
-              <AktuelInfoCard entries={aktuelInfo} schoolId={schoolId} />
-            </div>
-          )}
-          <div className="animate-[bl-fade-in_350ms_var(--ease-out)_both]" style={{ animationDelay: '60ms' }}>
-            <LektierCard entries={lektier} schoolId={schoolId} />
-          </div>
-          {holdGroups.length > 0 && (
-            <div className="animate-[bl-fade-in_350ms_var(--ease-out)_both]" style={{ animationDelay: '120ms' }}>
-              <HoldGroupsCard links={holdGroups} schoolId={schoolId} />
-            </div>
-          )}
-          {leftExtras.map((extra, i) => (
-            <div
-              key={extra.id || `left-extra-${i}`}
-              className="animate-[bl-fade-in_350ms_var(--ease-out)_both]"
-              style={{ animationDelay: `${180 + i * 60}ms` }}
-            >
-              <GenericCard data={extra} schoolId={schoolId} />
-            </div>
-          ))}
+      {columns.left.length === 0 && columns.right.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
+          {t('forside.customize.allHidden')}
+        </p>
+      ) : (
+        <div className="il-forside-dashboard-grid grid grid-cols-1 gap-6">
+          <div className="flex flex-col gap-6">{renderColumn(columns.left, 0)}</div>
+          <div className="flex flex-col gap-6">{renderColumn(columns.right, 30)}</div>
         </div>
-        {/* Right column */}
-        <div className="flex flex-col gap-6">
-          <div className="animate-[bl-fade-in_350ms_var(--ease-out)_both]" style={{ animationDelay: '30ms' }}>
-            <OpgaverCard initialEntries={opgaver} schoolId={schoolId} />
-          </div>
-          <div className="animate-[bl-fade-in_350ms_var(--ease-out)_both]" style={{ animationDelay: '90ms' }}>
-            <BeskederCard entries={beskeder} unreadCount={unreadCount} schoolId={schoolId} />
-          </div>
-          {rightExtras.map((extra, i) => (
-            <div
-              key={extra.id || `right-extra-${i}`}
-              className="animate-[bl-fade-in_350ms_var(--ease-out)_both]"
-              style={{ animationDelay: `${150 + i * 60}ms` }}
-            >
-              <GenericCard data={extra} schoolId={schoolId} />
-            </div>
-          ))}
-        </div>
-      </div>
+      )}
     </div>
   );
 }

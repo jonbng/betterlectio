@@ -39,18 +39,21 @@ import { PageFetcher, type FetchedPage } from './page-fetcher';
 import {
   SnapshotCache,
   buildInertSnapshot,
-  createIdbSnapshotStore,
+  captureRenderedSnapshot,
+  getSharedSnapshotCache,
   purgePersistedSnapshots,
   snapshotId,
+  SNAPSHOT_EXCLUDED_IDS,
   type PageSnapshot,
 } from './snapshot-cache';
+import { isUnavailableFetch, type OfflineReason } from '@/lib/offline-copy/policy';
 
 export type InstantNavOutcome = 'success' | 'fallback';
 
 export interface InstantNavMetric {
   page: InstantTargetPage;
   outcome: InstantNavOutcome;
-  reason?: FetchedPageProblem | 'network' | 'swap_error' | 'inject_timeout';
+  reason?: FetchedPageProblem | 'network' | 'swap_error' | 'inject_timeout' | 'offline_copy';
   mode: 'push' | 'pop';
   /** Click → real page swapped in and injector started. */
   durationMs: number;
@@ -84,6 +87,18 @@ export interface InstantNavDeps {
    */
   isTargetAllowed?(page: InstantTargetPage): boolean;
   updatingLabel: string;
+  /**
+   * Lectio unreachable (network error/timeout/5xx): paint the last good copy
+   * of `route` inside `container` instead of a real navigation (which would
+   * end on the browser's error page). Returns false when there is nothing to
+   * show (no copy, kill switch, setting off) so the caller navigates.
+   */
+  showOfflineCopy?(args: {
+    snapshot: PageSnapshot;
+    reason: OfflineReason;
+    container: HTMLElement;
+    href: string;
+  }): boolean;
 }
 
 const SNAPSHOT_ID = 'bl-instant-snapshot';
@@ -91,10 +106,12 @@ const PROGRESS_ID = 'bl-instant-progress';
 const SNAPSHOT_ACTIVE_CLASS = 'bl-instant-snapshot-active';
 const SETTLE_TIMEOUT_MS = 6000;
 const HOVER_DELAY_MS = 80;
-/** Leaving a page whose redesign is still loading: don't snapshot spinners. */
-const LOADING_SELECTOR = '[aria-busy="true"], .il-fravaer-initial-loading, [data-bl-loading]';
 
 let installed: InstantNavigation | null = null;
+
+export function isInstantNavigationInstalled(): boolean {
+  return installed !== null;
+}
 
 export function installInstantNavigation(deps: InstantNavDeps): InstantNavigation | null {
   if (installed) return installed;
@@ -132,6 +149,8 @@ export class InstantNavigation {
   private progressTimer: ReturnType<typeof setTimeout> | null = null;
   /** Navigation in progress or injector still loading: no prefetch. */
   private busy = false;
+  /** The current view is an offline last-good copy: never snapshot it. */
+  private offlineShown = false;
 
   constructor(private readonly deps: InstantNavDeps) {
     this.ctx = {
@@ -145,7 +164,8 @@ export class InstantNavigation {
       Date.now,
       () => document.cookie,
     );
-    this.cache = new SnapshotCache(createIdbSnapshotStore());
+    // Shared with the offline last-good copy (lib/offline-copy).
+    this.cache = getSharedSnapshotCache();
   }
 
   start(): boolean {
@@ -187,6 +207,8 @@ export class InstantNavigation {
   };
 
   private onPopState = () => {
+    // History entries pushed by the offline copy intercept are handled there.
+    if ((history.state as { blOffline?: number } | null)?.blOffline) return;
     const key = window.location.pathname + window.location.search;
     if (key === this.currentDocKey) return; // hash-only change
     const route = classifyInstantUrl(window.location.href, this.ctx);
@@ -255,7 +277,7 @@ export class InstantNavigation {
     if (this.settleTimer) clearTimeout(this.settleTimer);
 
     const { promise, reused } = this.fetcher.get(route.key, route.href);
-    const id = snapshotId(this.deps.studentId, route.key);
+    const id = snapshotId(this.deps.studentId, route.pathname);
     let snapshot = this.cache.peek(id);
     if (!snapshot) {
       snapshot = await Promise.race([
@@ -267,8 +289,21 @@ export class InstantNavigation {
 
     let committed = false; // DOM/history already changed for this navigation
     let firstPaintMs = 0;
-    const fail = (reason: InstantNavMetric['reason']) => {
+    const fail = async (reason: InstantNavMetric['reason'], status?: number) => {
       if (token !== this.token) return;
+      if (isUnavailableFetch({ networkError: reason === 'network', status: reason === 'http_error' ? status : null })) {
+        const shown = await this.showLastGood(route, mode, committed, id);
+        if (token !== this.token) return;
+        if (shown) {
+          this.hideProgress();
+          this.deps.onMetric({
+            page, outcome: 'fallback', reason: 'offline_copy', mode,
+            durationMs: performance.now() - t0, firstPaintMs: performance.now() - t0,
+            snapshotHit: Boolean(snapshot), prefetchHit: reused,
+          });
+          return;
+        }
+      }
       this.hideProgress();
       this.deps.onMetric({
         page, outcome: 'fallback', reason, mode,
@@ -315,7 +350,7 @@ export class InstantNavigation {
       sameRoute,
       expectedStudentId: this.deps.studentId,
     });
-    if (problem || !doc || !finalRoute) return fail(problem ?? 'not_html');
+    if (problem || !doc || !finalRoute) return fail(problem ?? 'not_html', fetched.status);
 
     let durationMs = 0;
     let injected: unknown;
@@ -329,6 +364,7 @@ export class InstantNavigation {
       }
       this.current = finalRoute;
       this.currentDocKey = window.location.pathname + window.location.search;
+      this.offlineShown = false;
 
       const container = this.contentContainer();
       const wrapper = this.wrapper();
@@ -375,6 +411,43 @@ export class InstantNavigation {
     this.scheduleSnapshot(800);
   }
 
+  /**
+   * Lectio did not answer: show the last good copy (inert, with an age
+   * banner) as if we had navigated, so history/back keep working.
+   */
+  private async showLastGood(route: InstantRoute, mode: 'push' | 'pop', committed: boolean, id: string): Promise<boolean> {
+    if (!this.deps.showOfflineCopy) return false;
+    let lastGood: PageSnapshot | null = null;
+    try {
+      lastGood = await this.cache.getLastGood(id);
+    } catch {
+      return false;
+    }
+    if (!lastGood || lastGood.kind === 'schedule') return false;
+    try {
+      if (!committed) {
+        this.leaveCurrentPage();
+        this.commitHistory(route.href, mode);
+      } else {
+        this.removeSnapshot();
+      }
+      this.current = route;
+      this.currentDocKey = window.location.pathname + window.location.search;
+      this.offlineShown = true;
+      // Native DOM under the copy belongs to the previous page: any later
+      // "show native" must reload.
+      document.documentElement.dataset.blInstantSwapped = '1';
+      const container = this.contentContainer();
+      if (!container) return false;
+      const reason: OfflineReason = typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'unavailable';
+      const shown = this.deps.showOfflineCopy({ snapshot: lastGood, reason, container, href: route.href });
+      if (shown) this.busy = false;
+      return shown;
+    } catch {
+      return false;
+    }
+  }
+
   private commitHistory(href: string, mode: 'push' | 'pop') {
     if (mode !== 'push') return;
     const container = this.contentContainer();
@@ -413,6 +486,9 @@ export class InstantNavigation {
     for (const child of Array.from(container.children)) {
       if (child !== wrapper) child.remove();
     }
+    // An offline last-good copy (lib/offline-copy) hid the live content.
+    container.classList.remove('bl-offline-copy-active');
+    this.offlineShown = false;
     clearPageClasses(document);
     try { this.deps.teardownGlobals(); } catch { /* ignore */ }
   }
@@ -430,25 +506,21 @@ export class InstantNavigation {
   private captureSnapshot() {
     try {
       const route = this.current;
-      if (!route?.target) return;
+      if (!route?.target || this.offlineShown) return;
       const container = this.contentContainer();
       const wrapper = this.wrapper();
       if (!container || !wrapper || container.classList.contains(SNAPSHOT_ACTIVE_CLASS)) return;
-      const parts = Array.from(container.children).filter(
-        (el) => el !== wrapper && el.id !== SNAPSHOT_ID,
-      );
-      if (parts.length === 0) return;
-      if (parts.some((el) => el.matches(LOADING_SELECTOR) || el.querySelector(LOADING_SELECTOR))) return;
-      const html = parts.map((el) => el.outerHTML).join('');
-      const snapshot: PageSnapshot = {
-        id: snapshotId(this.deps.studentId, route.key),
+      if (SNAPSHOT_EXCLUDED_IDS.some((excluded) => document.getElementById(excluded)?.parentElement === container)) return;
+      const snapshot = captureRenderedSnapshot({
+        container,
+        wrapper,
+        id: snapshotId(this.deps.studentId, route.pathname),
         studentId: this.deps.studentId,
-        html,
-        bodyClasses: Array.from(document.body.classList).filter((c) => /^il-.+-page-active$/.test(c)),
+        bodyClasses: Array.from(document.body.classList),
         title: document.title,
-        savedAt: Date.now(),
-      };
-      this.cache.put(snapshot);
+        now: Date.now(),
+      });
+      if (snapshot) this.cache.put(snapshot);
     } catch { /* snapshots are best-effort */ }
   }
 

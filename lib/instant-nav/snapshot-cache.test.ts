@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { DOMParser as LinkedomDOMParser, parseHTML } from 'linkedom';
+import { OFFLINE_OWNER_KEY, OFFLINE_RETENTION_MS } from '@/lib/offline-copy/policy';
 import {
+  captureRenderedSnapshot,
+  looksLikeLoginMarkup,
   SNAPSHOT_MAX_BYTES,
   SNAPSHOT_TTL_MS,
   SnapshotCache,
@@ -69,6 +72,95 @@ describe('SnapshotCache', () => {
     expect(await cache.get('111|zzz')).toBeNull();
     cache.clear();
     expect(cache.peek('111|a')).toBeNull();
+  });
+});
+
+describe('last good copy (offline)', () => {
+  test('stale for SWR but still usable as a labelled last good copy', async () => {
+    const now = 50_000_000_000;
+    const store = memoryStore();
+    store.rows.set('111|a', snap('111|a', now - 2 * 24 * 3600_000));
+    const cache = new SnapshotCache(store, () => now);
+    expect(await cache.get('111|a')).toBeNull();
+    expect((await cache.getLastGood('111|a'))?.id).toBe('111|a');
+  });
+
+  test('older than the retention window or from the future is never shown', async () => {
+    const now = 50_000_000_000;
+    const store = memoryStore();
+    store.rows.set('111|old', snap('111|old', now - OFFLINE_RETENTION_MS - 1));
+    store.rows.set('111|future', snap('111|future', now + 60_000));
+    const cache = new SnapshotCache(store, () => now);
+    expect(await cache.getLastGood('111|old')).toBeNull();
+    expect(await cache.getLastGood('111|future')).toBeNull();
+  });
+
+  test('never stores a login page', () => {
+    const store = memoryStore();
+    const cache = new SnapshotCache(store, () => 1);
+    cache.put(snap('111|login', 1, '<form action="/lectio/94/login.aspx"><input type="password"></form>'));
+    expect(store.rows.size).toBe(0);
+    expect(looksLikeLoginMarkup('<input name="m$Content$username">')).toBe(true);
+    expect(looksLikeLoginMarkup('<div>Lektier</div>')).toBe(false);
+  });
+
+  test('stores parsed schedule weeks without html, persistent only', () => {
+    const store = memoryStore();
+    const cache = new SnapshotCache(store, () => 1);
+    cache.put({
+      ...snap('111|skema', 1, ''),
+      kind: 'schedule',
+      schedule: { week: '2026-W50', days: ['2026-12-07'], lessons: [] },
+    });
+    expect(store.rows.get('111|skema')?.kind).toBe('schedule');
+    cache.put({ ...snap('111|skema2', 1, ''), kind: 'schedule', schedule: { week: 'x', days: [], lessons: [] } });
+    expect(store.rows.has('111|skema2')).toBe(false);
+  });
+
+  test('another student wipes the store before saving', async () => {
+    const values = new Map<string, string>();
+    const storage = { getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => { values.set(k, v); } };
+    const store = memoryStore();
+    const cache = new SnapshotCache(store, () => 1);
+    cache.claimOwner('94:111', storage);
+    cache.put(snap('111|a', 1));
+    cache.claimOwner('94:111', storage);
+    await Promise.resolve();
+    expect(store.rows.size).toBe(1);
+    cache.claimOwner('94:222', storage);
+    await Promise.resolve();
+    expect(store.rows.size).toBe(0);
+    expect(cache.peek('111|a')).toBeNull();
+    expect(values.get(OFFLINE_OWNER_KEY)).toBe('94:222');
+  });
+});
+
+describe('captureRenderedSnapshot', () => {
+  const { document } = parseHTML('<html><body><div id="il-lectio-content"><div id="il-original-content">native</div></div></body></html>');
+  const container = document.getElementById('il-lectio-content')!;
+  const wrapper = document.getElementById('il-original-content')!;
+  const opts = (extra = {}) => ({
+    container: container as unknown as Element,
+    wrapper: wrapper as unknown as Element,
+    id: '111|/lectio/94/opgaverelev.aspx',
+    studentId: '111',
+    bodyClasses: ['il-dashboard-active', 'il-opgaver-page-active'],
+    title: 'Opgaver',
+    now: 7,
+    ...extra,
+  });
+
+  test('captures our redesign, not the native wrapper or overlays', () => {
+    container.insertAdjacentHTML('beforeend', '<div id="il-opgaver">Opgaver</div><div id="bl-offline-copy">old</div>');
+    const result = captureRenderedSnapshot(opts());
+    expect(result?.html).toBe('<div id="il-opgaver">Opgaver</div>');
+    expect(result?.bodyClasses).toEqual(['il-opgaver-page-active']);
+    expect(result?.kind).toBe('rendered');
+  });
+
+  test('skips loading states', () => {
+    container.insertAdjacentHTML('beforeend', '<div aria-busy="true">…</div>');
+    expect(captureRenderedSnapshot(opts())).toBeNull();
   });
 });
 

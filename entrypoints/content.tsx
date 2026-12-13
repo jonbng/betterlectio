@@ -49,12 +49,23 @@ import { maybeShowNotificationPrompt, reportLectioPage, startNotificationDriver 
 import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar";
 import { initPreloading, isSafePrefetchUrl } from "@/lib/preload";
 import { getLectioQueue, installLectioFetchBridge } from "@/lib/lectio-fetch";
-import { installInstantNavigation, purgeInstantNavData, type InstantNavMetric } from "@/lib/instant-nav/controller";
+import { installInstantNavigation, isInstantNavigationInstalled, purgeInstantNavData, type InstantNavMetric } from "@/lib/instant-nav/controller";
+import {
+  installOfflineIntercept,
+  purgeOfflineCopies,
+  recordScheduleWeek,
+  showOfflineCopyForErrorPage,
+  startRenderedRecorder,
+  type OfflineCopyContext,
+} from "@/lib/offline-copy";
+import { offlineKillKey, type OfflinePage } from "@/lib/offline-copy/policy";
+import { mountOfflineCopyIn } from "@/lib/offline-copy/view";
 import { classifyInstantUrl, type InstantTargetPage } from "@/lib/instant-nav/routes";
 import {
   updateProfileCache,
   updateLoginState,
   getCachedProfile,
+  getCachedProfileForSchool,
   extractViewedEntity,
   isViewingOwnPage,
   getViewedEntityId,
@@ -275,6 +286,8 @@ function installLogoutIntentTracking(): void {
 
       const schoolId = window.location.pathname.match(/\/lectio\/(\d+)\//)?.[1] ?? null;
       markLogoutIntent(schoolId);
+      // Never keep saved copies of grades/absence past an explicit logout.
+      purgeOfflineCopies();
     },
     { capture: true },
   );
@@ -1004,6 +1017,9 @@ function initLayoutUnsafe() {
       void import('@/lib/website-login').then(({ bootWebsiteLogin }) => {
         bootWebsiteLogin({ schoolId: null, studentId: null });
       }).catch(() => {});
+      // Lectio answered a key page with an error/maintenance page: show the
+      // last good copy (with its age banner) instead. Reveals the page itself.
+      if (maybeShowOfflineCopyForErrorPage()) return;
     }
 
     // Still reveal the page
@@ -1423,6 +1439,18 @@ function initLayoutUnsafe() {
   const lectioNavigation = parseLectioNavigation(document);
   const navigationLayout = getSettings().interface?.navigationLayout ?? 'sidebar';
 
+  // Offline last-good copy of the own schedule week: parse the pristine DOM
+  // before schedule enhancements rewrite bricks/tooltips.
+  const offlineStudentId = cachedProfile?.studentId;
+  if (
+    schoolId &&
+    offlineStudentId &&
+    /\/skemany\.aspx$/i.test(window.location.pathname) &&
+    isViewingOwnPage()
+  ) {
+    safeStep("offlineCopy", () => recordScheduleWeek(document, offlineCopyContext(schoolId, offlineStudentId)));
+  }
+
   // Collect all original body children (as actual nodes, not innerHTML)
   // This preserves event handlers and form connections
   armRevealFailsafe();
@@ -1791,6 +1819,7 @@ function layoutAfterRender(
 
       if (schoolId) {
         safeStep("installInstantNavigation", () => maybeInstallInstantNavigation(settings, schoolId));
+        safeStep("offlineCopy", () => installOfflineCopy(schoolId));
       }
 
       console.log("[BetterLectio] Dashboard layout injected");
@@ -1918,7 +1947,100 @@ function maybeInstallInstantNavigation(
     isSafePrefetchUrl: (href) => isSafePrefetchUrl(href, window.location.origin),
     isTargetAllowed: isInstantTargetAllowed,
     updatingLabel: tLocale('instantNav.updating'),
+    showOfflineCopy: ({ snapshot, reason, container, href }) => {
+      const page = classifyInstantUrl(href, {
+        origin: window.location.origin,
+        schoolId,
+        ownStudentId: studentId,
+      })?.page as OfflinePage | undefined;
+      if (!page || !offlineCopyContext(schoolId, studentId).isAllowed(page)) return false;
+      mountOfflineCopyIn(container, { snapshot, reason, onRetry: () => window.location.reload() });
+      trackOfflineCopy(page, reason, 'instant', Date.now() - snapshot.savedAt);
+      return true;
+    },
   });
+}
+
+// ── Offline "last good copy" ────────────────────────────────────────────
+// See lib/offline-copy. Saved copies live in the instant-nav snapshot store.
+
+function offlineCopyContext(schoolId: string, studentId: string): OfflineCopyContext {
+  return {
+    schoolId,
+    studentId,
+    isAllowed: (page) =>
+      (getSettings().behavior?.offlineCopy ?? true) &&
+      !isRemoteFeatureOff("offlineCopy") &&
+      !isRemoteNative(offlineKillKey(page)),
+  };
+}
+
+function trackOfflineCopy(page: OfflinePage, reason: string, mode: string, ageMs: number) {
+  try {
+    trackFeatureUsed("offline_copy", {
+      page,
+      reason,
+      mode,
+      age_hours: Math.max(0, Math.round(ageMs / 3_600_000)),
+    });
+  } catch { /* analytics never matter here */ }
+}
+
+/** Record key pages and catch offline clicks on this (authenticated) page. */
+function installOfflineCopy(schoolId: string) {
+  const studentId = getCachedProfile()?.studentId;
+  if (!studentId) return;
+  const ctx = offlineCopyContext(schoolId, studentId);
+  window.addEventListener("betterlectio:offlineCopyToggled", () => {
+    if (!(getSettings().behavior?.offlineCopy ?? true)) purgeOfflineCopies();
+  });
+  if (!(getSettings().behavior?.offlineCopy ?? true)) return;
+  installOfflineIntercept(ctx, (page, snapshot) => {
+    trackOfflineCopy(page, snapshot ? "offline" : "offline_none", "intercept", snapshot ? Date.now() - snapshot.savedAt : 0);
+  });
+  // Instant navigation records its own pages (same store, same ids).
+  if (isViewingOwnPage() && !isInstantNavigationInstalled()) {
+    startRenderedRecorder(ctx, (page) => injectedPages.has(page) && !nativePages.has(page));
+  }
+}
+
+/**
+ * On a document without Lectio's master header: if it is an error page for
+ * one of the student's key pages and a saved copy exists, show it. Returns
+ * true when it took over revealing the page (adds `il-ready` itself).
+ */
+function maybeShowOfflineCopyForErrorPage(): boolean {
+  try {
+    const schoolId = window.location.pathname.match(/\/lectio\/(\d+)\//)?.[1];
+    if (!schoolId) return false;
+    const studentId = getCachedProfileForSchool(schoolId)?.studentId;
+    if (!studentId) return false;
+    if (!(getSettings().behavior?.offlineCopy ?? true) || isRemoteNative("offlineCopy")) return false;
+    const ctx = offlineCopyContext(schoolId, studentId);
+    const route = classifyInstantUrl(window.location.href, {
+      origin: window.location.origin,
+      schoolId,
+      ownStudentId: studentId,
+    });
+    if (!route || !["lektier", "opgaver", "karakterer", "fravaer", "skema"].includes(route.page)) return false;
+    const reveal = () => document.documentElement.classList.add("il-ready");
+    // Never keep the page hidden long waiting for IndexedDB.
+    const cap = setTimeout(reveal, 600);
+    void showOfflineCopyForErrorPage(ctx)
+      .then((result) => {
+        if (!result.shown || !result.page) return;
+        applyDarkMode(getSettings().visual.darkMode ?? false);
+        trackOfflineCopy(result.page, "unavailable", "error_page", result.ageMs ?? 0);
+      })
+      .catch(() => {})
+      .finally(() => {
+        clearTimeout(cap);
+        reveal();
+      });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function removeActivityTitleTooltip() {

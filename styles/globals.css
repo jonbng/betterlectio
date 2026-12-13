@@ -5888,6 +5888,18 @@ html {
     }
   }
 
+  /* Offline "last good copy" (lib/offline-copy): the saved copy replaces the
+     page view; the live page underneath stays mounted but hidden. */
+  #il-lectio-content.bl-offline-copy-active > :not(#bl-offline-copy) {
+    display: none !important;
+  }
+
+  /* Lectio error page replaced by a saved copy: hide the native error DOM
+     (kept for "Vis Lectios side"). */
+  html.bl-offline-standalone body > :not(#il-root) {
+    display: none !important;
+  }
+
   /* ========================================
      Native page density (studieplan, modulregnskab, aktivitetforside2)
      ========================================
