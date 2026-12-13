@@ -1761,6 +1761,7 @@ export function DokumenterPage({
           />
           <input
             ref={searchRef}
+            data-bl-cmdk-local=""
             type="text"
             placeholder={t('dokumenterPage.searchPlaceholder')}
             value={searchQuery}

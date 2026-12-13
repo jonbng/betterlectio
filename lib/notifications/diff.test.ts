@@ -5,15 +5,17 @@ import {
   changeCategory,
   changeSignature,
   deadlineReminders,
+  diffAbsence,
   diffAssignments,
   diffGrades,
   diffMessages,
   diffSchedule,
+  homeworkForTomorrow,
   isMeaningfulGrade,
   isoWeekKeyOf,
   lessonHasEnded,
 } from './diff';
-import type { AssignmentItem, GradeItem, LessonItem, MessageItem, ScheduleSection } from './types';
+import type { AbsenceItem, AbsenceSection, AssignmentItem, GradeItem, LessonItem, MessageItem, ScheduleSection } from './types';
 
 // Monday 14 Dec 2026, 09:00 local. ISO weeks: W50 = 7–13 Dec, W51 = 14–20, W52 = 21–27.
 const MON = new Date(2026, 11, 14, 9, 0);
@@ -373,10 +375,74 @@ describe('changeCategory', () => {
     const l = lesson('A', '2026-12-15');
     expect((['cancelled', 'room', 'moved', 'teacher', 'added', 'reinstated'] as const)
       .map((kind) => changeCategory({ type: 'schedule', kind, lesson: l })))
-      .toEqual(['cancelled', 'room', 'changed', 'changed', 'changed', 'changed']);
+      .toEqual(['cancelled', 'room', 'changed', 'changed', 'changed', 'reinstated']);
     const item: AssignmentItem = { id: '1', title: 't', hold: 'h', deadlineText: '', status: 'venter', grade: '', url: '' };
     expect((['new', 'deadline', 'graded', 'returned', 'processed', 'reminder'] as const)
       .map((kind) => changeCategory({ type: 'assignments', kind, assignment: item })))
       .toEqual(['assignments', 'assignments', 'answered', 'answered', 'answered', 'deadlines']);
+  });
+  test('homework and absence have their own toggles', () => {
+    expect(changeCategory({ type: 'homework', kind: 'tomorrow', lesson: lesson('A', '2026-12-15') })).toBe('homework');
+    const absence: AbsenceItem = { key: '1', date: '2026-12-14', hold: 'h', module: '', pct: 100, missing: false };
+    expect(changeCategory({ type: 'absence', kind: 'new', absence })).toBe('absence');
+  });
+});
+
+describe('homeworkForTomorrow', () => {
+  const evening = new Date(2026, 11, 14, 18, 0);
+  const lessons = [
+    lesson('DA', '2026-12-15', { start: '12:00', homework: ['Læs s. 12–20'] }),
+    lesson('MA', '2026-12-15', { start: '08:10', homework: ['Opg. 3'] }),
+    lesson('EN', '2026-12-15', { homework: ['Glose'], cancelled: true }),
+    lesson('FY', '2026-12-15'),
+    lesson('KE', '2026-12-16', { homework: ['Rapport'] }),
+  ];
+
+  test('from 17:00: tomorrow only, not cancelled, with homework, in time order', () => {
+    expect(homeworkForTomorrow(lessons, evening).map((c) => c.lesson.key)).toEqual(['MA', 'DA']);
+  });
+
+  test('nothing before 17:00', () => {
+    expect(homeworkForTomorrow(lessons, new Date(2026, 11, 14, 16, 59))).toEqual([]);
+  });
+
+  test('one signature per lesson and date, so later additions are announced alone', () => {
+    const [first] = homeworkForTomorrow(lessons, evening);
+    expect(changeSignature(first)).toBe('h:2026-12-15:MA');
+  });
+});
+
+describe('diffAbsence', () => {
+  const item = (key: string, date: string, pct = 100): AbsenceItem => ({ key, date, hold: '1x MA', module: '2. modul', pct, missing: false });
+  const prev = (items: AbsenceItem[], seen: Record<string, string> = Object.fromEntries(items.filter((i) => i.pct > 0).map((i) => [i.key, i.date]))): AbsenceSection =>
+    ({ takenAt: MON.getTime() - 5 * 24 * HOUR, items, seen });
+
+  test('no previous section → silent baseline that remembers every key', () => {
+    const result = diffAbsence(undefined, [item('a', '2026-12-10')], MON);
+    expect(result.changes).toEqual([]);
+    expect(result.seen).toEqual({ a: '2026-12-10' });
+  });
+
+  test('a new registration notifies, even against an older baseline', () => {
+    const result = diffAbsence(prev([item('a', '2026-12-10')]), [item('a', '2026-12-10'), item('b', '2026-12-14')], MON);
+    expect(result.changes.map((c) => c.absence.key)).toEqual(['b']);
+  });
+
+  test('removed and re-added (entered in error) does not notify twice', () => {
+    const removed = diffAbsence(prev([item('a', '2026-12-10'), item('b', '2026-12-14')]), [item('a', '2026-12-10')], MON);
+    expect(removed.changes).toEqual([]);
+    expect(removed.seen.b).toBe('2026-12-14');
+    const back = diffAbsence({ takenAt: MON.getTime(), items: [item('a', '2026-12-10')], seen: removed.seen },
+      [item('a', '2026-12-10'), item('b', '2026-12-14')], MON);
+    expect(back.changes).toEqual([]);
+  });
+
+  test('old lessons, 0 % rows and long-gone keys', () => {
+    const result = diffAbsence(prev([], { old: '2026-09-01' }), [item('late', '2026-11-20'), item('zero', '2026-12-14', 0)], MON);
+    expect(result.changes).toEqual([]);
+    expect(result.seen).toEqual({ late: '2026-11-20' });
+    // A 0 % row that later becomes real absence is news.
+    const later = diffAbsence({ ...prev([]), seen: result.seen }, [item('zero', '2026-12-14', 50)], MON);
+    expect(later.changes.map((c) => c.absence.pct)).toEqual([50]);
   });
 });

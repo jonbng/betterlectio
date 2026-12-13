@@ -8,14 +8,17 @@
 //   * Only lessons that have not ended yet are reported.
 //   * Disappearing items are never reported (Lectio filters lists by date).
 
-import type {
-  AssignmentItem,
-  GradeItem,
-  LessonItem,
-  ListSection,
-  MessageItem,
-  NotifyCategory,
-  ScheduleSection,
+import {
+  HOMEWORK_DIGEST_HOUR,
+  type AbsenceItem,
+  type AbsenceSection,
+  type AssignmentItem,
+  type GradeItem,
+  type LessonItem,
+  type ListSection,
+  type MessageItem,
+  type NotifyCategory,
+  type ScheduleSection,
 } from './types';
 
 export type LessonChangeKind = 'cancelled' | 'reinstated' | 'moved' | 'room' | 'teacher' | 'added';
@@ -61,7 +64,20 @@ export interface GradeChange {
   before?: GradeItem;
 }
 
-export type Change = LessonChange | MessageChange | AssignmentChange | GradeChange;
+/** A lesson tomorrow that has homework (the evening digest is built from these). */
+export interface HomeworkChange {
+  type: 'homework';
+  kind: 'tomorrow';
+  lesson: LessonItem;
+}
+
+export interface AbsenceChange {
+  type: 'absence';
+  kind: 'new';
+  absence: AbsenceItem;
+}
+
+export type Change = LessonChange | MessageChange | AssignmentChange | GradeChange | HomeworkChange | AbsenceChange;
 
 /** Baselines older than this are replaced silently rather than diffed. */
 export const STALE_BASELINE_MS = 3 * 24 * 60 * 60 * 1000;
@@ -258,6 +274,58 @@ export function deadlineReminders(items: readonly AssignmentItem[], now: number)
   return changes;
 }
 
+// ── Homework for tomorrow ──────────────────────────────────────────────
+
+/**
+ * From HOMEWORK_DIGEST_HOUR on, every lesson tomorrow that has homework and is
+ * not cancelled. Not a diff: callers de-duplicate per lesson through
+ * `changeSignature`, so the first evening cycle sends the digest and later
+ * cycles only announce homework a teacher added afterwards.
+ */
+export function homeworkForTomorrow(lessons: readonly LessonItem[], now: Date): HomeworkChange[] {
+  if (now.getHours() < HOMEWORK_DIGEST_HOUR) return [];
+  const tomorrow = addDaysISO(localISODate(now), 1);
+  return lessons
+    .filter((lesson) => lesson.date === tomorrow && !lesson.cancelled && (lesson.homework?.length ?? 0) > 0)
+    .sort((a, b) => a.start.localeCompare(b.start))
+    .map((lesson) => ({ type: 'homework', kind: 'tomorrow', lesson }));
+}
+
+// ── Absence ────────────────────────────────────────────────────────────
+
+/** Registrations older than this are never announced (late edits of old lessons). */
+export const ABSENCE_NOTIFY_MAX_AGE_DAYS = 14;
+/** How long an announced key is remembered after its lesson date. */
+export const ABSENCE_SEEN_DAYS = 60;
+
+/**
+ * New absence registrations. Unlike the other lists, Fraværsårsager shows the
+ * whole school year, so an older baseline is still a valid comparison; only
+ * registrations for lessons in the last two weeks are announced. Keys stay in
+ * `seen` after they disappear, so a registration made in error, removed and
+ * re-added does not notify again. No previous section → silent baseline.
+ */
+export function diffAbsence(
+  prev: AbsenceSection | undefined,
+  items: readonly AbsenceItem[],
+  now: Date,
+): { changes: AbsenceChange[]; seen: Record<string, string> } {
+  const today = localISODate(now);
+  const oldestNews = addDaysISO(today, -ABSENCE_NOTIFY_MAX_AGE_DAYS);
+  const keepAfter = addDaysISO(today, -ABSENCE_SEEN_DAYS);
+  const real = items.filter((item) => item.pct > 0);
+  const seen: Record<string, string> = {};
+  for (const [key, date] of Object.entries(prev?.seen ?? {})) if (date >= keepAfter) seen[key] = date;
+  const changes: AbsenceChange[] = [];
+  for (const item of real) {
+    if (prev && !(item.key in seen) && item.date >= oldestNews && item.date <= addDaysISO(today, 1)) {
+      changes.push({ type: 'absence', kind: 'new', absence: item });
+    }
+    seen[item.key] = item.date;
+  }
+  return { changes, seen };
+}
+
 // ── Grades ─────────────────────────────────────────────────────────────
 
 export function diffGrades(
@@ -295,6 +363,10 @@ export function changeSignature(change: Change): string {
     }
     case 'grades':
       return `g:${change.grade.key}:${change.grade.grade}`;
+    case 'homework':
+      return `h:${change.lesson.date}:${change.lesson.key}`;
+    case 'absence':
+      return `f:${change.absence.key}`;
   }
 }
 
@@ -302,7 +374,9 @@ export function changeSignature(change: Change): string {
 export function changeCategory(change: Change): NotifyCategory {
   switch (change.type) {
     case 'schedule':
-      return change.kind === 'cancelled' ? 'cancelled' : change.kind === 'room' ? 'room' : 'changed';
+      if (change.kind === 'cancelled') return 'cancelled';
+      if (change.kind === 'reinstated') return 'reinstated';
+      return change.kind === 'room' ? 'room' : 'changed';
     case 'messages':
       return 'messages';
     case 'assignments':
@@ -311,5 +385,9 @@ export function changeCategory(change: Change): NotifyCategory {
       return 'assignments';
     case 'grades':
       return 'grades';
+    case 'homework':
+      return 'homework';
+    case 'absence':
+      return 'absence';
   }
 }

@@ -5,6 +5,8 @@ import { FolderRail } from '@/components/beskeder/FolderNav';
 import { ThreadListPane } from '@/components/beskeder/ThreadList';
 import { recallThreadList } from '@/components/beskeder/snapshot';
 import { WysiwygEditor } from '@/components/WysiwygEditor';
+import { TemplatesMenu, focusEditableEnd } from '@/components/beskeder/TemplatesMenu';
+import { insertTemplateBody, type MessageTemplate } from '@/lib/message-templates-schema';
 import { DraftRestoredNotice } from '@/components/DraftRestoredNotice';
 import { useComposeDraft } from '@/lib/use-message-drafts';
 import { type ComposeFormData, type ComposeRecipient, shouldSkipSignature } from '@/lib/beskeder-thread-parser';
@@ -121,6 +123,16 @@ export function BeskederComposePage({ data, schoolId }: BeskederComposePageProps
     },
   });
   const { clear: clearComposeDraft, markComposeMaybeSent } = composeDraft;
+
+  // Templates: appended to the body (the draft autosave picks it up); a
+  // template's subject only fills an empty subject field.
+  const currentBody = useCallback(() => editorSyncRef.current?.() ?? bodyBBCode, [bodyBBCode]);
+  const insertTemplate = useCallback((template: MessageTemplate) => {
+    setBodyBBCode(insertTemplateBody(editorSyncRef.current?.() ?? bodyBBCode, template));
+    if (template.subject) setTitle((current) => (current.trim() ? current : template.subject!));
+    setEditorKey((key) => key + 1);
+    requestAnimationFrame(() => focusEditableEnd(document.getElementById('bl-compose-editor')));
+  }, [bodyBBCode]);
 
   // Derive field names from native inputs
   const titleFieldName = data.nativeTitleInput.getAttribute('name') || '';
@@ -941,6 +953,15 @@ export function BeskederComposePage({ data, schoolId }: BeskederComposePageProps
         {/* Footer */}
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-border/50 pt-4">
           <div className="inline-flex items-center gap-2">
+            <TemplatesMenu
+              placement="up"
+              getBody={currentBody}
+              hasBody={!!bodyBBCode.trim()}
+              getSubject={() => title}
+              onInsert={insertTemplate}
+              disabled={sending}
+              className="[&>button]:size-11 [&>button]:rounded-md [&>button]:border [&>button]:border-input"
+            />
             {attachPostbackTarget && (
               <>
                 <input

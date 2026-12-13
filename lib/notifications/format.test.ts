@@ -170,4 +170,35 @@ describe('isQuietTime', () => {
     expect(isQuietTime({ enabled: true, start: 12, end: 14 }, at(13))).toBe(true);
     expect(isQuietTime({ enabled: true, start: 12, end: 14 }, at(14))).toBe(false);
   });
+  test('homework digest: one notification, lessons in order, never a burst', () => {
+    const evening = { ...opts(), now: new Date(2026, 11, 14, 18, 0) };
+    const hw = (key: string, start: string, homework: string[]): Change => ({
+      type: 'homework', kind: 'tomorrow',
+      lesson: { key, date: '2026-12-15', start, end: '', title: '', hold: `1x ${key}`, teachers: [], room: '', cancelled: false, url: '', homework },
+    });
+    const changes = Array.from({ length: BURST_LIMIT + 2 }, (_, i) => hw(`H${i}`, `0${i % 10}:00`, ['Læs']));
+    const specs = buildNotifications(changes, evening);
+    expect(specs).toHaveLength(1);
+    expect(specs[0]).toMatchObject({ category: 'homework', type: 'schedule', title: `${BURST_LIMIT + 2} lektier til i morgen · tirsdag 15/12` });
+    expect(specs[0].message.split('\n')).toHaveLength(5);
+    const single = buildNotifications([hw('DA', '08:10', ['Læs s. 12–20', 'Novelle'])], evening);
+    expect(single[0].title).toBe('Lektie til i morgen · tirsdag 15/12');
+    expect(single[0].message).toBe('1x DA: Læs s. 12–20 · Novelle');
+  });
+
+  test('new absence links to Fraværsårsager and says when a reason is missing', () => {
+    const specs = buildNotifications([{
+      type: 'absence', kind: 'new',
+      absence: { key: '1', date: '2026-12-14', hold: '1x MA', module: '2. modul', pct: 50, missing: true },
+    }], opts());
+    expect(specs.map((s) => [s.title, s.message, s.type, s.category])).toEqual([
+      ['Nyt fravær registreret', '1x MA · mandag 14/12 · 2. modul · 50% · Mangler årsag', 'absence', 'absence'],
+    ]);
+    expect(specs[0].url).toBe('https://www.lectio.dk/lectio/94/subnav/fravaerelev_fravaersaarsager.aspx');
+  });
+
+  test('reinstated lessons read as back on the schedule', () => {
+    const specs = buildNotifications([lessonChange('MA', '2026-12-15', 'reinstated', { cancelled: false })], opts());
+    expect(specs.map((s) => [s.title, s.category])).toEqual([['Ikke længere aflyst: 1x MA · tirsdag 15/12', 'reinstated']]);
+  });
 });

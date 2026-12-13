@@ -4,9 +4,9 @@
 // permission), shared by every Lectio tab. No manifest changes are needed.
 
 /** A page source the engine fetches (each has its own refetch interval). */
-export type NotifyType = 'schedule' | 'messages' | 'assignments' | 'grades';
+export type NotifyType = 'schedule' | 'messages' | 'assignments' | 'grades' | 'absence';
 
-export const NOTIFY_TYPES: readonly NotifyType[] = ['schedule', 'messages', 'assignments', 'grades'];
+export const NOTIFY_TYPES: readonly NotifyType[] = ['schedule', 'messages', 'assignments', 'grades', 'absence'];
 
 /**
  * What the student switches on and off: the categories students think in.
@@ -15,28 +15,47 @@ export const NOTIFY_TYPES: readonly NotifyType[] = ['schedule', 'messages', 'ass
  */
 export type NotifyCategory =
   | 'cancelled'
+  /** A cancelled lesson is back on the schedule (was part of `changed` before v3). */
+  | 'reinstated'
   | 'changed'
   | 'room'
+  /** Evening digest of tomorrow's homework (from the schedule tooltips we already fetch). */
+  | 'homework'
   | 'messages'
   | 'assignments'
   | 'deadlines'
   | 'answered'
-  | 'grades';
+  | 'grades'
+  /** A new absence registration (Fraværsårsager, shared with the schedule absence chips). */
+  | 'absence';
 
 export const NOTIFY_CATEGORIES: readonly NotifyCategory[] = [
-  'cancelled', 'changed', 'room', 'messages', 'assignments', 'deadlines', 'answered', 'grades',
+  'cancelled', 'reinstated', 'changed', 'room', 'homework', 'messages', 'assignments', 'deadlines', 'answered', 'grades', 'absence',
 ];
 
 export const CATEGORY_SOURCE: Record<NotifyCategory, NotifyType> = {
   cancelled: 'schedule',
+  reinstated: 'schedule',
   changed: 'schedule',
   room: 'schedule',
+  homework: 'schedule',
   messages: 'messages',
   assignments: 'assignments',
   deadlines: 'assignments',
   answered: 'assignments',
   grades: 'grades',
+  absence: 'absence',
 };
+
+/**
+ * Categories that start OFF even when their source is on. The homework digest
+ * arrives every school evening, so it is opt-in rather than a surprise for
+ * students who already have notifications on.
+ */
+export const OPT_IN_CATEGORIES: ReadonlySet<NotifyCategory> = new Set<NotifyCategory>(['homework']);
+
+/** Local hour from which tomorrow's homework digest may be sent. */
+export const HOMEWORK_DIGEST_HOUR = 17;
 
 export type NotifyLocale = 'da' | 'en';
 
@@ -71,16 +90,19 @@ export const DEFAULT_QUIET_HOURS: QuietHours = { enabled: true, start: 22, end: 
 
 export const DEFAULT_NOTIFY_SETTINGS: NotifySettings = {
   enabled: false,
-  types: { schedule: true, messages: true, assignments: true, grades: true },
+  types: { schedule: true, messages: true, assignments: true, grades: true, absence: true },
   categories: {
     cancelled: true,
+    reinstated: true,
     changed: true,
     room: true,
+    homework: false,
     messages: true,
     assignments: true,
     deadlines: true,
     answered: true,
     grades: true,
+    absence: true,
   },
   desktop: false,
   quietHours: DEFAULT_QUIET_HOURS,
@@ -172,6 +194,11 @@ export interface LessonItem {
   cancelled: boolean;
   /** Absolute activity URL. */
   url: string;
+  /**
+   * Short previews of the tooltip's "Lektier:" items (at most 4, 100 chars
+   * each). Only present when the lesson has homework; missing in older snapshots.
+   */
+  homework?: string[];
 }
 
 export interface MessageItem {
@@ -211,6 +238,30 @@ export interface GradeItem {
   grade: string;
 }
 
+/** One absence registration (Fraværsårsager), slimmed for the snapshot. */
+export interface AbsenceItem {
+  /** Lesson activity id, else date|module|hold. One registration per lesson. */
+  key: string;
+  /** YYYY-MM-DD */
+  date: string;
+  hold: string;
+  /** Lectio's "modul" text, e.g. "3. modul". */
+  module: string;
+  /** Absence percentage (100, 50, …). */
+  pct: number;
+  /** Listed under "Manglende fraværsårsager". */
+  missing: boolean;
+}
+
+export interface AbsenceSection extends ListSection<AbsenceItem> {
+  /**
+   * Keys already announced or present in a baseline, with their date. A
+   * registration that is removed (entered in error) and later re-added never
+   * notifies twice. Pruned once the date is older than ABSENCE_SEEN_DAYS.
+   */
+  seen: Record<string, string>;
+}
+
 export interface ScheduleSection {
   takenAt: number;
   /** ISO week keys (2026-W51) that were fully fetched for this snapshot. */
@@ -231,6 +282,7 @@ export interface Snapshot {
   messages?: ListSection<MessageItem>;
   assignments?: ListSection<AssignmentItem>;
   grades?: ListSection<GradeItem>;
+  absence?: AbsenceSection;
 }
 
 // ── Storage keys ───────────────────────────────────────────────────────

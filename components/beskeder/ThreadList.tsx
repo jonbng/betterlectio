@@ -1,11 +1,14 @@
+import { Fragment } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   ArchiveRestore, Check, CheckCheck, Flag, FlagOff, Inbox, Loader2, Mail, MailOpen, Minus,
-  MoreHorizontal, Paperclip, PenSquare, Search, SearchX, X,
+  MoreHorizontal, Paperclip, PenSquare, Pin, PinOff, Search, SearchX, X,
 } from 'lucide-react';
 import type { BeskedFolder, BeskedThread, PersonRef } from '@/lib/beskeder-parser';
 import { filterThreads, stepIndex, threadUrl, type QuickFilter } from '@/lib/beskeder-chat';
 import { formatRelativeDate } from '@/lib/beskeder-helpers';
+import { pinsKey, refreshPinSubjects, splitPinned, togglePin, usePins } from '@/lib/beskeder-pins';
+import { getCachedProfile, getLoggedInUserId } from '@/lib/profile-cache';
 import { ensureNameIdCache, lookupContextCardIdByName } from '@/lib/findskema-storage';
 import { useTranslation } from '@/lib/i18n';
 import { keyEventRoot } from '@/lib/key-events';
@@ -80,11 +83,13 @@ interface RowProps {
   active: boolean;
   live?: LiveActions;
   selectionMode: boolean;
+  pinned: boolean;
+  onTogglePin: () => void;
   rowRef: (el: HTMLAnchorElement | null) => void;
   onFocusRow: () => void;
 }
 
-function ThreadRow({ thread, schoolId, studentsMap, active, live, selectionMode, rowRef, onFocusRow }: RowProps) {
+function ThreadRow({ thread, schoolId, studentsMap, active, live, selectionMode, pinned, onTogglePin, rowRef, onFocusRow }: RowProps) {
   const { t } = useTranslation();
   const sender = thread.latestSender;
   const rawName = personLabel(sender) || sender.name;
@@ -130,7 +135,7 @@ function ThreadRow({ thread, schoolId, studentsMap, active, live, selectionMode,
             <span className={cn('min-w-0 flex-1 truncate text-lg text-foreground', thread.isUnread ? 'font-semibold' : 'font-medium')}>
               {senderName}
             </span>
-            <span className={cn('shrink-0 whitespace-nowrap text-base tabular-nums transition-opacity', thread.isUnread ? 'font-semibold text-primary' : 'text-muted-foreground', live && 'group-hover/row:opacity-0')}>
+            <span className={cn('shrink-0 whitespace-nowrap text-base tabular-nums transition-opacity', thread.isUnread ? 'font-semibold text-primary' : 'text-muted-foreground', 'group-hover/row:opacity-0')}>
               {formatRelativeDate(thread.dateText, thread.date)}
             </span>
           </span>
@@ -140,6 +145,7 @@ function ThreadRow({ thread, schoolId, studentsMap, active, live, selectionMode,
             </span>
             {thread.hasAttachment && <Paperclip size={13} className="shrink-0 text-muted-foreground" aria-label={t('beskeder.chat.hasAttachment')} />}
             {thread.isFlagged && <Flag size={13} className="shrink-0 fill-current text-[oklch(0.68_0.17_55)]" aria-label={t('beskeder.chat.flagged')} />}
+            {pinned && <Pin size={13} className="shrink-0 rotate-45 fill-current text-primary" aria-label={t('beskeder.pins.pinned')} />}
           </span>
           <span className="mt-0.5 block truncate text-base text-muted-foreground">
             {t('beskeder.page.to', { name: recipientsName })}
@@ -148,7 +154,6 @@ function ThreadRow({ thread, schoolId, studentsMap, active, live, selectionMode,
       </a>
 
       {live && (
-        <>
           <label
             className={cn(
               'absolute left-3 top-3 z-10 inline-flex size-9 cursor-pointer items-center justify-center rounded-full transition-opacity duration-150',
@@ -167,7 +172,13 @@ function ThreadRow({ thread, schoolId, studentsMap, active, live, selectionMode,
               {selected && <Check size={13} strokeWidth={3} className="text-primary-foreground" />}
             </span>
           </label>
-          <div className="pointer-events-none absolute right-2 top-2 z-10 flex items-center gap-0.5 rounded-lg border border-border/60 bg-card p-0.5 opacity-0 shadow-[0_2px_8px_oklch(0_0_0/0.08)] transition-opacity duration-150 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100">
+      )}
+      <div className="pointer-events-none absolute right-2 top-2 z-10 flex items-center gap-0.5 rounded-lg border border-border/60 bg-card p-0.5 opacity-0 shadow-[0_2px_8px_oklch(0_0_0/0.08)] transition-opacity duration-150 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100">
+        <RowAction label={pinned ? t('beskeder.pins.unpin') : t('beskeder.pins.pin')} onClick={(e) => { e.preventDefault(); e.stopPropagation(); onTogglePin(); }}>
+          {pinned ? <PinOff size={15} /> : <Pin size={15} />}
+        </RowAction>
+        {live && (
+          <>
             <RowAction label={thread.isFlagged ? t('beskeder.page.removeFlag') : t('beskeder.page.addFlag')} onClick={stop(() => live.onFlag(thread.threadId))} disabled={busy}>
               {thread.isFlagged ? <FlagOff size={15} /> : <Flag size={15} />}
             </RowAction>
@@ -182,9 +193,9 @@ function ThreadRow({ thread, schoolId, studentsMap, active, live, selectionMode,
             >
               {busy ? <Loader2 size={15} className="animate-spin" /> : thread.isDeleted ? <ArchiveRestore size={15} /> : <X size={15} />}
             </RowAction>
-          </div>
-        </>
-      )}
+          </>
+        )}
+      </div>
     </li>
   );
 }
@@ -243,12 +254,20 @@ export function ThreadListPane({
   const focusIndex = useRef(-1);
   const bulkRef = useRef<HTMLDivElement>(null);
 
-  const visible = useMemo(() => filterThreads(threads, (thread) => ({
+  const filtered = useMemo(() => filterThreads(threads, (thread) => ({
     subject: thread.subject,
     isUnread: thread.isUnread,
     isFlagged: thread.isFlagged,
     people: [personLabel(thread.latestSender), personLabel(thread.firstSender), personLabel(thread.recipients)],
   }), query, quick), [threads, query, quick]);
+
+  // Pinned threads (local, per student) float to the top in their own section.
+  const pinKey = useMemo(() => pinsKey(schoolId, getLoggedInUserId() || getCachedProfile()?.studentId), [schoolId]);
+  const pins = usePins(pinKey);
+  const { pinned: pinnedRows, rest: otherRows } = useMemo(() => splitPinned(filtered, pins), [filtered, pins]);
+  const visible = useMemo(() => [...pinnedRows, ...otherRows], [pinnedRows, otherRows]);
+  const pinnedIds = useMemo(() => new Set(pins.map((pin) => pin.id)), [pins]);
+  useEffect(() => { refreshPinSubjects(pinKey, rawThreads); }, [pinKey, rawThreads]);
 
   const unreadInView = threads.filter((thread) => thread.isUnread).length;
   const flaggedInView = threads.filter((thread) => thread.isFlagged).length;
@@ -460,23 +479,41 @@ export function ThreadListPane({
             )}
           </EmptyList>
         ) : (
-          <ul className="space-y-px">
-            {visible.map((thread, index) => (
-              <ThreadRow
-                key={thread.threadId}
-                thread={thread}
-                schoolId={schoolId}
-                studentsMap={studentsMap}
-                active={thread.threadId === activeThreadId}
-                live={live}
-                selectionMode={selectionMode}
-                rowRef={(el) => { rowRefs.current[index] = el; }}
-                onFocusRow={() => { focusIndex.current = index; }}
-              />
-            ))}
-          </ul>
+          <>
+            {pinnedRows.length > 0 && <SectionLabel icon={<Pin size={12} className="rotate-45" />}>{t('beskeder.pins.section')}</SectionLabel>}
+            <ul className="space-y-px">
+              {visible.map((thread, index) => (
+                <Fragment key={thread.threadId}>
+                  {pinnedRows.length > 0 && index === pinnedRows.length && (
+                    <li key="bl-pins-divider" aria-hidden="true"><SectionLabel>{t('beskeder.pins.others')}</SectionLabel></li>
+                  )}
+                  <ThreadRow
+                    thread={thread}
+                    schoolId={schoolId}
+                    studentsMap={studentsMap}
+                    active={thread.threadId === activeThreadId}
+                    live={live}
+                    selectionMode={selectionMode}
+                    pinned={pinnedIds.has(thread.threadId)}
+                    onTogglePin={() => { togglePin(pinKey, { id: thread.threadId, subject: thread.subject }); }}
+                    rowRef={(el) => { rowRefs.current[index] = el; }}
+                    onFocusRow={() => { focusIndex.current = index; }}
+                  />
+                </Fragment>
+              ))}
+            </ul>
+          </>
         )}
       </div>
+    </div>
+  );
+}
+
+function SectionLabel({ icon, children }: { icon?: preact.ComponentChildren; children: preact.ComponentChildren }) {
+  return (
+    <div className="flex items-center gap-1.5 px-3 pb-1 pt-2.5 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+      {icon}
+      {children}
     </div>
   );
 }

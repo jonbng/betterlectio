@@ -9,6 +9,7 @@ import type { OpgaveEntry } from './OpgaverPage';
 import { OnboardingWizard } from './OnboardingWizard';
 import { ElevfeedbackEditorOverlay } from './ElevfeedbackEditorOverlay';
 import { FravaerEditSheet } from './FravaerEditSheet';
+import { CommandPalette } from './CommandPalette';
 import type { FravaerRecord } from '@/lib/fravaer-parse';
 import { OPEN_ABSENCE_EDIT_EVENT, fetchAndCacheScheduleAbsence } from '@/lib/schedule-absence';
 
@@ -188,6 +189,7 @@ export function AppOverlays() {
         url={elevfeedbackUrl}
         onOpenChange={(open) => { setElevfeedbackOpen(open); if (!open) setElevfeedbackUrl(null); }}
       />
+      <CommandPalette />
       <FravaerEditSheet
         open={absenceOpen}
         record={absence?.record ?? null}

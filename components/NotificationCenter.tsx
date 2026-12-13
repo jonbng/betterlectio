@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { AlarmClock, Bell, BookOpen, Calendar, CalendarX, Check, ClipboardList, DoorOpen, GraduationCap, MessageSquare, MessageSquareReply, Settings } from 'lucide-react';
+import { AlarmClock, Bell, BookOpen, Calendar, CalendarCheck, CalendarX, Check, ClipboardList, DoorOpen, GraduationCap, MessageSquare, MessageSquareReply, Settings, UserX } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -33,17 +33,21 @@ const TYPE_ICONS: Record<NotifyType, typeof Calendar> = {
   messages: MessageSquare,
   assignments: ClipboardList,
   grades: GraduationCap,
+  absence: UserX,
 };
 
 const CATEGORY_ICONS: Record<NotifyCategory, typeof Calendar> = {
   cancelled: CalendarX,
+  reinstated: CalendarCheck,
   changed: Calendar,
   room: DoorOpen,
+  homework: BookOpen,
   messages: MessageSquare,
   assignments: ClipboardList,
   deadlines: AlarmClock,
   answered: MessageSquareReply,
   grades: GraduationCap,
+  absence: UserX,
 };
 
 function useRelativeTime() {

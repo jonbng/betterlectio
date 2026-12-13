@@ -17,7 +17,9 @@ interface FakeLesson {
   room?: string;
   teacher?: string;
   cancelled?: boolean;
+  homework?: string[];
 }
+interface FakeAbsence { id: string; date: string; hold: string; pct: number; credited?: boolean; missing?: boolean }
 interface FakeMessage { id: string; subject: string; sender: string; date: string; unread: boolean }
 interface FakeAssignment { id: string; title: string; hold: string; deadline: string; status: string; grade?: string; awaiting?: string; note?: string }
 interface FakeGrade { hold: string; fag: string; grade: string }
@@ -60,7 +62,8 @@ function scheduleHtml(elevId: string, mondayIso: string, lessons: FakeLesson[]):
         `Hold: ${l.hold ?? '1x MA'}`,
         `Lærer: ${l.teacher ?? 'ABC'}`,
         `Lokale: ${l.room ?? '21'}`,
-      ].filter(Boolean).join('\n');
+        ...(l.homework?.length ? ['', 'Lektier:', ...l.homework.map((h) => `- ${h}`)] : []),
+      ].filter((line, index, all) => line !== '' || all[index + 1] === 'Lektier:').join('\n');
       const cls = `s2skemabrik s2bgbox ${l.cancelled ? 's2cancelled' : 's2normal'} s2brik`;
       return `<a href="/lectio/${SCHOOL}/aktivitet/aktivitetforside2.aspx?absid=${l.id}" class="${cls}" data-brikid="ABS${l.id}" data-tooltip="${tooltip}"></a>`;
     }).join('');
@@ -105,6 +108,23 @@ function gradesHtml(elevId: string, grades: FakeGrade[]): string {
     <tr><th class="OnlyDesktop">Hold</th><th class="OnlyDesktop">Fag</th><th class="OnlyDesktop">1. standpunkt</th></tr>${rows}</table></body></html>`;
 }
 
+function absenceRow(a: FakeAbsence, missingTable: boolean): string {
+  const tooltip = `${dmy(a.date)} 08:10 til 09:50\nHold: ${a.hold}\nLærer: ABC`;
+  const brick = `<a href="/lectio/${SCHOOL}/aktivitet/aktivitetforside2.aspx?absid=${a.id}" class="s2skemabrik s2normal s2brik" data-brikid="ABS${a.id}" data-tooltip="${tooltip}">`
+    + `<div class="s2skemabrikcontent OnlyDesktop">ma 1/1 2. modul - <span data-lectiocontextcard="HE1">${a.hold}</span></div></a>`;
+  const pct = `${a.credited ? 'Godskrevet' : 'Fravær'} ${a.pct}%`;
+  const edit = `<a href="/lectio/${SCHOOL}/fravaer_aarsag.aspx?id=r${a.id}&amp;atype=aa">Rediger</a>`;
+  return missingTable
+    ? `<tr><td>51</td><td>${brick}</td><td>${pct}</td><td></td><td>${edit}</td></tr>`
+    : `<tr><td>51</td><td>${brick}</td><td>${pct}</td><td>${dmy(a.date)} ABC</td><td></td><td></td><td>${edit}</td></tr>`;
+}
+
+function absenceHtml(elevId: string, absences: FakeAbsence[]): string {
+  return `${head(elevId)}<div id="s_m_HeaderContent_MainTitle">Fravær</div>
+    <table id="s_m_Content_Content_FatabMissingAarsagerGV"><tr><th>Uge</th></tr>${absences.filter((a) => a.missing).map((a) => absenceRow(a, true)).join('')}</table>
+    <table id="s_m_Content_Content_FatabAbsenceFravaerGV"><tr><th>Uge</th></tr>${absences.map((a) => absenceRow(a, false)).join('')}</table></body></html>`;
+}
+
 const LOGIN_HTML = '<html><body><form action="login.aspx"><input name="m$Content$username"></form></body></html>';
 
 // ── Fake world ─────────────────────────────────────────────────────────
@@ -131,6 +151,7 @@ interface World {
   messages: FakeMessage[];
   assignments: FakeAssignment[];
   grades: FakeGrade[];
+  absences: FakeAbsence[];
   /** Selected school year in the (fake) Lectio session; undefined = no menu. */
   schoolYear?: number;
   override?: (url: string) => FetchOutcome | undefined;
@@ -156,6 +177,7 @@ function respond(url: string): FetchOutcome {
   if (page === 'beskeder2.aspx') return { kind: 'ok', html: messagesHtml(world.elevId, world.messages) };
   if (page === 'opgaverelev.aspx') return { kind: 'ok', html: opgaverHtml(world.elevId, world.assignments) };
   if (page === 'grade_report.aspx') return { kind: 'ok', html: gradesHtml(world.elevId, world.grades) };
+  if (page === 'fravaerelev_fravaersaarsager.aspx') return { kind: 'ok', html: absenceHtml(world.elevId, world.absences) };
   return { kind: 'error', reason: 'unknown_page', transient: false };
 }
 
@@ -214,6 +236,7 @@ beforeEach(async () => {
     messages: [{ id: '900', subject: 'Gammel', sender: 'Lærer A', date: 'fr 14:00', unread: false }],
     assignments: [{ id: '50', title: 'Essay', hold: '1x DA', deadline: '18/12-2026 23:59', status: 'Venter' }],
     grades: [{ hold: '1x MA', fag: 'Matematik A', grade: '7' }],
+    absences: [{ id: '5001', date: '2026-12-10', hold: '1x MA', pct: 100 }],
     schoolYear: 2026,
   };
 });
@@ -254,6 +277,7 @@ describe('runCycle', () => {
       `${ORIGIN}/lectio/94/beskeder2.aspx?mappeid=-70`,
       `${ORIGIN}/lectio/94/OpgaverElev.aspx`,
       `${ORIGIN}/lectio/94/grades/grade_report.aspx`,
+      `${ORIGIN}/lectio/94/subnav/fravaerelev_fravaersaarsager.aspx`,
     ]);
     // No thread is ever opened (that would mark it read).
     expect(requested.some((url) => url.includes('visbesked'))).toBe(false);
@@ -462,7 +486,7 @@ describe('runCycle', () => {
   });
 
   test('disabled types are never fetched', async () => {
-    await enable({ types: { schedule: false, messages: true, assignments: false, grades: false } });
+    await enable({ types: { schedule: false, messages: true, assignments: false, grades: false, absence: false } });
     await visitLectio();
     clock += 2 * MIN;
     await runCycle(deps());
@@ -530,7 +554,7 @@ describe('runCycle', () => {
   });
 
   test('a paused cycle via OpgaverElev (schedule off) also discards message diffs', async () => {
-    await enable({ types: { schedule: false, messages: true, assignments: true, grades: false } });
+    await enable({ types: { schedule: false, messages: true, assignments: true, grades: false, absence: false } });
     await visitLectio();
     clock += 2 * MIN;
     await runCycle(deps());
@@ -545,7 +569,7 @@ describe('runCycle', () => {
   });
 
   test('a SkemaNy answer for another week than requested is rejected, baseline kept', async () => {
-    await enable({ types: { schedule: true, messages: false, assignments: false, grades: false } });
+    await enable({ types: { schedule: true, messages: false, assignments: false, grades: false, absence: false } });
     await visitLectio();
     clock += 2 * MIN;
     await runCycle(deps());
@@ -581,7 +605,8 @@ describe('runCycle', () => {
     await visitLectio();
     clock += 2 * MIN;
     await runCycle(deps());
-    expect(requested).toEqual([`${ORIGIN}/lectio/94/beskeder2.aspx?mappeid=-70`]);
+    // Absence is a newer source (v3) and follows its own default.
+    expect(requested.filter((url) => !url.includes('fravaer'))).toEqual([`${ORIGIN}/lectio/94/beskeder2.aspx?mappeid=-70`]);
   });
 
   test('deadline reminders: 24 h and 2 h, each once; refetches the list before reminding', async () => {
@@ -639,5 +664,127 @@ describe('runCycle', () => {
     expect(result.notifications.map((n) => [n.title, n.message, n.category])).toEqual([
       ['Svar fra læreren', '1x FY · Rapport', 'answered'],
     ]);
+  });
+
+  test('a cancelled lesson back on the schedule notifies under its own toggle', async () => {
+    world.lessons[1].cancelled = true;
+    await enable();
+    await visitLectio();
+    clock += 2 * MIN;
+    await runCycle(deps());
+    world.lessons[1].cancelled = false;
+    await advanceToNextRun();
+    const result = await runCycle(deps());
+    expect(result.notifications.map((n) => [n.title, n.category])).toEqual([['Ikke længere aflyst: 1x DA · tirsdag 15/12', 'reinstated']]);
+  });
+
+  test('v2 settings with schedule changes off keep reinstated lessons off too', async () => {
+    world.lessons[1].cancelled = true;
+    await enable({ categories: { changed: false } } as Partial<NotifySettings>);
+    await visitLectio();
+    clock += 2 * MIN;
+    await runCycle(deps());
+    world.lessons[1].cancelled = false;
+    await advanceToNextRun();
+    expect((await runCycle(deps())).notifications).toEqual([]);
+  });
+
+  test('homework digest: off by default; when on, once per lesson from 17:00, later additions alone', async () => {
+    world.lessons = [
+      { id: '1', date: '2026-12-15', start: '08:10', end: '09:40', hold: '1x MA', homework: ['Opg. 3'] },
+      { id: '2', date: '2026-12-15', start: '10:00', end: '11:30', hold: '1x DA' },
+    ];
+    clock = new Date(2026, 11, 14, 18, 0).getTime();
+    await enable();
+    await visitLectio();
+    clock += 2 * MIN;
+    expect((await runCycle(deps())).notifications).toEqual([]); // default off
+
+    await enable({ categories: { homework: true } } as Partial<NotifySettings>);
+    await advanceToNextRun();
+    const digest = await runCycle(deps());
+    expect(digest.notifications.map((n) => [n.title, n.message, n.category])).toEqual([
+      ['Lektie til i morgen · tirsdag 15/12', '1x MA: Opg. 3', 'homework'],
+    ]);
+
+    await advanceToNextRun();
+    expect((await runCycle(deps())).notifications).toEqual([]);
+
+    world.lessons[1].homework = ['Læs novellen'];
+    await advanceToNextRun();
+    expect((await runCycle(deps())).notifications.map((n) => n.message)).toEqual(['1x DA: Læs novellen']);
+  });
+
+  test('new absence: silent baseline, then one notification; re-added registrations stay quiet', async () => {
+    await enable();
+    await visitLectio();
+    clock += 2 * MIN;
+    expect((await runCycle(deps())).notifications).toEqual([]);
+
+    world.absences.push({ id: '5002', date: '2026-12-14', hold: '1x DA', pct: 50, missing: true });
+    clock += TIMING.sourceIntervalMs.absence;
+    await visitLectio();
+    clock += 2 * MIN;
+    const result = await runCycle(deps());
+    expect(result.notifications.map((n) => [n.title, n.message, n.category])).toEqual([
+      ['Nyt fravær registreret', '1x DA · mandag 14/12 · 2. modul · 50% · Mangler årsag', 'absence'],
+    ]);
+
+    // Removed (entered in error) and registered again: no second notification.
+    const saved = world.absences.pop()!;
+    clock += TIMING.sourceIntervalMs.absence;
+    await visitLectio();
+    clock += 2 * MIN;
+    await runCycle(deps());
+    world.absences.push(saved);
+    clock += TIMING.sourceIntervalMs.absence;
+    await visitLectio();
+    clock += 2 * MIN;
+    expect((await runCycle(deps())).notifications).toEqual([]);
+  });
+
+  test('absence reuses a fresh chip cache without a request and writes fetched pages back', async () => {
+    const writes: number[] = [];
+    let cache: { fetchedAt: number; items: import('./types').AbsenceItem[] } | null = null;
+    const withCache = (): EngineDeps => ({
+      ...deps(),
+      absenceCache: {
+        read: () => cache,
+        write: (_school, _elev, _doc, now) => { writes.push(now); },
+      },
+    });
+    await enable({ types: { schedule: false, messages: false, assignments: false, grades: false, absence: true } });
+    await visitLectio();
+    clock += 2 * MIN;
+    await runCycle(withCache());
+    expect(requested).toEqual([`${ORIGIN}/lectio/94/subnav/fravaerelev_fravaersaarsager.aspx`]);
+    expect(writes).toHaveLength(1);
+
+    // The schedule page refreshed the chips' cache: no request, still diffed.
+    cache = { fetchedAt: clock, items: [
+      { key: '5001', date: '2026-12-10', hold: '1x MA', module: '', pct: 100, missing: false },
+      { key: '5003', date: '2026-12-14', hold: '1x EN', module: '', pct: 100, missing: false },
+    ] };
+    requested = [];
+    clock += TIMING.sourceIntervalMs.absence + MIN;
+    cache.fetchedAt = clock - MIN;
+    await visitLectio();
+    clock += 2 * MIN;
+    const result = await runCycle(withCache());
+    expect(requested).toEqual([]);
+    expect(result.notifications.map((n) => n.message)).toEqual(['1x EN · mandag 14/12 · 100%']);
+  });
+
+  test('no fravær module: quiet back-off, not an error', async () => {
+    world.override = (url) => url.includes('fravaer')
+      ? { kind: 'ok', html: `${head(world.elevId)}<div id="s_m_HeaderContent_MainTitle">Fravær</div></body></html>` }
+      : undefined;
+    await enable({ types: { schedule: false, messages: true, assignments: false, grades: false, absence: true } });
+    await visitLectio();
+    clock += 2 * MIN;
+    await runCycle(deps());
+    const state = kv.data[STORAGE_KEYS.state] as PollState;
+    expect(state.status).toBe('ok');
+    expect(state.sourceBackoffUntil?.absence).toBeGreaterThan(clock + 24 * 60 * MIN);
   });
 });

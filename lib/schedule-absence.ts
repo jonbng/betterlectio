@@ -354,6 +354,19 @@ export function getCachedScheduleAbsence(schoolId: string, studentId: string, no
   return cache.entries;
 }
 
+/**
+ * The raw cache with its age (the notification engine decides freshness
+ * itself). Null when missing or never successfully fetched.
+ */
+export function readScheduleAbsenceCache(
+  schoolId: string,
+  studentId: string,
+): { fetchedAt: number; entries: ScheduleAbsenceEntry[] } | null {
+  const cache = readCache(schoolId, studentId);
+  if (!cache || cache.fetchedAt <= 0) return null;
+  return { fetchedAt: cache.fetchedAt, entries: cache.entries };
+}
+
 /** True when a background refresh is due. */
 export function isScheduleAbsenceRefreshDue(schoolId: string, studentId: string, now = Date.now()): boolean {
   const cache = readCache(schoolId, studentId);

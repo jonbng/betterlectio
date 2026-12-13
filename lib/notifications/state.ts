@@ -8,6 +8,7 @@ import {
   DEFAULT_POLL_STATE,
   DEFAULT_QUIET_HOURS,
   NOTIFY_CATEGORIES,
+  OPT_IN_CATEGORIES,
   STORAGE_KEYS,
   type LectioContext,
   type NotifySettings,
@@ -34,8 +35,17 @@ export async function loadState(kv: KeyValueStore): Promise<StoredState> {
   // v1 stored only per-source switches: a source turned off seeds all of its
   // categories off, so upgrading never turns anything back on.
   const seeded = Object.fromEntries(
-    NOTIFY_CATEGORIES.map((category) => [category, types[CATEGORY_SOURCE[category]] !== false]),
+    NOTIFY_CATEGORIES.map((category) => [
+      category,
+      !OPT_IN_CATEGORIES.has(category) && types[CATEGORY_SOURCE[category]] !== false,
+    ]),
   ) as NotifySettings['categories'];
+  // v3 split "back on the schedule" out of `changed`: inherit that switch so
+  // a student who turned schedule changes off is not notified again.
+  const storedCategories = settings?.categories as Partial<NotifySettings['categories']> | undefined;
+  if (storedCategories && storedCategories.reinstated === undefined && storedCategories.changed !== undefined) {
+    seeded.reinstated = storedCategories.changed;
+  }
   return {
     settings: {
       ...DEFAULT_NOTIFY_SETTINGS,
