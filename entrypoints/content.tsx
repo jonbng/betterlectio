@@ -17,6 +17,18 @@ import { LektierPage, parseLektierFromDOM } from "@/components/LektierPage";
 import { OpgaverPage, parseOpgaverFromDOM, fetchAllOpgaver, type OpgaveEntry } from "@/components/OpgaverPage";
 import { readOpgaverShowAll, writeOpgaverShowAll } from "@/lib/opgaver-show-all";
 import { getCachedOpgaver, fetchAndCacheOpgaver } from "@/lib/opgaver-deadlines-cache";
+import {
+  OPEN_ABSENCE_EDIT_EVENT,
+  SCHEDULE_ABSENCE_CHANGED_EVENT,
+  clearAbsenceChips,
+  decorateAbsenceBricks,
+  fetchAndCacheScheduleAbsence,
+  formatPct,
+  getCachedScheduleAbsence,
+  toFravaerRecord,
+  type AbsenceChipLabels,
+  type ScheduleAbsenceEntry,
+} from "@/lib/schedule-absence";
 import { BeskederPage, parseBeskederFromDOM } from "@/components/BeskederPage";
 import { newMessage } from "@/lib/beskeder-parser";
 import { shouldRedirectMessagesToNewest } from "@/lib/beskeder-navigation";
@@ -1620,6 +1632,17 @@ function layoutAfterRender(
             refreshDeadlines();
           },
         );
+
+        // Fravær chips on lessons the student was absent for, from the cached
+        // Fraværsårsager records; refreshed in the background at most every
+        // few hours (remote key `scheduleAbsence`, setting schedule.absence).
+        if (!/findskema/i.test(window.location.pathname)) {
+          safeStep("scheduleAbsence", () => {
+            decorateScheduleAbsence();
+            refreshScheduleAbsence();
+            bindScheduleAbsenceListeners();
+          }, ["schedule"]);
+        }
       }
 
       // Forside contains activity bricks too, but does not need schedule-specific
@@ -2288,6 +2311,88 @@ function renderDeadlineBrick(entry: OpgaveEntry, topEm: number, atEdge: boolean)
   brick.title = `${entry.title}\nFrist: ${hh}:${mm}${subjectLabel ? ` · ${subjectLabel}` : ""}`;
 
   return brick;
+}
+
+const scheduleAbsenceLabels: AbsenceChipLabels = {
+  absent: (pct) => tLocale("scheduleAbsence.absent", { pct }),
+  missing: tLocale("scheduleAbsence.missing"),
+  credited: tLocale("scheduleAbsence.credited"),
+  title: (entry: ScheduleAbsenceEntry) => {
+    const pct = formatPct(entry.fravaerPct);
+    const parts = [
+      entry.fravaerType === "godskrevet"
+        ? tLocale("scheduleAbsence.titleCredited", { pct })
+        : entry.missing
+          ? tLocale("scheduleAbsence.titleMissing", { pct })
+          : tLocale("scheduleAbsence.titleAbsent", { pct }),
+    ];
+    if (entry.aarsag) parts.push(tLocale("scheduleAbsence.reason", { reason: entry.aarsag }));
+    if (entry.editUrl) parts.push(tLocale(entry.missing ? "scheduleAbsence.clickToEdit" : "scheduleAbsence.clickToChange"));
+    return parts.join(" · ");
+  },
+};
+
+/** Own schedule, feature on, not remotely disabled: who the chips are for. */
+function scheduleAbsenceContext(): { schoolId: string; studentId: string } | null {
+  if (!(getSettings().schedule?.absence ?? true)) return null;
+  if (isRemoteNative("schedule") || isRemoteNative("scheduleAbsence")) return null;
+  if (!isViewingOwnPage()) return null;
+  const schoolId = window.location.pathname.match(/\/lectio\/(\d+)\//)?.[1];
+  const studentId = getLoggedInUserId();
+  if (!schoolId || !studentId) return null;
+  return { schoolId, studentId };
+}
+
+/** Schedule surfaces that carry absence chips on this page. */
+function scheduleAbsenceRoots(): HTMLElement[] {
+  const roots: HTMLElement[] = [];
+  const path = window.location.pathname;
+  if (/skemany\.aspx|\/skema\/skema1dag\.aspx/i.test(path)) {
+    const main = document.getElementById("il-original-content");
+    if (main) roots.push(main);
+  }
+  const panel = document.getElementById("il-forside-schedule-panel");
+  if (panel) roots.push(panel);
+  return roots;
+}
+
+function decorateScheduleAbsence(root?: HTMLElement) {
+  const roots = root ? [root] : scheduleAbsenceRoots();
+  const ctx = scheduleAbsenceContext();
+  const entries = ctx ? getCachedScheduleAbsence(ctx.schoolId, ctx.studentId) : null;
+  for (const target of roots) {
+    if (!ctx || !entries) {
+      clearAbsenceChips(target);
+      continue;
+    }
+    decorateAbsenceBricks(target, entries, scheduleAbsenceLabels, (entry) => {
+      window.dispatchEvent(
+        new CustomEvent(OPEN_ABSENCE_EDIT_EVENT, {
+          detail: { record: toFravaerRecord(entry), schoolId: ctx.schoolId, studentId: ctx.studentId },
+        }),
+      );
+    });
+  }
+}
+
+/** One background GET when the cache is older than its refresh interval. */
+function refreshScheduleAbsence() {
+  const ctx = scheduleAbsenceContext();
+  if (!ctx) return;
+  void fetchAndCacheScheduleAbsence(ctx.schoolId, ctx.studentId).catch(() => {});
+}
+
+let scheduleAbsenceListenersBound = false;
+function bindScheduleAbsenceListeners() {
+  if (scheduleAbsenceListenersBound) return;
+  scheduleAbsenceListenersBound = true;
+  // Fresh records (background refresh, Fravær visit, saved reason).
+  window.addEventListener(SCHEDULE_ABSENCE_CHANGED_EVENT, () => decorateScheduleAbsence());
+  // Setting switched in this tab or hydrated from another device.
+  window.addEventListener("betterlectio:scheduleAbsenceToggled", () => {
+    decorateScheduleAbsence();
+    refreshScheduleAbsence();
+  });
 }
 
 function injectDeadlineBricks() {
@@ -3210,6 +3315,11 @@ function enhanceForsideSchedule(schoolId: string) {
       // Scan holds, replace teacher initials, init hovercards
       scanDOMForHolds(container);
       initBrickTooltips(container);
+      safeStep("scheduleAbsence", () => {
+        decorateScheduleAbsence(container);
+        refreshScheduleAbsence();
+        bindScheduleAbsenceListeners();
+      }, ["schedule"]);
       loadTeacherNames(schoolId).then(cache => {
         if (!cache) return;
         replaceTeacherInitialsInDOM(cache, container);

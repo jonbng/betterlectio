@@ -28,6 +28,8 @@ const ScheduleSettingsSchema = z.object({
   subjectColors: z.boolean().default(false),
   endOfModuleEffect: z.boolean().default(true),
   opgaveDeadlines: z.boolean().default(false),
+  /** Mark lessons the student was registered absent for (Fravær 100% / Mangler årsag). */
+  absence: z.boolean().default(true),
   /** Dagsbemærkninger above each day: full text, a compact chip, or hidden behind a header badge. */
   dayNotes: z.enumOf(['full', 'compact', 'hidden']).default('full'),
 });
@@ -363,6 +365,11 @@ export function applySettingsSideEffects(
   if (prev.schedule?.opgaveDeadlines !== next.schedule?.opgaveDeadlines) {
     changed = true;
     window.dispatchEvent(new CustomEvent('betterlectio:opgaveDeadlinesToggled'));
+  }
+
+  if (prev.schedule?.absence !== next.schedule?.absence) {
+    changed = true;
+    window.dispatchEvent(new CustomEvent('betterlectio:scheduleAbsenceToggled'));
   }
 
   if (prev.schedule?.dayNotes !== next.schedule?.dayNotes) {

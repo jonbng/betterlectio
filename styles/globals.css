@@ -4753,6 +4753,116 @@ html {
     padding: 0.03125rem 0.21875rem;
   }
 
+  /* ── Fravær chip (lib/schedule-absence.ts) ── */
+  :is(#il-original-content, #il-forside-schedule-panel) .il-absence-chip {
+    --absence-fg: oklch(0.5 0.17 25);
+    --absence-bg: oklch(0.95 0.035 25);
+    --absence-border: oklch(0.88 0.06 25);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    flex-shrink: 0;
+    max-width: 100%;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.45;
+    letter-spacing: 0.01em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    padding: 0.0625rem 0.375rem;
+    border-radius: 0.28125rem;
+    border: 1px solid var(--absence-border);
+    background: var(--absence-bg);
+    color: var(--absence-fg);
+    text-decoration: none;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+
+  #il-forside-schedule-panel .il-absence-chip {
+    font-size: 0.75rem;
+  }
+
+  :is(#il-original-content, #il-forside-schedule-panel) .il-absence-chip[role="button"] {
+    cursor: pointer;
+  }
+
+  :is(#il-original-content, #il-forside-schedule-panel) .il-absence-chip[role="button"]:hover {
+    --absence-bg: oklch(0.91 0.055 25);
+  }
+
+  :is(#il-original-content, #il-forside-schedule-panel) .il-absence-chip:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
+  }
+
+  :is(#il-original-content, #il-forside-schedule-panel) .il-absence-chip-dot {
+    width: 0.375rem;
+    height: 0.375rem;
+    border-radius: 9999px;
+    background: currentColor;
+    flex-shrink: 0;
+  }
+
+  /* No reason registered: the actionable state stands out a little more. */
+  :is(#il-original-content, #il-forside-schedule-panel) .il-absence-chip--missing {
+    --absence-fg: oklch(0.98 0 0);
+    --absence-bg: oklch(0.58 0.19 25);
+    --absence-border: oklch(0.58 0.19 25);
+  }
+
+  :is(#il-original-content, #il-forside-schedule-panel) .il-absence-chip--missing[role="button"]:hover {
+    --absence-bg: oklch(0.53 0.19 25);
+  }
+
+  :is(#il-original-content, #il-forside-schedule-panel) .il-absence-chip--credited {
+    --absence-fg: oklch(0.45 0.08 145);
+    --absence-bg: oklch(0.95 0.025 145);
+    --absence-border: oklch(0.88 0.04 145);
+  }
+
+  :is(#il-original-content, #il-forside-schedule-panel) .il-absence-chip-short {
+    display: none;
+  }
+
+  :is(#il-original-content, #il-forside-schedule-panel) .s2skemabrik.il-narrow .il-absence-chip {
+    font-size: 0.75rem;
+    padding: 0.03125rem 0.25rem;
+  }
+
+  :is(#il-original-content, #il-forside-schedule-panel) .s2skemabrik.il-narrow .il-absence-chip-text {
+    display: none;
+  }
+
+  :is(#il-original-content, #il-forside-schedule-panel) .s2skemabrik.il-narrow .il-absence-chip-short {
+    display: inline;
+  }
+
+  .dark :is(#il-original-content, #il-forside-schedule-panel) .il-absence-chip {
+    --absence-fg: oklch(0.76 0.13 25);
+    --absence-bg: oklch(0.27 0.05 25);
+    --absence-border: oklch(0.36 0.08 25);
+  }
+
+  .dark :is(#il-original-content, #il-forside-schedule-panel) .il-absence-chip[role="button"]:hover {
+    --absence-bg: oklch(0.32 0.07 25);
+  }
+
+  .dark :is(#il-original-content, #il-forside-schedule-panel) .il-absence-chip--missing {
+    --absence-fg: oklch(0.97 0.01 25);
+    --absence-bg: oklch(0.52 0.17 25);
+    --absence-border: oklch(0.52 0.17 25);
+  }
+
+  .dark :is(#il-original-content, #il-forside-schedule-panel) .il-absence-chip--missing[role="button"]:hover {
+    --absence-bg: oklch(0.57 0.17 25);
+  }
+
+  .dark :is(#il-original-content, #il-forside-schedule-panel) .il-absence-chip--credited {
+    --absence-fg: oklch(0.76 0.09 145);
+    --absence-bg: oklch(0.26 0.03 145);
+    --absence-border: oklch(0.34 0.05 145);
+  }
+
   /* ── Info header (day-level notices at top of column) ── */
 
   /* Remove Lectio's default background so it matches regular columns */

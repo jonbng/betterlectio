@@ -961,6 +961,13 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
                 enabled={settings.schedule?.opgaveDeadlines ?? false}
                 onChange={(v) => handleSettingChange('schedule', 'opgaveDeadlines', v)}
               />
+              <FeatureToggle
+                id="schedule-absence"
+                label={t('settings.appearance.scheduleAbsenceLabel')}
+                description={t('settings.appearance.scheduleAbsenceDescription')}
+                enabled={settings.schedule?.absence ?? true}
+                onChange={(v) => handleSettingChange('schedule', 'absence', v)}
+              />
               <div className="flex items-center justify-between gap-4 py-3 px-4">
                 <div className="space-y-0.5 pr-4">
                   <Label className="font-medium">{t('settings.appearance.dayNotesLabel')}</Label>
