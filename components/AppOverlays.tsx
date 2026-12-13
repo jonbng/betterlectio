@@ -8,6 +8,9 @@ import { OpgaveDetailSheet } from './OpgaveDetailSheet';
 import type { OpgaveEntry } from './OpgaverPage';
 import { OnboardingWizard } from './OnboardingWizard';
 import { ElevfeedbackEditorOverlay } from './ElevfeedbackEditorOverlay';
+import { FravaerEditSheet } from './FravaerEditSheet';
+import type { FravaerRecord } from '@/lib/fravaer-parse';
+import { OPEN_ABSENCE_EDIT_EVENT, fetchAndCacheScheduleAbsence } from '@/lib/schedule-absence';
 
 const WELCOME_STORAGE_KEY = 'bl-welcome-popup-seen-v1';
 const LEGACY_WELCOME_STORAGE_KEY = 'il-welcome-popup-seen-v1';
@@ -36,6 +39,8 @@ export function AppOverlays() {
   );
   const [elevfeedbackOpen, setElevfeedbackOpen] = useState(false);
   const [elevfeedbackUrl, setElevfeedbackUrl] = useState<string | null>(null);
+  const [absenceOpen, setAbsenceOpen] = useState(false);
+  const [absence, setAbsence] = useState<{ record: FravaerRecord; schoolId: string; studentId: string } | null>(null);
 
   useEffect(() => {
     const openSettings = (event: Event) => {
@@ -68,13 +73,22 @@ export function AppOverlays() {
       setElevfeedbackOpen(true);
     };
 
+    const openAbsence = (event: Event) => {
+      const detail = (event as CustomEvent<{ record?: FravaerRecord; schoolId?: string; studentId?: string }>).detail;
+      if (!detail?.record?.editUrl || !detail.schoolId || !detail.studentId) return;
+      setAbsence({ record: detail.record, schoolId: detail.schoolId, studentId: detail.studentId });
+      setAbsenceOpen(true);
+    };
+
     window.addEventListener('betterlectio:openSettings', openSettings);
+    window.addEventListener(OPEN_ABSENCE_EDIT_EVENT, openAbsence as EventListener);
     window.addEventListener('betterlectio:openActivityModal', openActivity as EventListener);
     window.addEventListener('betterlectio:openPrivatAftale', openPrivate as EventListener);
     window.addEventListener('betterlectio:openOpgaveDetail', openAssignment as EventListener);
     window.addEventListener('betterlectio:openElevfeedbackEditor', openElevfeedback as EventListener);
     return () => {
       window.removeEventListener('betterlectio:openSettings', openSettings);
+      window.removeEventListener(OPEN_ABSENCE_EDIT_EVENT, openAbsence as EventListener);
       window.removeEventListener('betterlectio:openActivityModal', openActivity as EventListener);
       window.removeEventListener('betterlectio:openPrivatAftale', openPrivate as EventListener);
       window.removeEventListener('betterlectio:openOpgaveDetail', openAssignment as EventListener);
@@ -173,6 +187,16 @@ export function AppOverlays() {
         open={elevfeedbackOpen}
         url={elevfeedbackUrl}
         onOpenChange={(open) => { setElevfeedbackOpen(open); if (!open) setElevfeedbackUrl(null); }}
+      />
+      <FravaerEditSheet
+        open={absenceOpen}
+        record={absence?.record ?? null}
+        onOpenChange={setAbsenceOpen}
+        onSaved={() => {
+          // One forced re-read of Fraværsårsager so the schedule chip shows
+          // the saved reason (also on "maybe saved": it shows the real state).
+          if (absence) void fetchAndCacheScheduleAbsence(absence.schoolId, absence.studentId, { force: true });
+        }}
       />
     </>
   );

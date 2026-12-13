@@ -24,6 +24,9 @@ import {
 import { FravaerEditSheet } from '@/components/FravaerEditSheet';
 import { FravaerForecast } from '@/components/FravaerForecast';
 import { cn } from '@/lib/utils';
+import { saveScheduleAbsence } from '@/lib/schedule-absence';
+import { getLoggedInUserId, isViewingOwnPage } from '@/lib/profile-cache';
+import { isOtherSchoolYearSelected } from '@/lib/school-year';
 import { formatMonth, formatWeekdayCapitalized } from '@/lib/i18n';
 
 // ── Types ──────────────────────────────────────────────────────────────
@@ -211,6 +214,19 @@ export function FravaerPage({ data: initialData, schoolId }: FravaerPageProps) {
   // Edit sheet
   const [editRecord, setEditRecord] = useState<FravaerRecord | null>(null);
   const [editSheetOpen, setEditSheetOpen] = useState(false);
+
+  // Visiting Fravær refreshes the schedule's absence chips for free.
+  useEffect(() => {
+    try {
+      const studentId = getLoggedInUserId();
+      if (!studentId || !isViewingOwnPage() || isOtherSchoolYearSelected(document)) return;
+      const onRecordsPage = /fravaerelev_fravaersaarsager\.aspx/i.test(window.location.pathname);
+      // From the oversigt the records come from a second fetch; an empty
+      // result there may be a failed fetch, so it never wipes the cache.
+      if (!onRecordsPage && data.records.length === 0 && data.missingReasons.length === 0) return;
+      saveScheduleAbsence(schoolId, studentId, data);
+    } catch { /* non-critical */ }
+  }, [data.records, data.missingReasons, schoolId]);
 
   useEffect(() => {
     for (const entry of data.holds) {
