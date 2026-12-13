@@ -158,6 +158,22 @@ describe('captureRenderedSnapshot', () => {
     expect(result?.kind).toBe('rendered');
   });
 
+  test('never snapshots a page from another school year (Lectio session state)', () => {
+    const { document: other } = parseHTML(`<html><body><form id="aspnetForm"><div class="ls-master-header">
+      <select name="s$m$ChooseTerm$term" id="s_m_ChooseTerm_term"><option value="2026">2026/27</option><option selected="selected" value="2025">2025/26</option></select>
+      </div></form><div id="il-lectio-content"><div id="il-original-content">native</div><div id="il-karakterer-page">Karakterer</div></div></body></html>`);
+    const dec2026 = new Date(2026, 11, 12).getTime();
+    const base = {
+      container: other.getElementById('il-lectio-content') as unknown as Element,
+      wrapper: other.getElementById('il-original-content') as unknown as Element,
+      id: '111|/lectio/94/grades/grade_report.aspx', studentId: '111', bodyClasses: [], title: 'Karakterer', now: dec2026,
+    };
+    expect(captureRenderedSnapshot(base)).toBeNull();
+    other.querySelector('option[value="2025"]')!.removeAttribute('selected');
+    other.querySelector('option[value="2026"]')!.setAttribute('selected', 'selected');
+    expect(captureRenderedSnapshot(base)?.html).toBe('<div id="il-karakterer-page">Karakterer</div>');
+  });
+
   test('skips loading states', () => {
     container.insertAdjacentHTML('beforeend', '<div aria-busy="true">…</div>');
     expect(captureRenderedSnapshot(opts())).toBeNull();

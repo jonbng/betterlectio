@@ -44,6 +44,7 @@ import {
 import { FravaerPage } from "@/components/FravaerPage";
 import { fetchCombinedFravaerData, resetFravaerFormCache } from "@/lib/fravaer-parse";
 import { KaraktererPage, parseKaraktererFromDOM } from "@/components/KaraktererPage";
+import { mountNativeSubnav, syncSchoolYearBanner } from "@/components/SchoolYearControls";
 import { ModulregnskaberPage } from "@/components/ModulregnskaberPage";
 import { LokalerPage } from "@/components/LokalerPage";
 import { DokumenterPage } from "@/components/DokumenterPage";
@@ -1763,6 +1764,26 @@ function layoutAfterRender(
         if (window.location.pathname.toLowerCase().includes("studieplan.aspx")) {
           document.documentElement.classList.add("il-studieplan-page");
         }
+
+        // Lectio's second-row tabs (Karaktermeddelelse, Studieretning, Valgfag,
+        // Fagvalg) are hidden with the native subnav; give native pages in
+        // those families our tab strip back (sidebar layout), plus the
+        // school-year picker on grades pages. grade_report renders its own.
+        if (!/\/grades\/grade_report\.aspx$/i.test(window.location.pathname)) {
+          safeStep("nativeSubnav", () => mountNativeSubnav());
+        }
+
+        // Lectio keeps the chosen skoleår in the session: say so on every page
+        // that shows another year, with a one-click switch back. Re-checked
+        // after instant-navigation swaps (they rebuild the content area).
+        safeStep("schoolYearBanner", () => {
+          syncSchoolYearBanner();
+          window.addEventListener("betterlectio:navigated", () => {
+            requestAnimationFrame(() => {
+              try { syncSchoolYearBanner(); } catch { /* optional */ }
+            });
+          });
+        });
 
         // Native pages we don't rebuild: scope classes for the density/contrast
         // fixes in globals.css (Lectio sizes them for a 12px root while

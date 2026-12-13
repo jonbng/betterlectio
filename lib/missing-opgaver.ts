@@ -6,6 +6,7 @@
 
 import { getExerciseIdFromUrl } from '@/lib/opgaver-ignored';
 import { lectioFetch } from '@/lib/lectio-fetch';
+import { isOtherSchoolYearSelected } from '@/lib/school-year';
 import { getCachedOpgaver } from '@/lib/opgaver-deadlines-cache';
 import type { OpgaveRow } from '@/lib/opgaver-parser';
 
@@ -161,6 +162,11 @@ export function fetchOpgaverScan(schoolId: string): Promise<OpgaverScan> {
 
       const html = await resp.text();
       const doc = new DOMParser().parseFromString(html, 'text/html');
+      // Another skoleår is selected in the Lectio session: its list is last
+      // year's work. Fall back to the (current-year) cached list only.
+      if (isOtherSchoolYearSelected(doc)) {
+        return mergeCachedMissing({ missing: [], submittedIds: new Set() }, getCachedOpgaver(schoolId));
+      }
       return mergeCachedMissing(parseScanFromDoc(doc), getCachedOpgaver(schoolId));
     } catch {
       return { missing: [], submittedIds: new Set() };

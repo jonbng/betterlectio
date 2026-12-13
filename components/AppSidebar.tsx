@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import { subTabFamily } from '@/lib/lectio-subtabs';
 import { useTranslation } from '@/lib/i18n';
 import { reset as resetPostHog } from '@/lib/posthog';
 import { safeRuntimeUrl } from '@/lib/safe-runtime';
@@ -220,7 +221,14 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
     href?: string;
     activeMatch?: () => boolean;
   }> = [
-    { title: t('sidebar.nav.karakterer'), icon: GraduationCap, page: 'grades/grade_report', settingKey: 'showKarakterer' },
+    {
+      title: t('sidebar.nav.karakterer'),
+      icon: GraduationCap,
+      page: 'grades/grade_report',
+      settingKey: 'showKarakterer',
+      // Also active on Karaktermeddelelse (grade_karakterblad) etc.
+      activeMatch: () => subTabFamily(window.location.pathname) === 'grades',
+    },
     { title: t('sidebar.nav.dokumenter'), icon: FolderOpen, page: 'dokumentoversigt', settingKey: 'showDokumenter' },
     {
       title: t('sidebar.nav.modulregnskaber'),
@@ -242,7 +250,14 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
         window.location.pathname.toLowerCase().includes('forside.aspx') &&
         new URLSearchParams(window.location.search).get('bl') === 'lokaler',
     },
-    { title: t('sidebar.nav.studieplan'), icon: ClipboardList, page: 'studieplan', settingKey: 'showStudieplan' },
+    {
+      title: t('sidebar.nav.studieplan'),
+      icon: ClipboardList,
+      page: 'studieplan',
+      settingKey: 'showStudieplan',
+      // Also active on its Lectio tabs: Studieretning, Valgfag, Fagvalg, …
+      activeMatch: () => subTabFamily(window.location.pathname, window.location.search) === 'studieplan',
+    },
     { title: t('sidebar.nav.spoergeskema'), icon: HelpCircle, page: 'spoergeskema/spoergeskema_rapport', settingKey: 'showSpoergeskema' },
   ];
 

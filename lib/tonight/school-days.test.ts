@@ -29,6 +29,18 @@ describe('countLessonsByDay', () => {
   });
 });
 
+describe('countLessonsByDay with another school year selected', () => {
+  test('an other-year SkemaNy says nothing about school days', () => {
+    const current = new Date().getMonth() >= 7 ? new Date().getFullYear() : new Date().getFullYear() - 1;
+    const menu = (selected: number) => `<select name="s$m$ChooseTerm$term" id="s_m_ChooseTerm_term">
+      <option${selected === current ? ' selected="selected"' : ''} value="${current}">x</option>
+      <option${selected === current - 1 ? ' selected="selected"' : ''} value="${current - 1}">y</option></select>`;
+    const week = `<table class="s2skema"><tr><td data-date="2026-12-14"><div class="s2skemabrikcontainer"></div></td></tr></table>`;
+    expect(countLessonsByDay(doc(menu(current - 1) + week))).toEqual([]);
+    expect(countLessonsByDay(doc(menu(current) + week))).toEqual([{ date: '2026-12-14', lessons: 0 }]);
+  });
+});
+
 describe('lessonCountsFromSnapshot', () => {
   const now = new Date(2026, 11, 18, 19);
   const snapshot = {

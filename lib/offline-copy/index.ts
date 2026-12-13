@@ -25,6 +25,7 @@ import {
 } from '@/lib/instant-nav/snapshot-cache';
 import { extractLoggedInStudentId } from '@/lib/instant-nav/swap';
 import { isLoginHtml } from '@/lib/lectio-fetch';
+import { isOtherSchoolYearSelected } from '@/lib/school-year';
 import { extractScheduleWeek } from '@/lib/notifications/parse';
 import {
   isCacheableScheduleWeek,
@@ -69,6 +70,7 @@ export function recordScheduleWeek(doc: Document, ctx: OfflineCopyContext, now =
     const route = classifyInstantUrl(window.location.href, routeContext(ctx));
     if (route?.page !== 'skema' || !ctx.isAllowed('skema')) return false;
     if (doc.querySelector('input[type="password"]')) return false;
+    if (isOtherSchoolYearSelected(doc, now)) return false;
     const pageStudent = extractLoggedInStudentId(doc);
     if (pageStudent && pageStudent !== ctx.studentId) return false;
     const parsed = extractScheduleWeek(doc, window.location.origin);

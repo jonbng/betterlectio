@@ -4,6 +4,7 @@
 // notification snapshot. This module never requests anything from Lectio.
 
 import { toLocalISODate } from '@/lib/local-date';
+import { isOtherSchoolYearSelected } from '@/lib/school-year';
 import { getIsoWeekKey } from '@/lib/iso-week';
 import { addDays, parseLocalISODate, startOfDay, type DayKnowledgeLookup } from './dates';
 
@@ -27,6 +28,9 @@ interface StoredDays {
  * Private appointments and day notes do not make a school day.
  */
 export function countLessonsByDay(root: ParentNode): DayLessonCount[] {
+  // Another skoleår selected in the Lectio session: SkemaNy shows an unrelated
+  // week, so it says nothing about which days are school days.
+  if (typeof (root as Document).getElementById === 'function' && isOtherSchoolYearSelected(root as Document)) return [];
   const result: DayLessonCount[] = [];
   const seen = new Set<string>();
   root.querySelectorAll<HTMLElement>('.s2skema td[data-date]').forEach((cell) => {
