@@ -366,6 +366,7 @@ export function FeedbackWidget({
   const widget = (
     <div
       ref={rootRef}
+      data-bl-feedback-root
       className="pointer-events-none fixed bottom-5 right-5 z-[2147483000] flex flex-col items-end gap-3"
       onKeyDown={(e: any) => {
         if (

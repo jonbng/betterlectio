@@ -1,10 +1,14 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'preact/hooks';
-import { ArrowLeft, X, Paperclip, Send, Loader2, Search, UserRound } from 'lucide-react';
+import { ArrowLeft, X, Paperclip, Send, Loader2, Search, UserRound, PenSquare } from 'lucide-react';
+import { ChatShell } from '@/components/beskeder/ChatShell';
+import { FolderRail } from '@/components/beskeder/FolderNav';
+import { ThreadListPane } from '@/components/beskeder/ThreadList';
+import { recallThreadList } from '@/components/beskeder/snapshot';
 import { WysiwygEditor } from '@/components/WysiwygEditor';
 import { DraftRestoredNotice } from '@/components/DraftRestoredNotice';
 import { useComposeDraft } from '@/lib/use-message-drafts';
 import { type ComposeFormData, type ComposeRecipient, shouldSkipSignature } from '@/lib/beskeder-thread-parser';
-import { doPostBack, parseFormTokens } from '@/lib/beskeder-parser';
+import { doPostBack, parseFormTokens, parseFoldersFromDOM, selectFolder as selectFolderNative } from '@/lib/beskeder-parser';
 import {
   sendMessageViaIframe,
   fetchSentThreadsForVerification,
@@ -630,25 +634,52 @@ export function BeskederComposePage({ data, schoolId }: BeskederComposePageProps
     return () => keyEventRoot().removeEventListener('keydown', handler);
   }, [handleSend]);
 
+  const [shellSnapshot] = useState(() => recallThreadList(schoolId));
+  const [shellFolders] = useState(() => {
+    const fromPage = parseFoldersFromDOM();
+    return fromPage.length ? fromPage : shellSnapshot?.folders ?? [];
+  });
+
   const isBusy = sending || !!uploadingFileName || removingAttachIndex !== null || !!addingRecipientId;
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4 px-10 pb-16 pt-10">
+    <ChatShell
+      mode="compose"
+      rail={<FolderRail folders={shellFolders} onSelect={selectFolderNative} onCompose={() => {}} />}
+      list={(
+        <ThreadListPane
+          schoolId={schoolId}
+          threads={shellSnapshot?.threads ?? []}
+          studentsMap={studentsMap}
+          folders={shellFolders}
+          currentFolderName={shellSnapshot?.currentFolderName || t('beskeder.page.title')}
+          onSelectFolder={selectFolderNative}
+          onCompose={() => {}}
+          snapshotMissing={!shellSnapshot}
+        />
+      )}
+      main={(
+    <div className="flex min-h-0 flex-1 flex-col">
       {/* Header */}
-      <div className="flex items-center gap-4 border-b border-border pb-5 mb-4">
+      <header data-bl-preflight className="flex h-16 shrink-0 items-center gap-3 border-b border-border px-3 @min-[640px]:px-4">
         <button
           type="button"
-          className="inline-flex size-11 items-center justify-center rounded-md border border-border bg-background text-foreground transition-[background-color] duration-150 hover:bg-accent"
+          className="inline-flex size-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground @min-[760px]:hidden"
           onClick={handleBack}
           title={t('beskeder.compose.backTitle')}
+          aria-label={t('beskeder.compose.backTitle')}
         >
-          <ArrowLeft size={20} />
+          <ArrowLeft size={19} />
         </button>
-        <h1 className="text-2xl font-semibold text-foreground">{t('beskeder.compose.title')}</h1>
-      </div>
+        <span className="inline-flex size-9 items-center justify-center rounded-full bg-primary/12 text-primary">
+          <PenSquare size={17} />
+        </span>
+        <h1 className="text-xl font-semibold tracking-[-0.01em] text-foreground">{t('beskeder.compose.title')}</h1>
+      </header>
 
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 @min-[640px]:px-5">
       {/* Card */}
-      <div className="rounded-xl border border-border bg-card p-6">
+      <div className="mx-auto max-w-[860px] rounded-2xl border border-border bg-background p-5">
         {/* Recipients field */}
         <div className="space-y-2">
           <label className="text-base font-semibold uppercase tracking-wide text-muted-foreground">{t('beskeder.compose.recipientsLabel')}</label>
@@ -958,7 +989,10 @@ export function BeskederComposePage({ data, schoolId }: BeskederComposePageProps
           </div>
         </div>
       </div>
+      </div>
     </div>
+      )}
+    />
   );
 }
 

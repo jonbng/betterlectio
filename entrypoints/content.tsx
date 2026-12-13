@@ -31,6 +31,7 @@ import {
 } from "@/lib/schedule-absence";
 import { BeskederPage, parseBeskederFromDOM } from "@/components/BeskederPage";
 import { newMessage } from "@/lib/beskeder-parser";
+import { consumeComposeNewFlag } from "@/lib/beskeder-compose-nav";
 import { shouldRedirectMessagesToNewest } from "@/lib/beskeder-navigation";
 import { BeskederThreadView } from "@/components/BeskederThreadView";
 import { BeskederComposePage, enhanceComposeForm } from "@/components/BeskederCompose";
@@ -3611,6 +3612,14 @@ function injectBeskederPage(schoolId: string) {
     } catch {
       sessionStorage.removeItem('bl-compose-to');
     }
+  }
+
+  // "Ny besked" from the thread/compose page: they lack Lectio's new-message
+  // postback, so they hand over to the list page, which runs it.
+  if (document.getElementById("s_m_Content_Content_NewMessageLnk") && consumeComposeNewFlag()) {
+    document.body.classList.add("il-beskeder-page-active");
+    newMessage();
+    return;
   }
 
   // Default: thread list
