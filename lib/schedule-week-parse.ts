@@ -188,8 +188,23 @@ async function toLesson(brick: Element, date: string): Promise<SyncLesson | null
  * deletes lessons missing from the payload).
  */
 export async function parseScheduleWeek(doc: Document, expectedStudentId: string): Promise<SyncLesson[]> {
+  return parseScheduleWeekFor(doc, { param: 'elevid', id: expectedStudentId });
+}
+
+/** Whose schedule a SkemaNy page must be: a student (`elevid`) or a teacher (`laererid`). */
+export interface ScheduleOwner {
+  param: 'elevid' | 'laererid';
+  id: string;
+}
+
+/**
+ * `parseScheduleWeek` for any student or teacher (schedule compare). Same
+ * identity and shape guards: the page must link to `param=id`.
+ */
+export async function parseScheduleWeekFor(doc: Document, owner: ScheduleOwner): Promise<SyncLesson[]> {
+  if (!/^\d{1,20}$/.test(owner.id)) throw new ScheduleParseError('schedule_identity_mismatch');
   const html = doc.documentElement?.outerHTML ?? '';
-  if (!new RegExp(`elevid=${expectedStudentId}(?:[&'"]|$)`).test(html)) {
+  if (!new RegExp(`${owner.param}=${owner.id}(?:[&'"]|$)`).test(html)) {
     throw new ScheduleParseError('schedule_identity_mismatch');
   }
   const table = doc.querySelector('table.s2skema');

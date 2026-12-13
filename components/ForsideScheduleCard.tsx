@@ -7,6 +7,7 @@ import { applyExtendedHourMarks } from '@/lib/schedule-hour-marks';
 import { lectioFetch } from '@/lib/lectio-fetch';
 import { getLoggedInUserId } from '@/lib/profile-cache';
 import { countLessonsByDay, recordSchoolDays } from '@/lib/tonight/school-days';
+import { extractDaySpans, recordDaySpans } from '@/lib/day-spans';
 
 // ── Types ────────────────────────────────────────────────────────────
 
@@ -110,6 +111,7 @@ export async function fetchScheduleWeek(schoolId: string, weekParam?: string): P
   // Own SkemaNy (no elevid), already fetched for this panel: remember which
   // days have lessons for the "I aften" card's next-school-day logic.
   recordSchoolDays(schoolId, getLoggedInUserId(), countLessonsByDay(doc));
+  recordDaySpans(schoolId, getLoggedInUserId(), extractDaySpans(doc));
 
   // Week label from datepicker input
   const datepickerInput = doc.querySelector<HTMLInputElement>('.ls-datepickerbox');

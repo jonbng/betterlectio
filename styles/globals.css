@@ -6013,6 +6013,232 @@ html {
 }
 
 /* ========================================
+   Schedule extras (lib/schedule-extras.ts): hidden holds, mellemtimer,
+   compare lane + shared free time, workload bars. Overlay roots never set
+   font-size: their em top/height must match Lectio's inline em scale.
+   ======================================== */
+@layer components {
+  #il-original-content .s2skema .s2skemabrik.bl-hold-hidden {
+    display: none !important;
+  }
+
+  /* Changed/cancelled lesson of a hidden hold: never silently gone. */
+  #il-original-content .s2skema .s2skemabrik.bl-hold-ghost {
+    opacity: 0.5;
+    filter: saturate(0.6);
+  }
+
+  #il-original-content .s2skema .s2skemabrik.bl-hold-peek {
+    opacity: 0.45;
+    outline: 1.5px dashed color-mix(in oklch, var(--muted-foreground) 60%, transparent);
+    outline-offset: -1px;
+  }
+
+  #il-original-content .bl-free-band,
+  #il-original-content .bl-shared-band {
+    position: absolute;
+    left: 0.55em;
+    right: 0.55em;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    pointer-events: none;
+    border-radius: 0.4em;
+  }
+
+  #il-original-content .bl-free-band {
+    background: repeating-linear-gradient(
+      135deg,
+      color-mix(in oklch, var(--muted-foreground) 9%, transparent) 0 0.35em,
+      transparent 0.35em 0.7em
+    );
+    border: 1px dashed color-mix(in oklch, var(--muted-foreground) 28%, transparent);
+  }
+
+  #il-original-content .bl-band-label {
+    font-size: 0.72em;
+    font-weight: 500;
+    line-height: 1.2;
+    padding: 0.1em 0.5em;
+    border-radius: 999px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+    color: var(--muted-foreground);
+    background: var(--background);
+  }
+
+  #il-original-content .bl-band-short .bl-band-label {
+    display: none;
+  }
+
+  /* ── Compare: own column left, theirs in a lane on the right ── */
+  #il-original-content .s2skema.bl-comparing {
+    --bl-compare-split: 0.6;
+  }
+
+  #il-original-content .s2skema.bl-comparing td[data-date] > .s2skemabrikcontainer {
+    width: calc(100% * var(--bl-compare-split)) !important;
+  }
+
+  #il-original-content .bl-compare-lane {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 100%;
+    width: calc(100% * (1 - var(--bl-compare-split)) / var(--bl-compare-split));
+    border-left: 1px dashed var(--border);
+    pointer-events: none;
+  }
+
+  #il-original-content .bl-compare-brick {
+    position: absolute;
+    left: 0.3em;
+    right: 0.45em;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 0.1em;
+    padding: 0.3em 0.4em;
+    overflow: hidden;
+    border-radius: 0.45em;
+    border: 1.5px dashed color-mix(in oklch, var(--muted-foreground) 55%, transparent);
+    background: color-mix(in oklch, var(--muted) 75%, transparent);
+    color: var(--foreground);
+    pointer-events: auto;
+    cursor: default;
+  }
+
+  #il-original-content .bl-compare-title {
+    font-size: 0.78em;
+    font-weight: 600;
+    line-height: 1.2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  #il-original-content .bl-compare-meta {
+    font-size: 0.68em;
+    line-height: 1.2;
+    color: var(--muted-foreground);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  #il-original-content .bl-compare-brick.bl-compare-cancelled {
+    opacity: 0.5;
+  }
+
+  #il-original-content .bl-compare-cancelled .bl-compare-title {
+    text-decoration: line-through;
+  }
+
+  #il-original-content .bl-compare-brick.bl-compare-changed {
+    border-color: oklch(0.62 0.14 145 / 0.7);
+  }
+
+  #il-original-content .bl-shared-band {
+    right: auto;
+    left: 0.3em;
+    width: calc(100% / var(--bl-compare-split, 1) - 0.6em);
+    z-index: 1;
+    background: oklch(0.72 0.15 150 / 0.16);
+    border: 1px solid oklch(0.62 0.14 150 / 0.45);
+  }
+
+  #il-original-content .bl-shared-band .bl-band-label {
+    color: oklch(0.42 0.12 150);
+    background: oklch(0.97 0.03 150);
+  }
+
+  .dark #il-original-content .bl-shared-band {
+    background: oklch(0.6 0.13 150 / 0.16);
+    border-color: oklch(0.6 0.13 150 / 0.5);
+  }
+
+  .dark #il-original-content .bl-shared-band .bl-band-label {
+    color: oklch(0.82 0.12 150);
+    background: oklch(0.26 0.04 150);
+  }
+
+  /* ── Day header: workload bar and "N skjulte" chip ── */
+  #il-original-content .s2dayHeader .bl-workload {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35em;
+    margin-top: 0.25em;
+    font-size: 0.75em;
+    font-weight: 500;
+    color: var(--muted-foreground);
+    font-variant-numeric: tabular-nums;
+  }
+
+  #il-original-content .s2dayHeader td.is-today .bl-workload {
+    color: oklch(0.35 0.05 70);
+  }
+
+  #il-original-content .bl-workload-bar {
+    position: relative;
+    display: inline-block;
+    width: 3.5em;
+    height: 0.35em;
+    border-radius: 999px;
+    overflow: hidden;
+    background: color-mix(in oklch, var(--muted-foreground) 18%, transparent);
+  }
+
+  #il-original-content .bl-workload-fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    border-radius: inherit;
+    background: oklch(0.74 0.15 75);
+  }
+
+  #il-original-content .bl-workload-heavy .bl-workload-fill {
+    background: oklch(0.63 0.19 35);
+  }
+
+  #il-original-content .s2dayHeader .bl-hidden-chip {
+    display: flex;
+    width: fit-content;
+    align-items: center;
+    margin: 0.25em auto 0;
+    padding: 0.05em 0.55em;
+    font: inherit;
+    font-size: 0.72em;
+    font-weight: 500;
+    line-height: 1.4;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted-foreground);
+    cursor: pointer;
+  }
+
+  #il-original-content .s2dayHeader .bl-hidden-chip:hover {
+    color: var(--foreground);
+    background: var(--muted);
+  }
+
+  @media print {
+    #il-original-content .bl-free-band,
+    #il-original-content .bl-shared-band,
+    #il-original-content .bl-compare-lane,
+    #il-original-content .bl-workload,
+    #il-original-content .bl-hidden-chip {
+      display: none !important;
+    }
+  }
+}
+
+/* ========================================
    Instant navigation (beta) — platform plumbing for lib/instant-nav
    ======================================== */
 @layer components {

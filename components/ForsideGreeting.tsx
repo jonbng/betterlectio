@@ -8,6 +8,7 @@ import { getExerciseIdFromUrl, loadIgnoredMissingIds } from '@/lib/opgaver-ignor
 import { getSession } from '@/lib/supabase/client';
 import { useQuery } from '@/lib/supabase/hooks';
 import type { Student } from '@/lib/supabase/student-lookup';
+import { NextSchoolDayLine } from '@/components/schedule/NextSchoolDayLine';
 
 function pickGreeting(pool: string[]): string {
   const store = ((window as any).__ilGreetIdx ??= {}) as Record<string, number>;
@@ -318,6 +319,8 @@ export function ForsideGreeting({ schoolId }: { schoolId: string }) {
           {formatTime(time)}
         </p>
       </div>
+
+      <NextSchoolDayLine schoolId={schoolId} className="mt-3" />
 
       {(cancelledCount > 0 || urgentOpgaver.length > 0) && (
         <div className="mt-6 flex flex-col gap-2 border-t border-border/70 pt-4">

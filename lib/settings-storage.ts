@@ -1,5 +1,6 @@
 import * as z from './settings-schema';
 import { sanitizeForsideLayout, type ForsideCardLayout } from './forside-layout';
+import { sanitizeHiddenHolds, type HiddenHold } from './hidden-holds-model';
 import { syncOptOutToExtensionStorage } from '@/lib/posthog';
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES, isSupportedLocale } from '@/lib/i18n/locales';
 import { setLocale } from '@/lib/i18n/state';
@@ -34,6 +35,17 @@ const ScheduleSettingsSchema = z.object({
   absence: z.boolean().default(true),
   /** Dagsbemærkninger above each day: full text, a compact chip, or hidden behind a header badge. */
   dayNotes: z.enumOf(['full', 'compact', 'hidden']).default('full'),
+  /** Shaded mellemtime bands (gaps of 30+ min) in the week grid. */
+  freePeriods: z.boolean().default(true),
+  /** "I morgen 08:15–15:30" line in the schedule header and on the forside. */
+  nextDayLine: z.boolean().default(true),
+  /** Elevtid of open assignments per due day, as a bar in the day header. */
+  workload: z.boolean().default(true),
+  /**
+   * Holds hidden from the own schedule (lib/schedule-hidden-holds.ts). Lenient
+   * so a malformed synced value never fails the whole settings parse.
+   */
+  hiddenHolds: z.lenient<HiddenHold[]>((input) => sanitizeHiddenHolds(input)),
 });
 
 const BehaviorSettingsSchema = z.object({
@@ -372,6 +384,16 @@ export function applySettingsSideEffects(
   if (prev.schedule?.absence !== next.schedule?.absence) {
     changed = true;
     window.dispatchEvent(new CustomEvent('betterlectio:scheduleAbsenceToggled'));
+  }
+
+  if (
+    (prev.schedule?.freePeriods ?? true) !== (next.schedule?.freePeriods ?? true) ||
+    (prev.schedule?.nextDayLine ?? true) !== (next.schedule?.nextDayLine ?? true) ||
+    (prev.schedule?.workload ?? true) !== (next.schedule?.workload ?? true) ||
+    JSON.stringify(prev.schedule?.hiddenHolds ?? []) !== JSON.stringify(next.schedule?.hiddenHolds ?? [])
+  ) {
+    changed = true;
+    window.dispatchEvent(new CustomEvent('betterlectio:scheduleExtrasChanged'));
   }
 
   if (prev.schedule?.dayNotes !== next.schedule?.dayNotes) {

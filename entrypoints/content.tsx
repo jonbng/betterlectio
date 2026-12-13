@@ -131,6 +131,11 @@ import { t as tLocale } from "@/lib/i18n/t";
 import { ensureActiveLocaleLoaded } from "@/lib/i18n/state";
 import { toast } from "sonner";
 import { applyExtendedHourMarks } from "@/lib/schedule-hour-marks";
+import { calibrateTimeScale } from "@/lib/schedule-grid-overlays";
+import { applyHiddenHolds, getHiddenHoldMatcher, tagBrickHolds } from "@/lib/schedule-hidden-holds";
+import { installScheduleExtras, refreshScheduleExtras, teardownScheduleExtras } from "@/lib/schedule-extras";
+import { extractDaySpans, recordDaySpans } from "@/lib/day-spans";
+import { readNotifySnapshot } from "@/lib/tonight/storage";
 import {
   clearLogoutIntent,
   getLastAuthenticatedActivity,
@@ -1594,10 +1599,23 @@ function layoutAfterRender(
           if (!isViewingOwnPage() || /findskema/i.test(window.location.pathname)) return;
           const schoolIdForDays = window.location.pathname.match(/\/lectio\/(\d+)\//)?.[1];
           if (schoolIdForDays) recordSchoolDays(schoolIdForDays, getLoggedInUserId(), countLessonsByDay(document));
+          // Lesson times per day for the "I morgen 08:15–15:30" line.
+          if (schoolIdForDays) recordDaySpans(schoolIdForDays, getLoggedInUserId(), extractDaySpans(document));
         }, ["schedule"]);
 
         // Merge cancelled+replacement brick pairs into combined bricks
         safeStep("mergeReplacedBricks", () => mergeReplacedBricks(), ["schedule"]);
+
+        // Remember each brick's holds (before enhancement relabels them) and
+        // hide the student's hidden holds before the overlap layout, so a
+        // hidden lesson never takes half a column.
+        safeStep("hideHolds", () => {
+          const root = document.getElementById("il-original-content") ?? document;
+          tagBrickHolds(root);
+          if (!isViewingOwnPage() || !/skemany\.aspx/i.test(window.location.pathname)) return;
+          const schoolIdForHolds = window.location.pathname.match(/\/lectio\/(\d+)\//)?.[1];
+          if (schoolIdForHolds) applyHiddenHolds(root, getHiddenHoldMatcher(schoolIdForHolds));
+        }, ["schedule"]);
 
         // Layout overlapping bricks side-by-side at equal widths
         safeStep("layoutOverlappingBricks", () => layoutOverlappingBricks(), ["schedule"]);
@@ -1622,7 +1640,10 @@ function layoutAfterRender(
           const schoolIdForDeadlines = window.location.pathname.match(/\/lectio\/(\d+)\//)?.[1];
           if (!schoolIdForDeadlines) return;
           void fetchAndCacheOpgaver(schoolIdForDeadlines).then((fetched) => {
-            if (fetched) injectDeadlineBricks();
+            if (fetched) {
+              injectDeadlineBricks();
+              refreshScheduleExtras();
+            }
           }).catch(() => {});
         };
         refreshDeadlines();
@@ -1861,6 +1882,19 @@ function layoutAfterRender(
           safeStep("injectCurrentTimeIndicator", () => injectCurrentTimeIndicator(settings.schedule.currentTimeLabel ?? false), ["schedule"]);
         }
       }
+      // Own-schedule extras: hidden holds, mellemtimer, workload, next school
+      // day, compare (lib/schedule-extras.ts). After highlightTodayInSchedule,
+      // which rewrites the day header text.
+      if (/skemany\.aspx/i.test(window.location.pathname) && isViewingOwnPage() && schoolId) {
+        safeStep("scheduleExtras", () => {
+          installScheduleExtras({
+            schoolId,
+            studentId: getLoggedInUserId(),
+            relayout: relayoutOverlappingBricks,
+            readSnapshot: readNotifySnapshot,
+          });
+        }, ["schedule"]);
+      }
 
       // Remove redundant tooltip on activity page title
       safeStep("removeActivityTitleTooltip", () => removeActivityTitleTooltip());
@@ -1895,6 +1929,7 @@ function teardownPageGlobals() {
     timeIndicatorIntervalId = null;
   }
   timeCalibration = null;
+  teardownScheduleExtras();
   masonryResizeObserver?.disconnect();
   masonryResizeObserver = null;
   if (masonryRelayoutHandler) {
@@ -2198,59 +2233,9 @@ function injectCurrentTimeIndicator(showTimeLabel: boolean) {
 let timeCalibration: { startMinutes: number; endMinutes: number; startEm: number; emPerMin: number } | null = null;
 
 function calibrateTimeMapping() {
-  // Read module positions and times from the schedule's info column.
-  // s2module-bg has top + height (em), s2module-info has top + time text.
-  const infoColumn = document.querySelector<HTMLElement>(
-    ".s2skema td:first-child .s2skemabrikcontainer",
-  );
-  if (!infoColumn) return null;
-
-  const moduleBgs = infoColumn.querySelectorAll<HTMLElement>(".s2module-bg");
-  const moduleInfos = infoColumn.querySelectorAll<HTMLElement>(".s2module-info");
-
-
-  if (moduleInfos.length < 2 || moduleBgs.length < 1) return null;
-
-  // Extract start time + top em from each module-info
-  const modules: { startMin: number; endMin: number; topEm: number }[] = [];
-  moduleInfos.forEach((mod) => {
-    const topMatch = mod.style.top?.match(/([\d.]+)em/);
-    // textContent strips <br> and " - " can become concatenated, e.g. "8:109:50"
-    const timeMatch = mod.textContent?.match(/(\d{1,2}):(\d{2})\s*-?\s*(\d{1,2}):(\d{2})/);
-    if (topMatch && timeMatch) {
-      modules.push({
-        topEm: parseFloat(topMatch[1]),
-        startMin: parseInt(timeMatch[1]) * 60 + parseInt(timeMatch[2]),
-        endMin: parseInt(timeMatch[3]) * 60 + parseInt(timeMatch[4]),
-      });
-    }
-  });
-
-  if (modules.length < 2) return null;
-
-  const first = modules[0];
-  const last = modules[modules.length - 1];
-
-  // Derive linear em/min rate from first and last module start positions
-  const emPerMin = (last.topEm - first.topEm) / (last.startMin - first.startMin);
-
-  // Compute end boundary: last module's end time extrapolated from the rate.
-  // Also try reading the last s2module-bg's top+height for a precise end em.
-  const lastBg = moduleBgs[moduleBgs.length - 1];
-  const lastBgTop = parseFloat(lastBg?.style.top?.match(/([\d.]+)/)?.[1] ?? "0");
-  const lastBgHeight = parseFloat(lastBg?.style.height?.match(/([\d.]+)/)?.[1] ?? "0");
-  const endEm = lastBgTop + lastBgHeight;
-  // Derive end minutes from em position
-  const endMinutes = first.startMin + (endEm - first.topEm) / emPerMin;
-
-  const result = {
-    startMinutes: first.startMin,
-    endMinutes: Math.round(endMinutes),
-    startEm: first.topEm,
-    emPerMin,
-  };
-
-  return result;
+  // Module positions/times from the schedule's info column (shared with the
+  // schedule extras overlays).
+  return calibrateTimeScale(document);
 }
 
 function updateTimeIndicatorPosition() {
@@ -2805,9 +2790,20 @@ function addExtendedHourMarks() {
  * Lay out overlapping bricks side-by-side at equal widths within a single container.
  */
 function layoutOverlappingBricksInContainer(container: HTMLElement) {
+  // A re-layout (hidden holds changed) starts from the widths we found.
+  container.querySelectorAll<HTMLElement>(".s2skemabrik.s2bgbox[data-bl-orig-layout]").forEach((brick) => {
+    try {
+      const orig = JSON.parse(brick.dataset.blOrigLayout ?? "{}") as { width?: string; maxWidth?: string; left?: string };
+      brick.style.width = orig.width ?? "";
+      brick.style.maxWidth = orig.maxWidth ?? "";
+      brick.style.left = orig.left ?? "";
+    } catch { /* keep current */ }
+    brick.classList.remove("il-narrow");
+  });
+
   const bricks = Array.from(
     container.querySelectorAll<HTMLElement>(".s2skemabrik.s2bgbox"),
-  ).filter((b) => b.style.display !== "none");
+  ).filter((b) => b.style.display !== "none" && !b.classList.contains("bl-hold-hidden"));
 
   if (bricks.length < 2) return;
 
@@ -2883,6 +2879,13 @@ function layoutOverlappingBricksInContainer(container: HTMLElement) {
     const slot = `((100% - 1.1em - ${(numCols - 1) * gutterEm}em) / ${numCols})`;
     for (let i = 0; i < group.length; i++) {
       const { brick } = group[i];
+      if (!brick.dataset.blOrigLayout) {
+        brick.dataset.blOrigLayout = JSON.stringify({
+          width: brick.style.width,
+          maxWidth: brick.style.maxWidth,
+          left: brick.style.left,
+        });
+      }
       brick.style.width = `calc(${slot})`;
       brick.style.maxWidth = `calc(${slot})`;
       brick.style.left = `calc(0.55em + ${columns[i]} * (${slot} + ${gutterEm}em))`;
@@ -2900,6 +2903,13 @@ function layoutOverlappingBricks() {
     "#il-original-content .s2skemabrikcontainer",
   );
   containers.forEach(layoutOverlappingBricksInContainer);
+}
+
+/** Re-run the overlap layout on the week grid (hidden holds changed). */
+function relayoutOverlappingBricks() {
+  document
+    .querySelectorAll<HTMLElement>("#il-original-content .s2skema td[data-date] .s2skemabrikcontainer")
+    .forEach(layoutOverlappingBricksInContainer);
 }
 
 /**

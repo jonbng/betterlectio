@@ -441,7 +441,8 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
       capture("setting_changed", distinctId, {
         category,
         key: String(key),
-        value,
+        // Lists (hidden holds) are reported as a count only.
+        value: Array.isArray(value) ? value.length : value,
         school_id: schoolId,
       });
     }
@@ -975,6 +976,57 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
                 enabled={settings.schedule?.absence ?? true}
                 onChange={(v) => handleSettingChange('schedule', 'absence', v)}
               />
+              <FeatureToggle
+                id="schedule-free-periods"
+                label={t('settings.appearance.freePeriodsLabel')}
+                description={t('settings.appearance.freePeriodsDescription')}
+                enabled={settings.schedule?.freePeriods ?? true}
+                onChange={(v) => handleSettingChange('schedule', 'freePeriods', v)}
+              />
+              <FeatureToggle
+                id="schedule-next-day-line"
+                label={t('settings.appearance.nextDayLineLabel')}
+                description={t('settings.appearance.nextDayLineDescription')}
+                enabled={settings.schedule?.nextDayLine ?? true}
+                onChange={(v) => handleSettingChange('schedule', 'nextDayLine', v)}
+              />
+              <FeatureToggle
+                id="schedule-workload"
+                label={t('settings.appearance.workloadLabel')}
+                description={t('settings.appearance.workloadDescription')}
+                enabled={settings.schedule?.workload ?? true}
+                onChange={(v) => handleSettingChange('schedule', 'workload', v)}
+              />
+              <div className="flex items-center justify-between gap-4 py-3 px-4">
+                <div className="space-y-0.5 pr-4">
+                  <Label className="font-medium">{t('settings.appearance.hiddenHoldsLabel')}</Label>
+                  <p className="text-sm text-muted-foreground">{t('settings.appearance.hiddenHoldsDescription')}</p>
+                </div>
+                {(() => {
+                  const schoolForHolds = window.location.pathname.match(/\/lectio\/(\d+)\//)?.[1] ?? '';
+                  const hiddenHere = (settings.schedule?.hiddenHolds ?? []).filter((h) => h.school === schoolForHolds);
+                  return hiddenHere.length === 0 ? (
+                    <span className="shrink-0 text-sm text-muted-foreground">{t('settings.appearance.hiddenHoldsNone')}</span>
+                  ) : (
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className="text-sm text-muted-foreground tabular-nums">
+                        {t('settings.appearance.hiddenHoldsCount', { n: hiddenHere.length })}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleSettingChange(
+                          'schedule',
+                          'hiddenHolds',
+                          (settings.schedule?.hiddenHolds ?? []).filter((h) => h.school !== schoolForHolds),
+                        )}
+                        className="cursor-pointer rounded-md border border-border px-2.5 py-1 text-sm font-medium text-foreground transition-[background-color] duration-150 hover:bg-muted active:scale-[0.97]"
+                      >
+                        {t('settings.appearance.hiddenHoldsReset')}
+                      </button>
+                    </div>
+                  );
+                })()}
+              </div>
               <div className="flex items-center justify-between gap-4 py-3 px-4">
                 <div className="space-y-0.5 pr-4">
                   <Label className="font-medium">{t('settings.appearance.dayNotesLabel')}</Label>
