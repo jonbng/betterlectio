@@ -61,10 +61,10 @@ function extract(manifest) {
     // (ChromeExtensionRegistrarDelegate::CheckPermissionsIncrease ->
     // PermissionMessageProvider::IsPrivilegeIncrease), and Firefox prompts only
     // for new permissions/origins/data collection (AddonManager
-    // updatePromptHandler -> Extension.comparePermissions). Verified with a
-    // packed-CRX update test; see docs/toolbar-popup-update-safety.md. Tracked
-    // so the Safari build stays without a popup (its update behaviour is not
-    // documented) and any popup change is deliberate.
+    // updatePromptHandler -> Extension.comparePermissions). Chromium verified
+    // with a packed-CRX update test; see docs/toolbar-popup-update-safety.md.
+    // Tracked so Firefox (not yet tested) and Safari (undocumented) stay
+    // without a popup and any popup change is deliberate.
     action_popup: (manifest.action ?? manifest.browser_action)?.default_popup ?? null,
     // Firefox asks users to consent again when required data collection grows.
     gecko_data_collection_permissions:

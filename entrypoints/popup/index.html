@@ -5,14 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Better Lectio</title>
     <!--
-      Chrome/Edge (MV3 action.default_popup) and Firefox (MV2
-      browser_action.default_popup) only. Adding a popup does not change the
-      extension's permissions, so it cannot trigger the "disabled until you
-      approve new permissions" state on update; evidence in
-      docs/toolbar-popup-update-safety.md. Safari is excluded because its
-      update behaviour is not documented.
+      Chrome/Edge only (MV3 action.default_popup; Edge ships the chrome-mv3
+      build). Adding a popup does not change the extension's permissions, so it
+      cannot trigger the "disabled until you approve new permissions" state on
+      update; evidence in docs/toolbar-popup-update-safety.md. Firefox is
+      excluded until it has its own update test; Safari because its update
+      behaviour is not documented.
     -->
-    <meta name="manifest.exclude" content="['safari']" />
+    <meta name="manifest.include" content="['chrome']" />
   </head>
   <body>
     <div id="app"></div>

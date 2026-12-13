@@ -1479,13 +1479,13 @@ export default defineBackground(() => {
     });
   }
 
-  // Toolbar badge = unread notification-center entries. Chrome/Edge/Firefox
-  // only, like the toolbar popup (entrypoints/popup); Safari keeps the plain
+  // Toolbar badge = unread notification-center entries. Chrome/Edge only, like
+  // the toolbar popup (entrypoints/popup); Firefox and Safari keep the plain
   // click-to-open-settings button below.
-  if (import.meta.env.BROWSER !== 'safari') installBadge();
+  if (import.meta.env.BROWSER === 'chrome') installBadge();
 
   // Handle extension icon click. Only fires where no popup is declared
-  // (Safari); elsewhere the popup's settings button does the same.
+  // (Firefox, Safari); on Chrome/Edge the popup's settings button does the same.
   const actionApi = browser.action ?? (browser as any).browserAction;
   actionApi?.onClicked.addListener(async (tab: { id?: number }) => {
     if (!tab.id) return;

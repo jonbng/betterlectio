@@ -1,8 +1,9 @@
 # Toolbar popup: why it cannot disable the extension on update
 
 Owner rule: an update must never make a browser disable BetterLectio or prompt
-users. This note is the evidence for adding `action.default_popup` (Chrome/Edge
-MV3) and `browser_action.default_popup` (Firefox MV2). Safari gets no popup.
+users. This note is the evidence for adding `action.default_popup` to the
+Chrome/Edge (chrome-mv3) build. Firefox and Safari get no popup and no badge;
+their toolbar button keeps opening settings.
 
 ## Chromium (Chrome, Edge)
 
@@ -55,12 +56,17 @@ lets an update proceed silently unless `Extension.comparePermissions` finds new
 `Extension.getRequiredPermissions()`
 ([source](https://github.com/mozilla-firefox/firefox/blob/main/toolkit/components/extensions/Extension.sys.mjs)):
 `manifest.permissions`, the manifest origins, `devtools` when `devtools_page`
-is set, and data collection. `browser_action` is not part of it. Not tested
-empirically.
+is set, and data collection. `browser_action` is not part of it.
+
+The source says a popup is safe, but this was not tested empirically, so the
+owner's "certain" bar is not met yet: the popup and badge are **excluded from
+the Firefox build** until an update test like the Chromium one above passes
+(manifest guard: `action_popup: null` for `firefox-mv2`).
 
 ## Safari
 
 Safari's update handling is closed source and Apple does not document it. The
-popup is excluded from the Safari build (`<meta name="manifest.exclude">` in
-`entrypoints/popup/index.html`), the badge is skipped there, and the manifest
-guard snapshot requires `action_popup: null` for `safari-mv3`.
+popup is excluded from the Safari build (`<meta name="manifest.include"
+content="['chrome']">` in `entrypoints/popup/index.html`), the badge is
+skipped there, and the manifest guard snapshot requires `action_popup: null`
+for `safari-mv3`.

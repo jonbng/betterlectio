@@ -3,7 +3,7 @@
 // `action.setBadgeText` / `setBadgeBackgroundColor` need no permission (the
 // manifest already declares `action` / `browser_action`). It reads only the
 // notification engine's existing state in `browser.storage.local`.
-// Not used on Safari (see entrypoints/popup/index.html).
+// Chrome/Edge only, like the popup (see entrypoints/popup/index.html).
 
 import { browser } from 'wxt/browser';
 import { STORAGE_KEYS, type FeedEntry } from '@/lib/notifications/types';
