@@ -364,3 +364,67 @@ export function openElevfeedbackEditor(url: string): void {
     new CustomEvent("betterlectio:openElevfeedbackEditor", { detail: { url } }),
   );
 }
+
+// ── Draft autosave helpers (ElevfeedbackEditorOverlay) ─────────────────
+// Read-only polling of the editor DOM plus a one-shot write on restore. No
+// observers (a live CKEditor observer causes mutation/rAF loops) and no save:
+// saving stays Lectio's own CKEditor postback.
+
+function elevfeedbackEditables(doc: Document): HTMLElement[] {
+  const inline = Array.from(doc.querySelectorAll<HTMLElement>(".cke_wysiwyg_div.cke_editable, div.cke_editable[contenteditable='true']"));
+  const framed: HTMLElement[] = [];
+  for (const frame of Array.from(doc.querySelectorAll<HTMLIFrameElement>("iframe.cke_wysiwyg_frame"))) {
+    try {
+      const body = frame.contentDocument?.body;
+      if (body) framed.push(body);
+    } catch {
+      /* cross-origin / gone */
+    }
+  }
+  const seen = new Set<HTMLElement>();
+  return [...inline, ...framed].filter((el) => (seen.has(el) ? false : (seen.add(el), true)));
+}
+
+function normalizeEditorHtml(html: string): string {
+  return html.replace(/​/g, "").trim();
+}
+
+/**
+ * Current editor contents as one string (JSON array, one entry per editor in
+ * document order), or null when no editor is present. Falls back to Lectio's
+ * plain textarea when CKEditor did not initialize.
+ */
+export function readElevfeedbackEditorContent(doc: Document): string | null {
+  const editables = elevfeedbackEditables(doc);
+  if (editables.length > 0) {
+    return JSON.stringify(editables.map((el) => normalizeEditorHtml(el.innerHTML)));
+  }
+  const textareas = Array.from(doc.querySelectorAll<HTMLTextAreaElement>("textarea[lectio-role='editor-textarea']"));
+  if (textareas.length === 0) return null;
+  return JSON.stringify(textareas.map((ta) => ta.value));
+}
+
+/** Writes content from `readElevfeedbackEditorContent` back; false if the editor layout changed. */
+export function writeElevfeedbackEditorContent(doc: Document, content: string): boolean {
+  let values: unknown;
+  try {
+    values = JSON.parse(content);
+  } catch {
+    return false;
+  }
+  if (!Array.isArray(values) || !values.every((v) => typeof v === "string")) return false;
+  const editables = elevfeedbackEditables(doc);
+  if (editables.length > 0) {
+    if (editables.length !== values.length) return false;
+    editables.forEach((el, i) => {
+      el.innerHTML = values[i] as string;
+    });
+    return true;
+  }
+  const textareas = Array.from(doc.querySelectorAll<HTMLTextAreaElement>("textarea[lectio-role='editor-textarea']"));
+  if (textareas.length === 0 || textareas.length !== values.length) return false;
+  textareas.forEach((ta, i) => {
+    ta.value = values[i] as string;
+  });
+  return true;
+}

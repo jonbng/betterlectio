@@ -1,6 +1,12 @@
 import type { DaDictionary } from './da';
 
 export const en = {
+  drafts: {
+    restored: 'Draft restored',
+    restoredMaybeSent: 'Draft restored – it may already have been sent. Check before sending again.',
+    discard: 'Discard',
+    dismiss: 'Hide notice',
+  },
   instantNav: {
     updating: 'Updating…',
   },

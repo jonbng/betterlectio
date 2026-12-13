@@ -1,4 +1,10 @@
 export const da = {
+  drafts: {
+    restored: 'Kladde gendannet',
+    restoredMaybeSent: 'Kladde gendannet – den er måske allerede sendt. Tjek først, før du sender igen.',
+    discard: 'Kassér',
+    dismiss: 'Skjul besked',
+  },
   instantNav: {
     updating: 'Opdaterer…',
   },

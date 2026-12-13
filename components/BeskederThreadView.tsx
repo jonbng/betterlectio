@@ -6,6 +6,8 @@ import {
   SmilePlus, Pencil, Check,
 } from 'lucide-react';
 import { WysiwygEditor } from '@/components/WysiwygEditor';
+import { DraftRestoredNotice } from '@/components/DraftRestoredNotice';
+import { threadDraftContext, useReplyDraft } from '@/lib/use-message-drafts';
 import {
   type BeskederThreadData,
   type ThreadMessage,
@@ -881,6 +883,22 @@ export function BeskederThreadView({ data, schoolId }: BeskederThreadViewProps) 
    * instead of blindly posting a duplicate.
    */
   const pendingReplyCheckRef = useRef<{ body: string; before: ThreadMessage[]; rechecked: boolean } | null>(null);
+  // Draft autosave (survives session-expiry reloads); a restored "maybe sent"
+  // draft re-arms the pending check above.
+  const replyDraft = useReplyDraft({
+    context: useMemo(() => threadDraftContext(data.threadSubject), [data.threadSubject]),
+    body: replyBody,
+    enabled: !!replyTargets,
+    messages,
+    onRestore: (body, pending) => {
+      setReplyBody(body);
+      setEditorKey((k) => k + 1);
+      pendingReplyCheckRef.current = pending
+        ? { body: pending.body, before: messages.slice(0, pending.beforeCount), rechecked: false }
+        : null;
+    },
+  });
+  const { clear: clearReplyDraft, markReplyMaybeSent } = replyDraft;
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const notifyRef = useRef<HTMLDivElement>(null);
@@ -1121,6 +1139,7 @@ export function BeskederThreadView({ data, schoolId }: BeskederThreadViewProps) 
 
   const finishReplySent = useCallback(() => {
     pendingReplyCheckRef.current = null;
+    void clearReplyDraft();
     setReplyBody('');
     setAttachedFiles([]);
     setEditorKey(k => k + 1);
@@ -1128,7 +1147,7 @@ export function BeskederThreadView({ data, schoolId }: BeskederThreadViewProps) 
     setTimeout(() => {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }, 100);
-  }, []);
+  }, [clearReplyDraft]);
 
   const handleSend = useCallback(async () => {
     if (!replyTargets || !replyBody.trim() || sending || pendingReaction) return;
@@ -1213,9 +1232,10 @@ export function BeskederThreadView({ data, schoolId }: BeskederThreadViewProps) 
       setError(t('beskeder.errors.replyNotSent'));
     } else {
       pendingReplyCheckRef.current = { body, before, rechecked: false };
+      markReplyMaybeSent(before.length);
       setError(t('beskeder.errors.replyMaybeSent'));
     }
-  }, [replyTargets, replyBody, replyTitle, sending, pendingReaction, formState, messages, verifyReplyLanded, finishReplySent, t]);
+  }, [replyTargets, replyBody, replyTitle, sending, pendingReaction, formState, messages, verifyReplyLanded, finishReplySent, markReplyMaybeSent, t]);
 
   const handleReaction = useCallback(async (
     locator: MessageLocator,
@@ -1490,8 +1510,10 @@ export function BeskederThreadView({ data, schoolId }: BeskederThreadViewProps) 
             <span>{t('beskeder.thread.replyLabel')}</span>
           </div>
 
+          <DraftRestoredNotice draft={replyDraft} className="mx-4 mb-2" />
           <WysiwygEditor
             key={editorKey}
+            initialBBCode={replyBody}
             placeholder={t('beskeder.thread.replyPlaceholder')}
             onBBCodeChange={(bbcode) => setReplyBody(bbcode)}
             onSubmit={handleSend}

@@ -1,5 +1,5 @@
 import { createPortal } from "preact/compat";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AlertTriangle, ExternalLink, RefreshCw, X } from "lucide-react";
 import { watchCKEditorDarkMode } from "@/lib/ckeditor-dark";
 import {
@@ -9,8 +9,12 @@ import {
   getElevfeedbackFrameState,
   notifyElevfeedbackUpdated,
   prepareElevfeedbackIframeDocument,
+  readElevfeedbackEditorContent,
+  writeElevfeedbackEditorContent,
 } from "@/lib/elevfeedback";
 import { useTranslation } from "@/lib/i18n";
+import { draftContext, useDraft } from "@/lib/use-draft";
+import { DraftRestoredNotice } from "@/components/DraftRestoredNotice";
 
 interface ElevfeedbackEditorOverlayProps {
   open: boolean;
@@ -22,6 +26,9 @@ type FrameFailure = "timeout" | "session-expired" | "unexpected";
 
 const LOAD_TIMEOUT_MS = 15_000;
 const EDITOR_FALLBACK_MS = 8_000;
+/** Let CKEditor settle its initial data before taking the draft baseline. */
+const DRAFT_BASELINE_DELAY_MS = 1_000;
+const DRAFT_POLL_MS = 1_500;
 
 export function ElevfeedbackEditorOverlay({ open, url, onOpenChange }: ElevfeedbackEditorOverlayProps) {
   const { t } = useTranslation();
@@ -38,6 +45,54 @@ export function ElevfeedbackEditorOverlay({ open, url, onOpenChange }: Elevfeedb
   const [frameReady, setFrameReady] = useState(false);
   const [failure, setFailure] = useState<FrameFailure | null>(null);
   const [retryKey, setRetryKey] = useState(0);
+  // Draft autosave: poll the editor DOM (read-only) while editing; the
+  // baseline is the content Lectio loaded, so a draft is only restored onto
+  // the same saved state it was written against.
+  const [draftBaselineContent, setDraftBaselineContent] = useState<string | null>(null);
+  const [editorContent, setEditorContent] = useState("");
+  const draftBaseline = useMemo(() => ({ content: draftBaselineContent ?? "" }), [draftBaselineContent]);
+  const frameDocument = (): Document | null => {
+    try {
+      return iframeRef.current?.contentDocument ?? null;
+    } catch {
+      return null;
+    }
+  };
+  const feedbackDraft = useDraft({
+    context: url ? draftContext("elevfeedback", url) : null,
+    fields: { content: editorContent },
+    baseline: draftBaseline,
+    enabled: open && draftBaselineContent !== null,
+    onRestore: (fields) => {
+      const doc = frameDocument();
+      if (doc && writeElevfeedbackEditorContent(doc, fields.content ?? "")) {
+        setEditorContent(fields.content ?? "");
+      }
+    },
+  });
+
+  useEffect(() => {
+    if (!open || !frameReady || !sawEditRef.current) return;
+    const read = () => {
+      const doc = frameDocument();
+      return doc ? readElevfeedbackEditorContent(doc) : null;
+    };
+    const baselineTimer = window.setTimeout(() => {
+      const content = read();
+      if (content === null) return;
+      setEditorContent(content);
+      setDraftBaselineContent(content);
+    }, DRAFT_BASELINE_DELAY_MS);
+    const poll = window.setInterval(() => {
+      const content = read();
+      if (content !== null) setEditorContent(content);
+    }, DRAFT_POLL_MS);
+    return () => {
+      window.clearTimeout(baselineTimer);
+      window.clearInterval(poll);
+      setDraftBaselineContent(null);
+    };
+  }, [open, frameReady, retryKey]);
 
   const clearFrameWatchers = () => {
     darkModeObserverRef.current?.disconnect();
@@ -124,6 +179,8 @@ export function ElevfeedbackEditorOverlay({ open, url, onOpenChange }: Elevfeedb
   const finishAfterSave = () => {
     if (closingRef.current) return;
     closingRef.current = true;
+    // Lectio answered the save with the view page: the edit landed.
+    void feedbackDraft.clear();
     if (url) notifyElevfeedbackUpdated(url);
     onOpenChange(false);
   };
@@ -287,6 +344,11 @@ export function ElevfeedbackEditorOverlay({ open, url, onOpenChange }: Elevfeedb
             <X size={18} />
           </button>
         </header>
+        {feedbackDraft.notice ? (
+          <div className="shrink-0 border-b border-border px-5 py-2">
+            <DraftRestoredNotice draft={feedbackDraft} />
+          </div>
+        ) : null}
         <div className="relative min-h-0 flex-1 bg-background">
           {!frameReady && !failure ? (
             <div className="absolute inset-0 z-2 flex flex-col items-center justify-center gap-3 bg-background p-6" role="status">

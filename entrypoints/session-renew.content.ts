@@ -30,6 +30,37 @@ function wasSessionRenewed(previousValue: number | null): boolean {
   return nextValue > previousValue;
 }
 
+// Draft autosave contract with lib/use-draft.ts (isolated world). DOM
+// attributes and events are shared between worlds; nothing else is.
+const DRAFT_DIRTY_ATTR = 'data-bl-draft-dirty';
+const DRAFT_FLUSH_EVENT = 'betterlectio:drafts-flush';
+const DRAFT_FLUSH_REQUEST_ATTR = 'data-bl-drafts-flush-request';
+const DRAFT_FLUSHED_ATTR = 'data-bl-drafts-flushed';
+const DRAFT_FLUSH_TIMEOUT_MS = 2_000;
+
+function hasDirtyDraft(): boolean {
+  return document.documentElement.getAttribute(DRAFT_DIRTY_ATTR) === '1';
+}
+
+/** Ask the content script to persist every open draft; resolves on ack or timeout. */
+function flushDrafts(): Promise<void> {
+  const root = document.documentElement;
+  const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  root.setAttribute(DRAFT_FLUSH_REQUEST_ATTR, token);
+  document.dispatchEvent(new CustomEvent(DRAFT_FLUSH_EVENT));
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const check = () => {
+      if (root.getAttribute(DRAFT_FLUSHED_ATTR) === token || Date.now() - started > DRAFT_FLUSH_TIMEOUT_MS) {
+        resolve();
+        return;
+      }
+      window.setTimeout(check, 50);
+    };
+    check();
+  });
+}
+
 function setDialogHidden(dialog: HTMLElement, hidden: boolean) {
   dialog.style.visibility = hidden ? 'hidden' : '';
   dialog.style.pointerEvents = hidden ? 'none' : '';
@@ -136,9 +167,32 @@ export default defineContentScript({
       }
 
       if (text.includes('Din session er udløbet')) {
-        dialog.remove();
-        console.log('[BetterLectio] Session timeout suppressed, reloading');
-        location.reload();
+        if (dialog.dataset.ilExpiredHandled === '1') return;
+        dialog.dataset.ilExpiredHandled = '1';
+
+        if (!hasDirtyDraft()) {
+          dialog.remove();
+          console.log('[BetterLectio] Session timeout suppressed, reloading');
+          location.reload();
+          return;
+        }
+
+        // The student is typing: a reload would throw the text away. Try to
+        // renew in the background first (Lectio's timer can be wrong, e.g.
+        // another tab kept the session alive); reload only if the session is
+        // really gone, and only after the drafts are saved.
+        setDialogHidden(dialog, true);
+        void renewSession().then(async (renewed) => {
+          if (renewed) {
+            dialog.remove();
+            console.log('[BetterLectio] Session still alive; kept page with unsent draft');
+            return;
+          }
+          await flushDrafts();
+          dialog.remove();
+          console.log('[BetterLectio] Session expired; drafts saved, reloading');
+          location.reload();
+        });
       }
     };
 
