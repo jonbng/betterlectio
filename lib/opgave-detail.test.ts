@@ -243,4 +243,86 @@ describe('parseOpgaveDetail assignment feedback', () => {
     assert.equal(detail.entries[0].isReturn, false);
     assert.equal(summarizeTeacherReturn(detail).state, 'none');
   });
+  test('resolves page-relative and Lectio-document file links like the browser does', () => {
+    const doc = new DOMParser().parseFromString(`
+      <html><body><form id="aspnetForm">
+        <span id="m_Content_NameLbl">Opgave</span>
+        <table><tr><th>Ansvarlig:</th><td>Lise Lærer (LL)</td></tr>
+          <tr><th>Opgavebeskrivelse:</th><td>
+            <a id="m_Content_showdocumentHyperlnk" href="ExerciseFileGet.aspx?type=opgavedef&amp;exercisefileid=3">Opgave.pdf</a>
+            <a href="/lectio/94/GetFile.aspx?documentid=12">Bilag.docx</a>
+            <a href="javascript:void(0)">Ikke en fil</a>
+          </td></tr></table>
+        <table id="m_Content_RecipientGV">
+          <tr><th></th><th>Tidspunkt</th><th>Bruger</th><th>Indlæg</th><th>Dokument</th></tr>
+          <tr>
+            <td class="OnlyMobile"></td>
+            <td class="OnlyDesktop">1/10-2026 09:00</td>
+            <td class="OnlyDesktop"><span data-lectioContextCard="T99" title="Lise Lærer">LL</span></td>
+            <td class="OnlyDesktop"></td>
+            <td class="OnlyDesktop"><a href="ExerciseFileGet.aspx?type=elevopgave&amp;entryid=8">Rettet.docx</a></td>
+          </tr>
+          <tr>
+            <td class="OnlyMobile"></td>
+            <td class="OnlyDesktop">2/10-2026 09:00</td>
+            <td class="OnlyDesktop"><span data-lectioContextCard="T99" title="Lise Lærer">LL</span></td>
+            <td class="OnlyDesktop"></td>
+            <td class="OnlyDesktop"><a href="/lectio/94/GetFile.aspx?documentid=99">Feedback.pdf</a></td>
+          </tr>
+        </table>
+      </form></body></html>
+    `, 'text/html') as unknown as Document;
+
+    const detail = parseOpgaveDetail(doc, 'https://www.lectio.dk/lectio/94/ElevAflevering.aspx?elevid=1&exerciseid=2');
+
+    assert.deepEqual(detail.descriptionFiles, [
+      { name: 'Opgave.pdf', url: 'https://www.lectio.dk/lectio/94/ExerciseFileGet.aspx?type=opgavedef&exercisefileid=3' },
+      { name: 'Bilag.docx', url: 'https://www.lectio.dk/lectio/94/GetFile.aspx?documentid=12' },
+    ]);
+    assert.equal(detail.entries[0].documentUrl, 'https://www.lectio.dk/lectio/94/ExerciseFileGet.aspx?type=elevopgave&entryid=8');
+    assert.equal(detail.entries[1].documentName, 'Feedback.pdf');
+    assert.equal(detail.entries[1].documentUrl, 'https://www.lectio.dk/lectio/94/GetFile.aspx?documentid=99');
+    assert.equal(detail.entries.every(entry => entry.isReturn), true);
+    assert.equal(summarizeTeacherReturn(detail).fileCount, 2);
+  });
+
+  test('recognises a plain-text responsible teacher and script-only documents', () => {
+    const doc = new DOMParser().parseFromString(`
+      <html><body><form id="aspnetForm">
+        <span id="m_Content_NameLbl">Opgave</span>
+        <table><tr><th>Ansvarlig:</th><td>Lise Lærer (LL)</td></tr></table>
+        <table id="m_Content_StudentGV">
+          <tr><th>Elev</th></tr>
+          <tr><td><span data-lectioContextCard="S1">Ada Elev</span></td></tr>
+        </table>
+        <table id="m_Content_RecipientGV">
+          <tr><th></th><th>Tidspunkt</th><th>Bruger</th><th>Indlæg</th><th>Dokument</th></tr>
+          <tr>
+            <td class="OnlyMobile"></td>
+            <td class="OnlyDesktop">1/10-2026 09:00</td>
+            <td class="OnlyDesktop">Lise Lærer</td>
+            <td class="OnlyDesktop">Godt arbejde</td>
+            <td class="OnlyDesktop"><a href="javascript:__doPostBack('x','y')">Kommentarer.pdf</a></td>
+          </tr>
+          <tr>
+            <td class="OnlyMobile"></td>
+            <td class="OnlyDesktop">2/10-2026 09:00</td>
+            <td class="OnlyDesktop">Ada Elev</td>
+            <td class="OnlyDesktop">Tak</td>
+            <td class="OnlyDesktop"></td>
+          </tr>
+        </table>
+      </form></body></html>
+    `, 'text/html') as unknown as Document;
+
+    const pageUrl = 'https://www.lectio.dk/lectio/94/ElevAflevering.aspx?elevid=1&exerciseid=2';
+    const detail = parseOpgaveDetail(doc, pageUrl);
+
+    assert.equal(detail.entries[0].isTeacher, true);
+    assert.equal(detail.entries[0].isReturn, true);
+    assert.equal(detail.entries[0].documentName, 'Kommentarer.pdf');
+    // No usable href: open Lectio's own assignment page instead of a dead link.
+    assert.equal(detail.entries[0].documentUrl, pageUrl);
+    assert.equal(detail.entries[1].isTeacher, false);
+  });
 });

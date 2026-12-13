@@ -434,6 +434,23 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
     return null;
   }, [detail]);
 
+  // Every file a teacher returned, newest first. Only the latest return is
+  // featured as text, but older corrected files must not hide behind the
+  // collapsed timeline ("Vis alle").
+  const returnedFiles = useMemo(() => {
+    if (!detail) return [] as OpgaveDetail['entries'];
+    const seen = new Set<string>();
+    return detail.entries
+      .filter(item => item.isTeacher && !!item.documentName)
+      .reverse()
+      .filter(item => {
+        const key = `${item.documentUrl}|${item.documentName}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+  }, [detail]);
+
   const latestStudentSubmission = useMemo(() => {
     if (!detail) return null;
     for (let i = detail.entries.length - 1; i >= 0; i--) {
@@ -500,6 +517,7 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
     || studentNote
     || latestReturn?.comment
     || latestReturn?.documentName
+    || returnedFiles.length > 0
   );
   const hasTeacherReturnContent = !!(displayGrade || hasTeacherFeedback);
   const effectiveStatus: DerivedStatus | null = displayGrade ? 'bedoemt' : derivedStatus;
@@ -686,7 +704,8 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
                 key={`${file.url}-${index}`}
                 href={file.url}
                 target="_blank"
-                rel="noopener noreferrer"
+                rel="noopener"
+                data-bl-no-instant
                 className="group flex items-start gap-3 rounded-xl border border-border bg-background/60 px-3 py-2.5 no-underline transition-[background-color,border-color] duration-150 hover:bg-muted"
               >
                 <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
@@ -852,6 +871,7 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
                   gradeNote={gradeNote}
                   studentNote={studentNote}
                   latestReturn={latestReturn}
+                  returnedFiles={returnedFiles}
                   t={t}
                 />
               )}
@@ -1190,6 +1210,7 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
                           gradeNote={gradeNote}
                           studentNote={studentNote}
                           latestReturn={latestReturn}
+                          returnedFiles={returnedFiles}
                           t={t}
                         />
                       )}
@@ -1342,12 +1363,14 @@ function TeacherReturnPanel({
   gradeNote,
   studentNote,
   latestReturn,
+  returnedFiles,
   t,
 }: {
   grade: string;
   gradeNote: string;
   studentNote: string;
   latestReturn: OpgaveDetail['entries'][number] | null;
+  returnedFiles: OpgaveDetail['entries'];
   t: TFunction;
 }) {
   const hue = grade ? getGradeHue(grade) : 145;
@@ -1396,21 +1419,30 @@ function TeacherReturnPanel({
           </div>
         )}
 
-        {latestReturn?.documentName && (
+        {returnedFiles.length > 0 && (
           <div className="flex flex-col gap-2 border-t border-border pt-4">
             <div className="inline-flex items-center gap-2 text-sm font-semibold text-muted-foreground">
               <FileDown size={14} aria-hidden />
               {t('opgaveDetail.primary.returnedFile')}
             </div>
-            <a
-              href={latestReturn.documentUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex min-h-11 items-center gap-2 self-start rounded-md border border-border bg-background px-3 py-2 text-base font-medium text-foreground no-underline transition-[color,background-color] duration-150 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
-            >
-              <FileDown size={15} className="shrink-0 text-muted-foreground" />
-              <span className="line-clamp-2 min-w-0 break-words">{latestReturn.documentName}</span>
-            </a>
+            {returnedFiles.map((file, index) => (
+              // A plain same-origin link: the click itself is the GET, exactly
+              // like Lectio's own "Dokument" link. Nothing is pre-fetched.
+              <a
+                key={`${file.documentUrl}-${index}`}
+                href={file.documentUrl}
+                target="_blank"
+                rel="noopener"
+                data-bl-no-instant
+                className="inline-flex min-h-11 items-center gap-2 self-start rounded-md border border-border bg-background px-3 py-2 text-base font-medium text-foreground no-underline transition-[color,background-color] duration-150 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+              >
+                <FileDown size={15} className="shrink-0 text-muted-foreground" />
+                <span className="line-clamp-2 min-w-0 break-words">{file.documentName}</span>
+                {returnedFiles.length > 1 && file.timestamp && (
+                  <span className="shrink-0 text-sm font-normal text-muted-foreground">{file.timestamp}</span>
+                )}
+              </a>
+            ))}
           </div>
         )}
       </div>
@@ -1459,7 +1491,8 @@ function TimelineEntryCard({
         <a
           href={entry.documentUrl}
           target="_blank"
-          rel="noopener noreferrer"
+          rel="noopener"
+          data-bl-no-instant
           className={cn(
             "mt-3 inline-flex items-start gap-2 rounded-md border px-3 py-2 text-base font-medium no-underline transition-[color,background-color] duration-150",
             entry.isReturn

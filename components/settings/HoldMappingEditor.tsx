@@ -23,7 +23,8 @@ const SUBJECT_SUGGESTIONS = [
   'Psykologi', 'Musik', 'Billedkunst', 'Mediefag', 'Dramatik',
   'Idræt', 'Informatik', 'Design', 'Naturvidenskab', 'Bioteknologi',
   'Oldtidskundskab', 'Erhvervsøkonomi', 'Naturgeografi', 'Astronomi',
-  'Teknologi', 'Kultur- og samfundsfag', 'Idéhistorie',
+  'Teknologi', 'Kultur- og samfundsfag', 'Idéhistorie', 'Erhvervsjura',
+  'Virksomhedsøkonomi', 'Afsætning',
   'Almen sprogforståelse', 'Almen studieforberedelse',
   'Studieretningsprojekt', 'Studieretningsopgave',
 ];
@@ -633,7 +634,7 @@ export function HoldMappingEditor({
         <div>
           <p className="text-sm text-muted-foreground">
             Klik på et fagnavn for at omdøbe den normaliserede holdnøgle, vælg farve på cirklen, eller brug øjet til at skjule faget fra Opgaver.
-            Alle klassevarianter som fx 1x MA og L2d MA samles automatisk under samme nøgle.
+            Alle klassevarianter som fx 1x MA og L2d MA samles automatisk under samme nøgle. Hold uden kendt fagkode (fx valgfag på tværs af klasser) vises enkeltvis.
           </p>
         </div>
 
@@ -662,8 +663,8 @@ export function HoldMappingEditor({
               <HoldRow
                 key={`${mapping.kind}:${mapping.id}`}
                 mapping={mapping}
-                hiddenFromAssignments={hiddenSubjectKeySet.has(`subject:${mapping.id}`)}
-                onToggleAssignmentVisibility={() => toggleAssignmentVisibility(`subject:${mapping.id}`)}
+                hiddenFromAssignments={hiddenSubjectKeySet.has(mapping.subjectKey)}
+                onToggleAssignmentVisibility={() => toggleAssignmentVisibility(mapping.subjectKey)}
                 onUpdate={forceUpdate}
               />
             ))}
