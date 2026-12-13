@@ -167,4 +167,11 @@ describe('teardown helpers', () => {
     expect(d.documentElement.classList.contains('dark')).toBe(true);
     expect(d.documentElement.classList.contains('il-studieplan-page')).toBe(false);
   });
+
+  test('clearPageClasses drops the spørgeskema page scope', () => {
+    const d = doc('<html class="il-ready il-spoergeskema-page"><body></body></html>');
+    clearPageClasses(d);
+    expect(d.documentElement.classList.contains('il-spoergeskema-page')).toBe(false);
+    expect(d.documentElement.classList.contains('il-ready')).toBe(true);
+  });
 });

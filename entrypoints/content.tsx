@@ -1775,6 +1775,11 @@ function layoutAfterRender(
           if (nativePath.includes("/aktivitet/aktivitetforside2.aspx")) {
             document.documentElement.classList.add("il-aktivitet-native-page");
           }
+          // Spørgeskema list/answer/results pages: CSS-only restyle (globals.css).
+          // Lectio's own form and postback stay untouched.
+          if (nativePath.includes("/spoergeskema/")) {
+            document.documentElement.classList.add("il-spoergeskema-page");
+          }
         }
 
         // Inject "viewing schedule" header when looking at someone else's schedule

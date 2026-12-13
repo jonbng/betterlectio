@@ -6011,32 +6011,32 @@ html {
   }
 
   /* ========================================
-     Native page density (studieplan, modulregnskab, aktivitetforside2)
+     Native page density (studieplan, modulregnskab, aktivitetforside2, spørgeskema)
      ========================================
      Lectio sizes its native DOM for a 12px root (html { font-size: 75% }),
      but #il-root sets 16px and the native content inherits it, so these
      un-rebuilt pages rendered a third too large: the studieplan year table
      wrapped nearly one letter per line and headings shouted. Scoped per page
      so the tuned redesigned pages are untouched. */
-  html:is(.il-studieplan-page, .il-modulregnskab-native-page, .il-aktivitet-native-page) #il-original-content {
+  html:is(.il-studieplan-page, .il-modulregnskab-native-page, .il-aktivitet-native-page, .il-spoergeskema-page) #il-original-content {
     font-size: 13px;
     line-height: 1.4;
   }
 
-  html:is(.il-studieplan-page, .il-modulregnskab-native-page, .il-aktivitet-native-page) #il-original-content :is(h1, .ls-paper-section-heading) {
+  html:is(.il-studieplan-page, .il-modulregnskab-native-page, .il-aktivitet-native-page, .il-spoergeskema-page) #il-original-content :is(h1, .ls-paper-section-heading) {
     font-size: 17px;
     font-weight: 600;
     line-height: 1.3;
     letter-spacing: -0.01em;
   }
 
-  html:is(.il-studieplan-page, .il-modulregnskab-native-page, .il-aktivitet-native-page) #il-original-content h2 {
+  html:is(.il-studieplan-page, .il-modulregnskab-native-page, .il-aktivitet-native-page, .il-spoergeskema-page) #il-original-content h2 {
     font-size: 15px;
     font-weight: 600;
     line-height: 1.3;
   }
 
-  html:is(.il-studieplan-page, .il-modulregnskab-native-page, .il-aktivitet-native-page) #il-original-content :is(h3, h4, h5, h6) {
+  html:is(.il-studieplan-page, .il-modulregnskab-native-page, .il-aktivitet-native-page, .il-spoergeskema-page) #il-original-content :is(h3, h4, h5, h6) {
     font-size: 14px;
     font-weight: 600;
     line-height: 1.35;
@@ -6073,7 +6073,7 @@ html {
      scroller. Give these long native pages room at the end so their last rows
      (studieplan's Elevtid totals in the right-hand columns) can scroll clear
      of it. border-box keeps short pages from gaining a scrollbar. */
-  html:is(.il-studieplan-page, .il-modulregnskab-native-page, .il-aktivitet-native-page) #il-original-content {
+  html:is(.il-studieplan-page, .il-modulregnskab-native-page, .il-aktivitet-native-page, .il-spoergeskema-page) #il-original-content {
     box-sizing: border-box;
     padding-bottom: 5rem;
   }
@@ -6509,4 +6509,262 @@ html {
   body.il-forside #il-original-content .ls-std-rowblock:has(#s_m_Content_Content_MobileShortcutDesktopBtn) {
     display: none !important;
   }
+
+  /* ========================================
+     Spørgeskema (html.il-spoergeskema-page, every /spoergeskema/ page)
+     ========================================
+     CSS only: Lectio's own form, inputs and postback stay untouched, so
+     submission behaves exactly like plain Lectio. Lectio sizes the answer
+     page for a fixed 708px desktop column (440px text boxes); here it fills
+     the content width as readable cards in both themes. */
+  html.il-spoergeskema-page #il-original-content .ls-questionnaire-question,
+  html.il-spoergeskema-page #il-original-content .ls-questionnaire-question-edit {
+    width: auto;
+    max-width: 48rem;
+    padding: 1rem 1.25rem 1.25rem;
+    margin: 0 0 1rem;
+    background: var(--card);
+    color: var(--card-foreground);
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    box-shadow: 0 1px 3px oklch(0 0 0 / 0.05);
+    overflow: visible;
+    font-family: inherit;
+    letter-spacing: normal;
+  }
+
+  html.il-spoergeskema-page #il-original-content .ls-questionnaire-question div[role="heading"] > span:first-of-type {
+    display: block;
+    margin-bottom: 0.5rem;
+    color: var(--foreground);
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.35;
+    letter-spacing: -0.005em;
+  }
+
+  html.il-spoergeskema-page #il-original-content :is(.ls-questionnaire-question-text, .ls-questionnaire-answer-text, .ls-questionnaire-question-explanation, .ls-questionnaire-answer-option) {
+    max-width: 100%;
+  }
+
+  html.il-spoergeskema-page #il-original-content .ls-questionnaire-question-text {
+    color: var(--foreground);
+    line-height: 1.5;
+  }
+
+  html.il-spoergeskema-page #il-original-content :is(.ls-questionnaire-question-explanation, .ls-questionnaire-question-explanation::before) {
+    color: var(--muted-foreground);
+  }
+
+  html.il-spoergeskema-page #il-original-content :is(.ls-questionnaire-answer-text, .ls-questionnaire-question-text, .ls-questionnaire-question-explanation) textarea {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 5.5rem;
+    padding: 0.625rem 0.75rem;
+    font: inherit;
+    line-height: 1.5;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+  }
+
+  html.il-spoergeskema-page #il-original-content :is(input[type="text"], textarea):focus-visible {
+    outline: 2px solid color-mix(in oklch, var(--ring) 45%, transparent);
+    outline-offset: 1px;
+    border-color: var(--ring);
+  }
+
+  /* Answer options: one roomy row each. The label fills the row so most of
+     it toggles the native radio/checkbox; the selected row is highlighted. */
+  html.il-spoergeskema-page #il-original-content .ls-questionnaire-answer-option {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.625rem;
+    height: auto;
+    margin: 0 0 0.5rem;
+    padding: 0 0 0 0.75rem;
+    background: var(--background);
+    border: 1px solid var(--border);
+    border-radius: 0.625rem;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+  }
+
+  html.il-spoergeskema-page #il-original-content .ls-questionnaire-answer-option:hover {
+    border-color: color-mix(in oklch, var(--primary) 45%, var(--border));
+  }
+
+  html.il-spoergeskema-page #il-original-content .ls-questionnaire-answer-option:has(input:checked) {
+    border-color: var(--primary);
+    background: color-mix(in oklch, var(--primary) 9%, var(--card));
+  }
+
+  html.il-spoergeskema-page #il-original-content .ls-questionnaire-answer-option:has(input:focus-visible) {
+    outline: 2px solid color-mix(in oklch, var(--ring) 45%, transparent);
+    outline-offset: 1px;
+  }
+
+  html.il-spoergeskema-page #il-original-content .ls-questionnaire-answer-option input {
+    float: none;
+    flex: none;
+    width: 1.05rem;
+    height: 1.05rem;
+    margin: 0.75rem 0 0 !important;
+    accent-color: var(--primary);
+    cursor: pointer;
+  }
+
+  html.il-spoergeskema-page #il-original-content .ls-questionnaire-answer-option label {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    padding: 0.625rem 0.75rem 0.625rem 0;
+    color: var(--foreground);
+    line-height: 1.45;
+    cursor: pointer;
+  }
+
+  html.il-spoergeskema-page #il-original-content .ls-questionnaire-answer-option label:hover {
+    opacity: 1;
+  }
+
+  html.il-spoergeskema-page #il-original-content :is(.ls-questionnaire-answer-option-text, .questionnaireanswer) {
+    display: inline;
+    max-width: none;
+    padding-bottom: 0;
+  }
+
+  html.il-spoergeskema-page #il-original-content :is(.ls-questionnaire-answer-option-correct, .questionnairecorrectanswer, .ls-questionnaire-answer-option-correct::before, .questionnairecorrectanswer::before) {
+    color: var(--primary);
+  }
+
+  html.il-spoergeskema-page #il-original-content .ls-questionnaire-question-section {
+    margin-left: 0;
+  }
+
+  html.il-spoergeskema-page #il-original-content :is(.ls-questionnaire-assessment, .ls-questionnaire-feedback, .ls-questionnaire-answer-feedback) {
+    background: var(--muted);
+    color: var(--foreground);
+    border-radius: 0.5rem;
+  }
+
+  html.il-spoergeskema-page #il-original-content .ls-questionnaire-hotspot-image {
+    max-width: 100%;
+  }
+
+  /* Lectio's "Vent venligst" box while the answer is submitted (a jQuery UI
+     dialog appended to <body>, outside #il-original-content, where Tailwind's
+     preflight had flattened Lectio's own dialog styles). The static full bar
+     becomes an indeterminate shimmer. */
+  html.il-spoergeskema-page .ui-widget-overlay {
+    background: oklch(0 0 0 / 0.35);
+    opacity: 1;
+    backdrop-filter: blur(2px);
+  }
+
+  html.il-spoergeskema-page .ui-dialog {
+    box-sizing: border-box;
+    max-width: calc(100vw - 2rem);
+    padding: 0;
+    background: var(--popover);
+    color: var(--popover-foreground);
+    border: 1px solid var(--border);
+    border-radius: 0.875rem;
+    box-shadow: 0 18px 50px oklch(0 0 0 / 0.22), 0 2px 8px oklch(0 0 0 / 0.08);
+    overflow: hidden;
+    font-family: inherit;
+  }
+
+  html.il-spoergeskema-page .ui-dialog .ui-dialog-titlebar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.875rem 1.125rem 0.25rem;
+    background: transparent;
+    border: 0;
+    color: var(--popover-foreground);
+  }
+
+  html.il-spoergeskema-page .ui-dialog .ui-dialog-title {
+    float: none;
+    width: auto;
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--popover-foreground);
+  }
+
+  html.il-spoergeskema-page .ui-dialog .ui-dialog-content {
+    padding: 0.25rem 1.125rem 1.125rem;
+    background: transparent;
+    color: var(--popover-foreground);
+    font-size: 14px;
+    line-height: 1.45;
+  }
+
+  html.il-spoergeskema-page .ui-dialog .ui-dialog-content .infoTextItalic {
+    margin: 0.25rem 0 0.875rem;
+    font-style: normal;
+    color: var(--muted-foreground);
+  }
+
+  html.il-spoergeskema-page .ui-dialog .ui-dialog-content [data-tag="dialogcontent"] {
+    padding: 0.5rem 0 0 !important;
+    font-size: 13px;
+    color: var(--muted-foreground);
+  }
+
+  html.il-spoergeskema-page .ui-dialog .ui-dialog-buttonpane {
+    margin: 0;
+    padding: 0.5rem 1.125rem 1rem;
+    background: transparent;
+    border: 0;
+  }
+
+  html.il-spoergeskema-page .ui-dialog :is(.ui-dialog-buttonpane button, .ui-dialog-content .button a) {
+    padding: 0.45rem 0.9rem;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--foreground);
+    background: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    cursor: pointer;
+  }
+
+  html.il-spoergeskema-page .ui-progressbar {
+    position: relative;
+    height: 0.375rem;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background: var(--muted);
+    border: 0;
+    border-radius: 999px;
+  }
+
+  html.il-spoergeskema-page .ui-progressbar .ui-progressbar-value {
+    height: 100%;
+    margin: 0;
+    border: 0;
+    border-radius: 999px;
+    background: linear-gradient(90deg, transparent 0%, var(--primary) 35%, var(--primary) 65%, transparent 100%);
+    background-size: 50% 100%;
+    background-repeat: no-repeat;
+    animation: il-spoergeskema-progress 1.2s ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html.il-spoergeskema-page .ui-progressbar .ui-progressbar-value {
+      animation: none;
+      background: var(--primary);
+      opacity: 0.7;
+    }
+  }
+}
+
+@keyframes il-spoergeskema-progress {
+  from { background-position: -100% 0; }
+  to { background-position: 200% 0; }
 }
