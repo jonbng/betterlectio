@@ -474,7 +474,7 @@ function BrugForDigBody({
 
   return (
     <section
-      className="flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm"
+      className="@container flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm"
       aria-labelledby="bl-brug-for-dig-title"
       data-bl-brug-for-dig
     >
@@ -540,11 +540,15 @@ function BrugForDigBody({
                   <span className="flex min-w-0 flex-1 flex-col gap-px">
                     <span className="truncate text-sm font-medium leading-[1.3] text-foreground">{view.title}</span>
                     {view.meta && <span className="truncate text-xs leading-[1.4] text-muted-foreground">{view.meta}</span>}
+                    {/* Very narrow card: the chip moves under the text instead of squeezing it. */}
+                    <span className={cn('mt-1 inline-block w-fit max-w-full truncate rounded-full px-2 py-0.5 text-xs font-semibold leading-[1.5] whitespace-nowrap @[18rem]:hidden', GROUP_CHIP[item.group])}>
+                      {groupLabel}
+                    </span>
                   </span>
-                  <span className="flex shrink-0 items-center gap-1.5">
+                  <span className="hidden shrink-0 items-center gap-1.5 @[18rem]:flex">
                     {view.hold && (
                       <span
-                        className="hold-pill-dynamic inline-block max-w-[7rem] truncate rounded-full px-2 py-0.5 text-xs font-semibold leading-[1.5] whitespace-nowrap"
+                        className="hold-pill-dynamic hidden max-w-[7rem] truncate rounded-full px-2 py-0.5 text-xs font-semibold leading-[1.5] whitespace-nowrap @[26rem]:inline-block"
                         style={{ '--hold-hue': getHoldHue(view.hold) } as any}
                       >
                         {getHoldDisplayName(view.hold)}
