@@ -6,9 +6,12 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { canonicalizeEntry, type CorpusEntry } from './canonical';
+import { summarizeModelDiff } from './diff-summary';
 import expectedFailures from './expected-failures.json';
 
-const root = join(import.meta.dir, '../../test-corpus');
+// LECTIO_CORPUS_DIR runs the same assertions against a candidate corpus (e.g. a
+// fixture with new Lectio markup) without touching the vendored copy.
+const root = process.env.LECTIO_CORPUS_DIR || join(import.meta.dir, '../../test-corpus');
 const manifest = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8')) as { entries: CorpusEntry[] };
 const xfail = expectedFailures as Record<string, string>;
 
@@ -36,6 +39,14 @@ describe('lectio corpus', () => {
         // Must still differ; if it matches, the bug is fixed — drop the entry.
         expect(actual).not.toEqual(golden.model);
       } else {
+        const summary = summarizeModelDiff(golden.model, actual);
+        if (summary.length) {
+          console.error(
+            `\n${entry.page} (${entry.fixture}, Lectio ${entry.lectioVersion}) no longer matches its golden:\n  ` +
+              summary.join('\n  ') +
+              '\n  If Lectio changed its markup, fix the parser. If the golden is wrong, regenerate it and review the diff.\n',
+          );
+        }
         expect(actual).toEqual(golden.model);
       }
     });

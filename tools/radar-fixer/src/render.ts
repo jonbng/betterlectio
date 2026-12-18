@@ -97,7 +97,11 @@ export function minimizeFixtureHtml(html: string, maxChars = 60_000): RenderResu
   const body = document.body ?? document.documentElement;
   collapse(body);
 
+  // Normalize line endings first: Lectio serves CRLF and corpus fixtures keep
+  // their bytes, so a CRLF page vs an LF page would otherwise differ on every
+  // line and bury the real change under a truncated whole-page diff.
   let text = (body.outerHTML as string)
+    .replace(/\r\n?/g, '\n')
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .replace(/[ \t]{2,}/g, ' ');

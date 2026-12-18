@@ -292,10 +292,16 @@ export function checkFravaer(
   isOversigt: boolean,
 ): PageHealth {
   if (isOversigt) {
-    const native = nativeTableRows(root, {
-      ids: ['s_m_Content_Content_ElevUpdatePanel_FravaerOversigt_SFTabStudentAbsenceDataTable'],
-      headers: ['hold', 'almindeligt fravær'],
-    });
+    const native = Math.max(
+      nativeTableRows(root, {
+        ids: ['s_m_Content_Content_ElevUpdatePanel_FravaerOversigt_SFTabStudentAbsenceDataTable'],
+        headers: ['hold', 'almindeligt fravær'],
+      }),
+      // Anchor-free route: every hold row links its hold through a context
+      // card (data-lectiocontextcard="HE…"). Catches an id rename + header
+      // rename together, even on a first visit (no was-non-empty memory yet).
+      contextCardTableRows(root, 'HE'),
+    );
     return coverage('fravaer_holds', data.holds.length, native);
   }
   const native = nativeTableRows(root, {
@@ -320,6 +326,47 @@ export function checkFravaer(
     coverage('fravaer_records', data.records.length, nativeRecordsOnly),
     coverage('fravaer_missing_reasons', data.missingReasons.length, nativeMissing),
   );
+}
+
+/**
+ * Max, over tables, of rows whose first data cell carries a context card
+ * (data-lectioContextCard) whose id starts with `prefix` (HE = hold,
+ * S = student, T = teacher). This is the "one row per hold/person" shape of
+ * a listing table, found without relying on table ids or header text.
+ *
+ * Deliberately narrow, because a count that is too high would make a healthy
+ * parse look partial and send the student back to plain Lectio:
+ * - only the row's first cell counts (the name column of a listing),
+ * - cards inside schedule bricks (.s2skemabrik / .s2brik) never count: a
+ *   registration or lesson list names the hold of each module, so it has
+ *   one HE card per registration, not per hold,
+ * - each nested table counts its own rows only.
+ * If Lectio ever adds a leading column, this returns 0 and the caller's
+ * id/header signal decides alone, so a miss here is harmless.
+ */
+export function contextCardTableRows(root: Root, prefix: string): number {
+  const want = prefix.toUpperCase();
+  // Lectio writes the attribute as data-lectioContextCard. Browsers lowercase
+  // attribute names, DOM shims (linkedom in tests) don't, so read both.
+  const cardOf = (el: Element) =>
+    el.getAttribute('data-lectiocontextcard') ?? el.getAttribute('data-lectioContextCard') ?? '';
+  const perTable = new Map<Element, number>();
+  for (const row of Array.from(root.querySelectorAll('tr'))) {
+    const first = Array.from(row.children).find((c) => c.tagName.toUpperCase() === 'TD');
+    if (!first) continue;
+    const hit = [first, ...Array.from(first.querySelectorAll('a, span'))].some(
+      (el) =>
+        el.closest('tr') === row &&
+        !el.closest('.s2skemabrik, .s2brik') &&
+        cardOf(el).toUpperCase().startsWith(want),
+    );
+    if (!hit) continue;
+    const table = row.closest('table');
+    if (table) perTable.set(table, (perTable.get(table) ?? 0) + 1);
+  }
+  let max = 0;
+  for (const rows of perTable.values()) max = Math.max(max, rows);
+  return max;
 }
 
 const FORSIDE_ISLANDS = {

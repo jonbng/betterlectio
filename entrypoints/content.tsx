@@ -3850,7 +3850,8 @@ async function injectFravaerPage(schoolId: string) {
   assertParsedPage(
     "fravaer",
     checkFravaer(document, data, isOversigt),
-    isOversigt ? data.holds.length : data.records.length,
+    // Missing-reason rows are registrations too (moved out of `records`).
+    isOversigt ? data.holds.length : data.records.length + data.missingReasons.length,
     parserGuard(isOversigt ? "fravaer:oversigt" : "fravaer:aarsager", schoolId),
   );
   renderPage("fravaer", <FravaerPage data={data} schoolId={schoolId} />, fravaerContainer);

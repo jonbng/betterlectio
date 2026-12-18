@@ -162,6 +162,32 @@ describe('school targeting', () => {
     const parsed = parseRemoteConfig({ rules: [], scopedRules: [rule({ schoolIds: ['94', 'abc'] }), rule({ schoolIds: 'all' })] })!;
     assert.equal(parsed.rules.length, 0);
   });
+  test('a scoped rule without schools is dropped, never widened to everyone', () => {
+    const parsed = parseRemoteConfig({ rules: [], scopedRules: [rule({ schoolIds: [] }), rule({ key: 'fravaer' })] })!;
+    assert.equal(parsed.rules.length, 0);
+    assert.equal(resolveOverride(parsed, 'opgaver', school94).mode, 'enabled');
+  });
+  test('kill switch simulation: per-school native for one school only, via the cached mirror', () => {
+    // Exactly what get_extension_remote_config returns in prod today ({rules: [], scopedRules: []}),
+    // plus one admin rule: fravær native at school 94 only.
+    const payload = {
+      rules: [],
+      scopedRules: [{ key: 'fravaer', mode: 'native', minVersion: null, maxVersion: null, browsers: [], schoolIds: [94], message: null }],
+    };
+    const now = 1_800_000_000_000;
+    const cached = parseCache(JSON.stringify({ config: payload, fetchedAt: now - 60_000, checkedAt: now - 60_000 }));
+    const usable = usableConfig(cached, now);
+    assert.ok(usable);
+    assert.equal(resolveOverride(usable, 'fravaer', school94).mode, 'native');
+    assert.equal(resolveOverride(usable, 'fravaer', { ...ctx, schoolId: '52' }).mode, 'enabled');
+    assert.equal(resolveOverride(usable, 'fravaer', { ...ctx, schoolId: null }).mode, 'enabled');
+    assert.equal(resolveOverride(usable, 'opgaver', school94).mode, 'enabled');
+    assert.equal(resolveOverride(usable, 'layout', school94).mode, 'enabled');
+    // A client <= 0.0.50 reads only `rules`: it sees nothing, so it stays enabled everywhere.
+    assert.equal(resolveOverride(parseRemoteConfig({ rules: payload.rules })!, 'fravaer', school94).mode, 'enabled');
+    // The empty prod payload means everything enabled.
+    assert.equal(resolveOverride(parseRemoteConfig({ rules: [], scopedRules: [] })!, 'fravaer', school94).mode, 'enabled');
+  });
   test('mobile browser values never match the extension', () => {
     const parsed = config(rule({ browsers: ['ios', 'android'] }));
     assert.equal(resolveOverride(parsed, 'opgaver', school94).mode, 'enabled');

@@ -110,7 +110,11 @@ export function parseRemoteConfig(raw: unknown): RemoteConfig | null {
   const scoped = Array.isArray(scopedRaw) ? scopedRaw.slice(0, 200) : [];
 
   const rules: RemoteRule[] = [];
-  for (const item of [...rulesRaw.slice(0, 200), ...scoped]) {
+  const legacyCount = Math.min(rulesRaw.length, 200);
+  const items = [...rulesRaw.slice(0, 200), ...scoped];
+  for (let index = 0; index < items.length; index++) {
+    const item = items[index];
+    const fromScoped = index >= legacyCount;
     if (!item || typeof item !== 'object') continue;
     const r = item as Record<string, unknown>;
     if (typeof r.key !== 'string' || !KEY_RE.test(r.key)) continue;
@@ -125,6 +129,9 @@ export function parseRemoteConfig(raw: unknown): RemoteConfig | null {
     // widen a targeted kill to everyone.
     const schoolIds = parseSchoolIds(r.schoolIds);
     if (schoolIds === undefined) continue;
+    // Same idea for `scopedRules`: a scoped rule without schools is malformed,
+    // never "all schools" (the server only puts school-targeted rules there).
+    if (fromScoped && schoolIds.length === 0) continue;
     const message =
       typeof r.message === 'string' && r.message.trim() ? r.message.trim().slice(0, 200) : null;
     rules.push({ key: r.key.toLowerCase(), mode: r.mode, minVersion, maxVersion, browsers, schoolIds, message });

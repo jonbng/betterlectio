@@ -127,4 +127,13 @@ describe('rendering', () => {
     expect(text.match(/<li/g)?.length).toBe(3);
     expect(text).not.toContain('alert');
   });
+
+  test('minimizer output does not depend on CRLF vs LF line endings', () => {
+    const lf = '<html><body>\n<table>\n  <tr><td>Hold</td></tr>\n\n\n\n<tr><td>2v HI</td></tr>\n</table>\n</body></html>';
+    const crlf = lf.replace(/\n/g, '\r\n');
+    const a = minimizeFixtureHtml(lf).text;
+    const b = minimizeFixtureHtml(crlf).text;
+    expect(b).not.toContain('\r');
+    expect(b).toBe(a);
+  });
 });

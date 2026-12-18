@@ -7,11 +7,13 @@ import {
   checkBeskeder,
   checkBeskederThread,
   checkForside,
+  checkFravaer,
   checkKarakterer,
   checkLektier,
   checkMembers,
   checkOpgaver,
   checkProfil,
+  contextCardTableRows,
   coverage,
   dataRowCount,
   findTablesByHeaders,
@@ -189,5 +191,52 @@ describe('findTablesByHeaders (exact)', () => {
     const d = doc(`<table id="l"><tr><th>Dato</th><th>Aktivitet</th><th>Note &amp; Lektier</th></tr></table>`);
     assert.equal(findTablesByHeaders(d, ['dato', 'aktivitet', 'lektier']).length, 0);
     assert.equal(findTablesByHeaders(d, ['dato', 'aktivitet', ['note & lektier', 'lektier']]).length, 1);
+  });
+});
+
+// Fraværsårsager coverage is tested against the real row shape in
+// page-health-fravaer.test.ts; these cover the oversigt hold signal.
+describe('checkFravaer oversigt', () => {
+  const empty = { holds: [], records: [], missingReasons: [] };
+  const items = (n: number) => Array.from({ length: n }, () => ({}));
+  const holdRow = (i: number) =>
+    `<tr><td><a href="/lectio/1/fravaer_elevhold.aspx?holdelementid=${i}" data-lectioContextCard="HE${i}">Hold ${i}</a></td><td>0/8</td><td>1,0%</td></tr>`;
+  const brickRow = (i: number) =>
+    `<tr><td>50</td><td><a class="s2skemabrik s2brik" href="/lectio/1/aktivitet/aktivitetforside2.aspx?absid=${i}"><span data-lectioContextCard="HE${i % 2}">2v HI</span></a></td><td>Fravær 100%</td></tr>`;
+
+  test('renamed table id AND headers still fail loudly via hold context cards', () => {
+    const d = doc(`<table id="s_m_Content_Content_Renamed"><tr><th>Holdnavn</th><th>Fremmøde</th><th>Procent</th></tr>${[1, 2, 3, 4, 5].map(holdRow).join('')}</table>`);
+    assert.equal(contextCardTableRows(d, 'HE'), 5);
+    assert.deepEqual(checkFravaer(d, empty, true), { ok: false, reason: 'fravaer_holds_empty' });
+    assert.deepEqual(checkFravaer(d, { ...empty, holds: items(2) }, true), { ok: false, reason: 'fravaer_holds_partial' });
+  });
+  test('a complete parse passes and a page without holds passes', () => {
+    const d = doc(`<table><tr><th>Hold</th><th>Almindeligt fravær</th></tr>${[1, 2, 3].map(holdRow).join('')}<tr><td>Samlet</td><td>0/24</td><td>1,0%</td></tr></table>`);
+    assert.equal(contextCardTableRows(d, 'HE'), 3);
+    assert.deepEqual(checkFravaer(d, { ...empty, holds: items(3) }, true), { ok: true });
+    assert.deepEqual(checkFravaer(doc('<p>Ingen hold</p>'), empty, true), { ok: true });
+  });
+  test('hold names inside schedule bricks (one per registration) are not hold rows', () => {
+    // A registration list names the hold of every module; 9 registrations
+    // over 2 holds must not make a 3-hold parse look partial.
+    const d = doc(`
+      <table id="s_m_Content_Content_ElevUpdatePanel_FravaerOversigt_SFTabStudentAbsenceDataTable">
+        <tr><th>Hold</th><th>Almindeligt fravær</th></tr>${[1, 2, 3].map(holdRow).join('')}
+      </table>
+      <table id="s_m_Content_Content_SomeNewRegistrationsList">${Array.from({ length: 9 }, (_, i) => brickRow(i)).join('')}</table>`);
+    assert.equal(contextCardTableRows(d, 'HE'), 3);
+    assert.deepEqual(checkFravaer(d, { ...empty, holds: items(3) }, true), { ok: true });
+  });
+  test('only the first cell counts, and other card kinds are ignored', () => {
+    const d = doc(`<table>
+      <tr><td>21-10-2026</td><td><span data-lectioContextCard="HE1">2v HI</span></td></tr>
+      <tr><td><span data-lectioContextCard="T1">EF</span></td><td>Andet</td></tr>
+    </table>`);
+    assert.equal(contextCardTableRows(d, 'HE'), 0);
+    assert.equal(contextCardTableRows(d, 'T'), 1);
+  });
+  test('nested tables count their own rows only', () => {
+    const d = doc(`<table><tr><td><table>${[1, 2].map(holdRow).join('')}</table></td></tr></table>`);
+    assert.equal(contextCardTableRows(d, 'HE'), 2);
   });
 });

@@ -12,6 +12,7 @@ import {
   checkKarakterer,
   checkLektier,
   checkOpgaver,
+  contextCardTableRows,
   type PageHealth,
 } from '../../lib/page-health';
 import { parseFravaerOverview, parseFravaersaarsager } from '../../lib/fravaer-parse';
@@ -22,7 +23,8 @@ import { parseLektierFromDOM } from '../../components/LektierPage';
 import { parseAktuelInfo, parseBeskeder, parseLektier } from '../../components/ForsideDashboard';
 import { parseForsideOpgaver } from '../../components/ForsideOpgaverCard';
 
-const root = join(import.meta.dir, '../../test-corpus');
+// Same override as corpus.test.ts: LECTIO_CORPUS_DIR points at a candidate corpus.
+const root = process.env.LECTIO_CORPUS_DIR || join(import.meta.dir, '../../test-corpus');
 const manifest = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8')) as {
   entries: Array<{ page: string; fixture: string }>;
 };
@@ -65,6 +67,41 @@ describe('corpus pages pass their health contract', () => {
       const html = readFileSync(join(root, entry.fixture), 'utf8');
       const doc = parseHTML(html).document as unknown as Document;
       expect(health(entry.page, doc)).toEqual({ ok: true });
+    });
+  }
+});
+
+// Fravær fell back to plain Lectio in prod on false "partial" verdicts, so its
+// two signals are pinned per real page: the fixture-driven parse must pass the
+// contract, and the anchor-free hold signal must equal the parsed holds on
+// Oversigt (and stay out of the way on Fraværsårsager, where every
+// registration names its hold inside a schedule brick).
+describe('fravær corpus pages: parser + contract', () => {
+  const load = (fixture: string) =>
+    parseHTML(readFileSync(join(root, fixture), 'utf8')).document as unknown as Document;
+  const fravaer = manifest.entries.filter((e) => e.page.startsWith('fravaer-'));
+
+  test('the corpus has fravær pages of both kinds', () => {
+    expect(fravaer.some((e) => e.page === 'fravaer-overview')).toBe(true);
+    expect(fravaer.some((e) => e.page === 'fravaer-aarsager')).toBe(true);
+  });
+
+  for (const entry of fravaer) {
+    test(`${entry.fixture}`, () => {
+      const doc = load(entry.fixture);
+      if (entry.page === 'fravaer-overview') {
+        const { holds } = parseFravaerOverview(doc);
+        expect(holds.length).toBeGreaterThan(0);
+        expect(contextCardTableRows(doc, 'HE')).toBe(holds.length);
+        expect(checkFravaer(doc, { holds, records: [], missingReasons: [] }, true)).toEqual({ ok: true });
+      } else if (entry.page === 'fravaer-aarsager') {
+        const parsed = parseFravaersaarsager(doc);
+        expect(parsed.records.length + parsed.missingReasons.length).toBeGreaterThan(0);
+        expect(checkFravaer(doc, { holds: [], ...parsed }, false)).toEqual({ ok: true });
+        expect(contextCardTableRows(doc, 'HE')).toBe(0);
+      } else {
+        throw new Error(`unmapped fravær corpus page ${entry.page}`);
+      }
     });
   }
 });
