@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
-  ChevronDown, ChevronRight, Clock, FolderOpen, Flag, Inbox, MailWarning, PenSquare, Send, Trash2, Users,
+  ChevronDown, ChevronRight, Clock, FileText, FolderOpen, Flag, Inbox, MailWarning, PenSquare, Send, Trash2, Users,
 } from 'lucide-react';
 import type { BeskedFolder } from '@/lib/beskeder-parser';
 import { useTranslation } from '@/lib/i18n';
@@ -38,6 +38,16 @@ export function findSelected(folders: BeskedFolder[]): BeskedFolder | null {
   return null;
 }
 
+export function findById(folders: BeskedFolder[], id: string | null | undefined): BeskedFolder | null {
+  if (!id) return null;
+  for (const folder of folders) {
+    if (folder.id === id) return folder;
+    const child = findById(folder.children, id);
+    if (child) return child;
+  }
+  return null;
+}
+
 function containsSelected(folder: BeskedFolder): boolean {
   return folder.children.some((child) => child.isSelected || containsSelected(child));
 }
@@ -47,49 +57,101 @@ function FolderItem({
   depth,
   onSelect,
   disabled,
+  selectedId,
 }: {
   folder: BeskedFolder;
   depth: number;
   onSelect: (commandArgument: string) => void;
   disabled?: boolean;
+  selectedId?: string | null;
 }) {
+  const { t } = useTranslation();
   const hasChildren = folder.isExpandable && folder.children.length > 0;
-  const [open, setOpen] = useState(() => containsSelected(folder));
+  const isSelected = selectedId !== undefined ? selectedId === folder.id : folder.isSelected;
+  const [open, setOpen] = useState(() => containsSelected(folder) || (!!selectedId && containsId(folder, selectedId)));
+  // Parent folders (Hold, Indbyggede grupper, Egne grupper) are folders too:
+  // the label selects them, the chevron only expands/collapses.
   return (
     <li>
-      <button
-        type="button"
-        disabled={disabled}
-        aria-current={folder.isSelected ? 'page' : undefined}
-        aria-expanded={hasChildren ? open : undefined}
-        onClick={() => (hasChildren ? setOpen((v) => !v) : onSelect(folder.commandArgument))}
+      <div
         className={cn(
-          'group flex w-full items-center gap-2.5 rounded-lg py-2 pr-2 text-left text-lg transition-[background-color,color] duration-150 disabled:opacity-60',
-          folder.isSelected
+          'group flex w-full items-center rounded-lg text-lg transition-[background-color,color] duration-150',
+          isSelected
             ? 'bg-card font-semibold text-foreground shadow-[inset_0_0_0_1px_var(--border)]'
             : 'text-muted-foreground hover:bg-card/70 hover:text-foreground',
         )}
-        style={{ paddingLeft: `${10 + depth * 14}px` }}
       >
-        <span className={cn('shrink-0', folder.isSelected ? 'text-primary' : 'text-muted-foreground/80')}>
-          {depth === 0 ? <FolderIcon id={folder.id} /> : <FolderOpen size={14} />}
-        </span>
-        <span className="min-w-0 flex-1 truncate">{folder.name}</span>
-        {hasChildren && (
-          <span className="shrink-0 opacity-60 group-hover:opacity-100">
-            {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+        <button
+          type="button"
+          disabled={disabled}
+          aria-current={isSelected ? 'page' : undefined}
+          data-bl-folder={folder.id}
+          onClick={() => onSelect(folder.commandArgument)}
+          className="flex min-w-0 flex-1 items-center gap-2.5 py-2 pr-1 text-left disabled:opacity-60"
+          style={{ paddingLeft: `${10 + depth * 14}px` }}
+        >
+          <span className={cn('shrink-0', isSelected ? 'text-primary' : 'text-muted-foreground/80')}>
+            {depth === 0 ? <FolderIcon id={folder.id} /> : <FolderOpen size={14} />}
           </span>
+          <span className="min-w-0 flex-1 truncate">{folder.name}</span>
+        </button>
+        {hasChildren && (
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-label={open ? t('beskeder.v3.collapseFolder', { name: folder.name }) : t('beskeder.v3.expandFolder', { name: folder.name })}
+            onClick={() => setOpen((v) => !v)}
+            className="mr-1 inline-flex size-7 shrink-0 items-center justify-center rounded-md opacity-70 transition-[background-color,opacity] hover:bg-muted hover:opacity-100"
+          >
+            {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          </button>
         )}
-      </button>
+      </div>
       {hasChildren && open && (
         <ul className="mt-0.5 space-y-0.5">
           {folder.children.map((child) => (
-            <FolderItem key={child.id} folder={child} depth={depth + 1} onSelect={onSelect} disabled={disabled} />
+            <FolderItem key={child.id} folder={child} depth={depth + 1} onSelect={onSelect} disabled={disabled} selectedId={selectedId} />
           ))}
         </ul>
       )}
     </li>
   );
+}
+
+function containsId(folder: BeskedFolder, id: string): boolean {
+  return folder.children.some((child) => child.id === id || containsId(child, id));
+}
+
+/** Local "Kladder" entry (drafts saved in this browser), always last. */
+function KladderItem({ count, active, onOpen }: { count: number; active?: boolean; onOpen: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-current={active ? 'page' : undefined}
+        title={t('beskeder.v3.kladderHint')}
+        data-bl-folder="kladder"
+        className={cn(
+          'flex w-full items-center gap-2.5 rounded-lg py-2 pl-2.5 pr-2 text-left text-lg transition-[background-color,color] duration-150',
+          active
+            ? 'bg-card font-semibold text-foreground shadow-[inset_0_0_0_1px_var(--border)]'
+            : 'text-muted-foreground hover:bg-card/70 hover:text-foreground',
+        )}
+      >
+        <span className={cn('shrink-0', active ? 'text-primary' : 'text-muted-foreground/80')}><FileText size={16} /></span>
+        <span className="min-w-0 flex-1 truncate">{t('beskeder.v3.kladder')}</span>
+        {count > 0 && <span className="shrink-0 rounded-full bg-muted px-1.5 text-sm tabular-nums text-muted-foreground">{count}</span>}
+      </button>
+    </li>
+  );
+}
+
+export interface KladderEntryProps {
+  kladderCount?: number;
+  kladderActive?: boolean;
+  onOpenKladder?: () => void;
 }
 
 /** Vertical folder column (wide containers). */
@@ -98,12 +160,18 @@ export function FolderRail({
   onSelect,
   onCompose,
   disabled,
+  selectedId,
+  kladderCount = 0,
+  kladderActive,
+  onOpenKladder,
 }: {
   folders: BeskedFolder[];
   onSelect: (commandArgument: string) => void;
   onCompose: () => void;
   disabled?: boolean;
-}) {
+  /** The folder shown now (overrides the doc's selection; null = none, e.g. Kladder). */
+  selectedId?: string | null;
+} & KladderEntryProps) {
   const { t } = useTranslation();
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -123,8 +191,9 @@ export function FolderRail({
       <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-3 [scrollbar-gutter:stable]">
         <ul className="space-y-0.5">
           {sortFolders(folders).map((folder) => (
-            <FolderItem key={folder.id} folder={folder} depth={0} onSelect={onSelect} disabled={disabled} />
+            <FolderItem key={folder.id} folder={folder} depth={0} onSelect={onSelect} disabled={disabled} selectedId={selectedId} />
           ))}
+          {onOpenKladder && <KladderItem count={kladderCount} active={kladderActive} onOpen={onOpenKladder} />}
         </ul>
       </nav>
     </div>
@@ -137,15 +206,20 @@ export function FolderMenu({
   currentFolderName,
   onSelect,
   disabled,
+  selectedId,
+  kladderCount = 0,
+  kladderActive,
+  onOpenKladder,
 }: {
   folders: BeskedFolder[];
   currentFolderName: string;
   onSelect: (commandArgument: string) => void;
   disabled?: boolean;
-}) {
+  selectedId?: string | null;
+} & KladderEntryProps) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const selected = findSelected(folders);
+  const selected = selectedId !== undefined ? findById(folders, selectedId) : findSelected(folders);
 
   useEffect(() => {
     if (!open) return;
@@ -170,7 +244,7 @@ export function FolderMenu({
         onClick={() => setOpen((v) => !v)}
         className="-ml-1.5 inline-flex max-w-full items-center gap-1.5 rounded-md px-1.5 py-0.5 text-2xl font-bold tracking-[-0.01em] text-foreground transition-colors hover:bg-muted disabled:hover:bg-transparent"
       >
-        <span className="truncate">{selected?.name || currentFolderName}</span>
+        <span className="truncate">{kladderActive ? currentFolderName : selected?.name || currentFolderName}</span>
         {folders.length > 0 && <ChevronDown size={16} className={cn('shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')} />}
       </button>
       {open && (
@@ -182,9 +256,13 @@ export function FolderMenu({
                 folder={folder}
                 depth={0}
                 disabled={disabled}
+                selectedId={selectedId}
                 onSelect={(cmd) => { setOpen(false); onSelect(cmd); }}
               />
             ))}
+            {onOpenKladder && (
+              <KladderItem count={kladderCount} active={kladderActive} onOpen={() => { setOpen(false); onOpenKladder(); }} />
+            )}
           </ul>
         </div>
       )}

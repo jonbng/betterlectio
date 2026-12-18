@@ -347,7 +347,11 @@ async function rateLimitedFetch<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 // Fetch picture URL from context card (with rate limiting)
-export async function fetchPictureUrl(id: string, schoolId: string): Promise<string | null> {
+export async function fetchPictureUrl(
+  id: string,
+  schoolId: string,
+  opts: { lane?: 'page' | 'background' } = {},
+): Promise<string | null> {
   // Check cache first
   const cached = getCachedPictureUrl(id);
   if (cached !== undefined) {
@@ -364,7 +368,7 @@ export async function fetchPictureUrl(id: string, schoolId: string): Promise<str
     try {
       const response = await lectioFetch(
         `${window.location.origin}/lectio/${schoolId}/contextcard/contextcard.aspx?searchtype=id&lectiocontextcard=${id}`,
-        { credentials: 'include', lane: 'page' },
+        { credentials: 'include', lane: opts.lane ?? 'page' },
       );
 
       if (!response.ok) {

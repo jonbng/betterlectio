@@ -14,6 +14,8 @@ interface WysiwygEditorProps {
   onSubmit?: () => void;
   /** Ref that receives a forceSyncAndGet function for external callers */
   syncRef?: RefObject<(() => string) | null>;
+  /** Pasted files (e.g. screenshots) go here instead of into the text. */
+  onPasteFiles?: (files: File[]) => void;
 }
 
 export function WysiwygEditor({
@@ -24,6 +26,7 @@ export function WysiwygEditor({
   editableClassName,
   onSubmit,
   syncRef,
+  onPasteFiles,
 }: WysiwygEditorProps) {
   const editorRef = useRef<HTMLDivElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -76,6 +79,12 @@ export function WysiwygEditor({
   const handlePaste = useCallback((e: ClipboardEvent) => {
     e.preventDefault();
 
+    const files = Array.from(e.clipboardData?.files ?? []);
+    if (files.length && onPasteFiles) {
+      onPasteFiles(files);
+      return;
+    }
+
     const html = e.clipboardData?.getData('text/html');
     const text = e.clipboardData?.getData('text/plain') || '';
 
@@ -99,7 +108,7 @@ export function WysiwygEditor({
       const html2 = editorRef.current?.innerHTML ?? '';
       setIsEmpty(isEditorHtmlEmpty(html2));
     });
-  }, []);
+  }, [onPasteFiles]);
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     const mod = e.ctrlKey || e.metaKey;

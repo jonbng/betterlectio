@@ -19,18 +19,51 @@ interface ChatAvatarProps {
   className?: string;
   /** The name Lectio itself rendered (name protection for custom pictures). */
   lectioName?: string;
+  /**
+   * List rows: fetch the Lectio picture only once the row is on screen, on
+   * the background lane, and only while the list's budget lasts.
+   */
+  lazy?: AvatarBudget;
+}
+
+/** Context-card fetches one list render may start (spec: max 6). */
+export interface AvatarBudget {
+  left: number;
+}
+
+export function createAvatarBudget(max = 6): AvatarBudget {
+  return { left: max };
 }
 
 /**
  * One avatar for the whole Beskeder view: approved custom picture (Supabase),
  * then the authenticated Lectio picture (cached), then coloured initials.
  */
-export function ChatAvatar({ name, contextCardId, schoolId, studentsMap, size = 36, className, lectioName }: ChatAvatarProps) {
+export function ChatAvatar({ name, contextCardId, schoolId, studentsMap, size = 36, className, lectioName, lazy }: ChatAvatarProps) {
   const id = contextCardId || '';
   const preferred = id ? getPictureUrlFromLookupId(studentsMap, id, null, lectioName) : null;
   const [pictureUrl, setPictureUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const fetchedRef = useRef<string | null>(null);
+  const placeholderRef = useRef<HTMLSpanElement>(null);
+  const [visible, setVisible] = useState(!lazy);
+
+  useEffect(() => {
+    if (!lazy || visible) return;
+    const el = placeholderRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setVisible(true);
+      return;
+    }
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        setVisible(true);
+        io.disconnect();
+      }
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [lazy, visible]);
 
   useEffect(() => {
     if (preferred) {
@@ -54,12 +87,18 @@ export function ChatAvatar({ name, contextCardId, schoolId, studentsMap, size = 
       if (cached) setPictureUrl(cached);
       if (!isPictureCacheStale(id)) return;
     }
+    if (lazy) {
+      // Off screen, or this list render already started its share of fetches.
+      if (!visible) { fetchedRef.current = null; return; }
+      if (lazy.left <= 0) return;
+      lazy.left -= 1;
+    }
     let cancelled = false;
-    fetchPictureUrl(id, schoolId).then((url) => {
+    fetchPictureUrl(id, schoolId, { lane: lazy ? 'background' : 'page' }).then((url) => {
       if (!cancelled && url) setPictureUrl(url);
     }).catch(() => {});
     return () => { cancelled = true; };
-  }, [id, preferred, schoolId]);
+  }, [id, preferred, schoolId, visible]);
 
   const style = { width: size, height: size } as const;
 
@@ -79,6 +118,7 @@ export function ChatAvatar({ name, contextCardId, schoolId, studentsMap, size = 
 
   return (
     <span
+      ref={placeholderRef}
       aria-hidden="true"
       title={name}
       className={cn(
