@@ -1,13 +1,64 @@
 /* Pre-declare lectio layer so it has lowest cascade priority.
-   Layer order: lectio < theme < base < components < utilities
+   Layer order: lectio < bl-lectio-reset < theme < base < components < utilities
    Lectio's CSS is wrapped in @layer lectio by hide-flash.content.ts,
-   so all our styles automatically win without needing !important. */
-@layer lectio;
+   so all our styles automatically win without needing !important.
+   bl-lectio-reset must be declared here, before the Tailwind import, so it
+   lands between lectio and Tailwind's own layers (see the block below). */
+@layer lectio, bl-lectio-reset;
 
 @import "tailwindcss";
 @import "tw-animate-css";
 
 @custom-variant dark (&:is(.dark *));
+
+/* ── Neutralise Lectio's `.hidden` inside our UI ─────────────────────────
+   Lectio ships `.hidden { visibility: hidden; position: absolute; width: 0;
+   height: 0 }`. Tailwind's `hidden` utility only sets `display: none`, so on
+   our responsive pattern (`hidden md:flex`, `hidden sm:block`,
+   `hidden @min-[760px]:flex`, ...) the variant restores `display` but
+   Lectio's visibility/position/size still apply and the element stays
+   invisible (Beskeder panes and "Ny besked", Fravær bars, Dokumenter
+   columns, kbd hints, ...).
+
+   This undoes Lectio's side effects for our own elements only:
+   - Scoped to every root we render into: #il-root (the shell, the login page
+     and the offline copy; createPortal targets use it too), the body-level
+     hosts (countdown fullscreen, brick tooltip), our panes inside Lectio's
+     form ([data-bl-preflight]) and the Radix/vaul/sonner portals that land in
+     <body> (shadcn's [data-slot] contents and overlays, popper wrappers for
+     dropdown, select and tooltip). Lectio never uses data-slot or these
+     attributes. A component that portals straight into document.body
+     without one of these hooks must not use the responsive `hidden` pattern
+     (the test below enforces it).
+   - Only elements whose class list carries a Tailwind variant (`:`). That is
+     exactly the collision case, and Lectio never uses `:` in class names
+     (checked across every fixture and the corpus). It keeps Lectio's own
+     `.hidden` elements hidden, including the native page inside
+     #il-original-content and Lectio HTML we render inside our cards. A plain
+     `hidden` without a variant is `display: none` either way.
+   - Zero specificity (`:where`) in a layer before Tailwind's, so `hidden`
+     (display: none) and `absolute`, `w-28`, `h-4`, ... on the same element
+     still win. Being before `base` also matters inside #il-original-content:
+     base's `all: revert-layer` rolls back to this layer, not to Lectio's.
+   tools/css-hidden-reset.test.ts guards the layer order and the root list. */
+@layer bl-lectio-reset {
+  :where(
+      #il-root,
+      #bl-countdown-fullscreen,
+      #bl-brick-tooltip,
+      [data-bl-preflight],
+      [data-slot],
+      [data-radix-popper-content-wrapper],
+      [data-vaul-drawer],
+      [data-sonner-toaster]
+    )
+    :where(.hidden[class*=":"]) {
+    visibility: inherit;
+    position: static;
+    width: auto;
+    height: auto;
+  }
+}
 
 :root {
   --background: oklch(0.985 0.003 265);
@@ -797,6 +848,22 @@ html {
   #il-original-content .ls-subnav1,
   #il-original-content .ls-subnav-container nav,
   #il-original-content .ls-master-pageheader {
+    display: none !important;
+  }
+
+  /* Lectio's mobile chrome: the bottom/top tab bar (Forside, Skema, ...),
+     the "Mere" sheet and its backdrop. Lectio only hides these above
+     1280 px (.ls-hidden-bigscreen), so on laptops, tablets and half-screen
+     windows they leak in around our shell. Our sidebar/top bar replaces
+     them, so hide them whenever the redesign is mounted. Not scoped to
+     #il-original-content: the sheet and backdrop sit directly in <body>
+     until the layout moves them. */
+  body.il-dashboard-active #s_m_MobilMenuNav,
+  body.il-dashboard-active nav.ls-mobil-footer,
+  body.il-dashboard-active nav.ls-mobil-menu,
+  body.il-dashboard-active #mobilMereSheetMenu,
+  body.il-dashboard-active .ls-mobil-mere-sheet-menu,
+  body.il-dashboard-active #modalBackgroundID {
     display: none !important;
   }
 

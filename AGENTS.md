@@ -287,6 +287,8 @@ Lectio's CSS is intercepted at `document_start` by `hide-flash.content.ts` and w
 
 **Layer order** (lowest -> highest): `lectio < theme < base < components < utilities`
 
+**Lectio's `.hidden`:** Lectio ships `.hidden { visibility: hidden; position: absolute; width: 0; height: 0 }`, which used to keep `hidden md:flex`-style elements invisible after the variant restored `display`. The `bl-lectio-reset` layer (declared with `@layer lectio, bl-lectio-reset;` before the Tailwind import, so it sits between `lectio` and `theme`) undoes it with a zero-specificity rule for `.hidden` elements that carry a Tailwind variant (`[class*=":"]`, never used by Lectio) inside our roots (`#il-root`, body hosts, `[data-bl-preflight]`, `[data-slot]`, Radix/vaul/sonner portals). Lectio's own `.hidden` stays hidden. A component that portals straight into `document.body` must not use the responsive `hidden` pattern; `tools/css-hidden-reset.test.ts` guards this. Lectio's mobile chrome (`#s_m_MobilMenuNav`, the Mere sheet and its backdrop) is hidden under `body.il-dashboard-active`.
+
 When adding new CSS overrides for Lectio elements, put them in `@layer components { }` in `globals.css` — they'll automatically beat Lectio's styles. Only use `!important` when overriding **inline styles** (e.g., Lectio's JS-set `style="width:..."` on schedule bricks) or `display: none/block` for element hiding.
 
 **Content isolation:** `#il-original-content :where(*) { all: revert-layer }` in `@layer base` prevents Tailwind's preflight from breaking Lectio's native DOM.

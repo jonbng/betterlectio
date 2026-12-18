@@ -404,6 +404,7 @@ Lectio's CSS is wrapped in `@layer lectio { }` at `document_start`:
 ```
 Layer order (lowest -> highest):
   lectio        <- Lectio's entire CSS bundle + inline styles
+  bl-lectio-reset <- neutralises Lectio's .hidden on our Tailwind-variant elements
   theme         <- Tailwind theme layer
   base          <- Tailwind base + our resets
   components    <- Our custom styles (globals.css)
