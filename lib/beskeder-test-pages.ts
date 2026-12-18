@@ -53,13 +53,13 @@ export function composeHtml(opts: {
 
 export function threadHtml(opts: { messages?: number; replyRow?: boolean; replyButton?: boolean; action?: string } = {}): string {
   const { messages = 2, replyRow = true, replyButton = true, action = './beskeder2.aspx?type=visbesked&amp;id=1' } = opts;
-  const msgs = Array.from({ length: messages }, (_, i) => `<tr id="GridRowMessage"><td><div class="message-thread-message-sender">A</div><div class="message-thread-message-content">m${i}</div></td></tr>`).join('');
-  const row = replyRow ? `<tr id="GridRowMessage"><td>
+  const msgs = Array.from({ length: messages }, (_, i) => `<tr><td><div id="GridRowMessage"><div class="message-thread-message-sender"><span data-lectioContextCard="T9">Lærer A</span>, 1${i}-12-2026 10:0${i}</div><div class="message-thread-message-header">Hej</div><div class="message-thread-message-content">m${i}</div><a href="#" id="${P}_MessagesGV_ctl0${i + 2}_ReplyInNewThread" onclick="__doPostBack('${N}$MessagesGV$ctl0${i + 2}$ReplyInNewThread',''); return false;">Svar i ny tråd</a></div></td></tr>`).join('');
+  const row = replyRow ? `<tr><td><div id="GridRowMessage" class="noprint">
       <input name="${N}$MessagesGV$ctl09$EditModeHeaderTitleTB$tb" id="${P}_MessagesGV_ctl09_EditModeHeaderTitleTB_tb" type="text" value="Re: Hej" />
       <textarea name="${N}$MessagesGV$ctl09$EditModeContentBBTB$TbxNAME$tb" id="${P}_MessagesGV_ctl09_EditModeContentBBTB_TbxNAME_tb"></textarea>
       <select name="${N}$MessagesGV$ctl09$notify"><option value="0">Ingen</option><option value="1" selected="selected">Alle</option></select>
       <a href="#" onclick="__doPostBack('${N}$MessagesGV$ctl09$SendMessageBtn',''); return false;" id="${P}_MessagesGV_ctl09_SendMessageBtn">Send</a>
-    </td></tr>` : '';
+    </div></td></tr>` : '';
   return `<html><body><form method="post" action="${action}" id="aspnetForm">
     <input type="hidden" name="__VIEWSTATEX" value="vs2" />
     <div id="${P}_messageThreadHeaderDiv"><div id="${P}_RecipientsReadMode">Til: A</div>

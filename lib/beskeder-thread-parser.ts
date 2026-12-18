@@ -22,6 +22,8 @@ export interface ThreadMessage {
   isOwnMessage: boolean;
   /** Row-scoped postback target used to edit an owned reaction carrier. */
   editPostbackTarget: string;
+  /** Lectio's per-message "Svar i ny tråd" postback target, if offered. */
+  replyInNewThreadTarget?: string;
 }
 
 export interface ThreadReplyForm {
@@ -229,6 +231,9 @@ function parseMessages(doc: Document = document): ThreadMessage[] {
       || editLink?.getAttribute('href')
       || '';
     const editMatch = editScript.match(/__doPostBack\('([^']+)'/);
+    const replyNewLink = gridRowMessage.querySelector('a[id$="_ReplyInNewThread"]');
+    const replyNewScript = replyNewLink?.getAttribute('onclick') || replyNewLink?.getAttribute('href') || '';
+    const replyNewMatch = replyNewScript.replace(/&#39;/g, "'").match(/__doPostBack\('([^']+)'/);
 
     messages.push({
       senderName,
@@ -241,6 +246,7 @@ function parseMessages(doc: Document = document): ThreadMessage[] {
       attachments,
       isOwnMessage: isOwnMessage(senderName),
       editPostbackTarget: editMatch?.[1] || '',
+      replyInNewThreadTarget: replyNewMatch?.[1] || '',
     });
   }
 

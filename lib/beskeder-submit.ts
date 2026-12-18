@@ -394,7 +394,7 @@ export function refreshThreadListViaIframe(
 
 // ── Thread View Operations ─────────────────────────────────────────────
 
-const BETTERLECTIO_SIGNATURE =
+export const BETTERLECTIO_SIGNATURE =
   '\n\n[url=https://betterlectio.dk/download]Sendt med BetterLectio[/url]';
 
 /** Serializable reply form fields that may change between postbacks (ctl index shifts). */
