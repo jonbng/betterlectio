@@ -2,7 +2,7 @@ import { assert, assertEquals } from "jsr:@std/assert@1"
 import { type HogqlRow, type HogqlRunner, HogqlError } from "../_shared/posthog-hogql.ts"
 import type { RadarDelivery, RadarPush, RadarPushEnv } from "../_shared/radar-webhook.ts"
 import type { PriorWatchRow, RemoteRule } from "../_shared/radar-watch-rules.ts"
-import { type AlertInsert, authorize, handleRadarWatch, safeEqual, type WatchDeps, type WatchStore } from "./handler.ts"
+import { type AlertInsert, authorize, handleRadarWatch, isTransient, safeEqual, type WatchDeps, type WatchStore } from "./handler.ts"
 
 const SERVICE = "service-role-key"
 const CRON = "cron-secret"
@@ -51,6 +51,7 @@ function harness(options: {
     return Promise.resolve(options.rows ? options.rows(query) : [])
   }
   h.deps = {
+    retryDelayMs: 0,
     env: (name) => env[name],
     now: () => options.now ?? IN_WINDOW,
     hogql: (e) => (options.runner !== undefined ? options.runner : e("POSTHOG_RADAR_READ_KEY") ? runner : null),
@@ -280,16 +281,119 @@ Deno.test("a missing read key raises one config alert instead of querying", asyn
   assert(h.inserted[0].title.includes("POSTHOG_RADAR_READ_KEY"))
 })
 
-Deno.test("one failing query is reported but does not stop the others or raise an error alert", async () => {
-  const runner: HogqlRunner = (q) => (q.includes("page_fallback") ? Promise.reject(new HogqlError("http", 500)) : Promise.resolve(fraværRows(q)))
+Deno.test("one failing query does not stop the others and raises its own partial-failure alert", async () => {
+  let a1Calls = 0
+  const runner: HogqlRunner = (q) => {
+    if (q.includes("base_okw")) {
+      a1Calls++
+      return Promise.reject(new HogqlError("http", 400))
+    }
+    return Promise.resolve(fraværRows(q))
+  }
   const h = harness({ runner })
   const b = await body(await handleRadarWatch(request("/radar-watch", { token: CRON, body: CRON_BODY }), h.deps))
   assertEquals(b.answered, 6)
-  assertEquals(b.errors, { a6_kill_reach: "http_500" })
+  assertEquals(b.errors, { a1_spike: "http_400" })
+  // A 400 is deterministic: no retry.
+  assertEquals(a1Calls, 1)
+  assertEquals(h.inserted.map((r) => r.details.watch_key).sort(), [
+    "client_daily:extension:fravaer:fravaer_records_partial",
+    "radar_watch_error:a1_spike:http_400",
+  ])
+  const error = h.inserted.find((r) => r.kind === "radar_watch_error")!
+  assertEquals(error.severity, "warn")
+  assertEquals(error.webhook_status, "sent")
+  assert(error.title.includes("a1_spike") && error.title.includes("http_400"))
+  // Pushed together with the real alert in one push.
+  assertEquals(h.pushes.length, 1)
+  assertEquals(h.pushes[0].push?.type === "problem" && h.pushes[0].push.newAlerts.map((a) => a.kind).sort(), ["client_daily", "radar_watch_error"])
+})
+
+Deno.test("a persistently failing query alerts once per 12 h, not every hour", async () => {
+  const runner: HogqlRunner = (q) => (q.includes("parser_runs") ? Promise.reject(new HogqlError("timeout")) : Promise.resolve([]))
+  const first = harness({ runner })
+  await handleRadarWatch(request("/radar-watch", { token: CRON, body: CRON_BODY }), first.deps)
+  assertEquals(first.inserted.map((r) => r.details.watch_key), ["radar_watch_error:a4_silent:timeout"])
+  const prior: PriorWatchRow[] = first.inserted.map((r) => ({
+    kind: r.kind,
+    watch_key: String(r.details.watch_key),
+    created_at: IN_WINDOW.toISOString(),
+    webhook_status: r.webhook_status,
+  }))
+  // Manual runs (no window check): 11 h and 12 h later is past 22:59 Copenhagen.
+  const later = harness({ runner, prior, now: new Date(IN_WINDOW.getTime() + 11 * 3600_000) })
+  const b = await body(await handleRadarWatch(request("/radar-watch"), later.deps))
+  assertEquals(b.suppressed, ["radar_watch_error:a4_silent:timeout"])
+  assertEquals(later.inserted, [])
+  const next = harness({ runner, prior, now: new Date(IN_WINDOW.getTime() + 12 * 3600_000 + 60_000) })
+  await handleRadarWatch(request("/radar-watch"), next.deps)
+  assertEquals(next.inserted.map((r) => r.details.watch_key), ["radar_watch_error:a4_silent:timeout"])
+})
+
+Deno.test("a transient query failure is retried once and does not alert when the retry answers", async () => {
+  let calls = 0
+  const runner: HogqlRunner = (q) => {
+    if (q.includes("reason_key") && calls++ === 0) return Promise.reject(new HogqlError("http", 429))
+    return Promise.resolve(fraværRows(q))
+  }
+  const h = harness({ runner })
+  const b = await body(await handleRadarWatch(request("/radar-watch", { token: CRON, body: CRON_BODY }), h.deps))
+  assertEquals(calls, 2)
+  assertEquals(b.answered, 7)
+  assertEquals(b.errors, {})
   assertEquals(h.inserted.map((r) => r.kind), ["client_daily"])
 })
 
-Deno.test("all queries failing raises one radar_watch_error with the static code", async () => {
+Deno.test("a transient failure that persists through the retry alerts", async () => {
+  let calls = 0
+  const runner: HogqlRunner = (q) => {
+    if (q.includes("page_fallback")) {
+      calls++
+      return Promise.reject(new HogqlError("http", 503))
+    }
+    return Promise.resolve([])
+  }
+  const h = harness({ runner })
+  await handleRadarWatch(request("/radar-watch", { token: CRON, body: CRON_BODY }), h.deps)
+  assertEquals(calls, 2)
+  assertEquals(h.inserted.map((r) => r.details.watch_key), ["radar_watch_error:a6_kill_reach:http_503"])
+})
+
+Deno.test("transient errors: 429, 5xx, network and bad bodies retry; 4xx, timeouts and config errors do not", () => {
+  assert(isTransient(new HogqlError("http", 429)))
+  assert(isTransient(new HogqlError("http", 502)))
+  assert(isTransient(new HogqlError("network")))
+  assert(isTransient(new HogqlError("bad_response")))
+  assert(!isTransient(new HogqlError("http", 400)))
+  assert(!isTransient(new HogqlError("http", 401)))
+  assert(!isTransient(new HogqlError("timeout")))
+  assert(!isTransient(new HogqlError("config_missing")))
+  assert(!isTransient(new HogqlError("not_read_only")))
+  assert(!isTransient(new Error("x")))
+})
+
+Deno.test("a failed insert is retried once; a second failure answers recorded:false", async () => {
+  let attempts = 0
+  const flaky = harness({
+    rows: fraværRows,
+    store: {
+      insertAlerts: () => (attempts++ === 0 ? Promise.reject(new Error("blip")) : Promise.resolve()),
+    },
+  })
+  const ok = await body(await handleRadarWatch(request("/radar-watch", { token: CRON, body: CRON_BODY }), flaky.deps))
+  assertEquals(attempts, 2)
+  assertEquals(ok.recorded, true)
+  assertEquals(ok.ok, true)
+  const down = harness({ rows: fraværRows, store: { insertAlerts: () => Promise.reject(new Error("db down")) } })
+  const res = await handleRadarWatch(request("/radar-watch", { token: CRON, body: CRON_BODY }), down.deps)
+  const b = await body(res)
+  assertEquals(b.ok, false)
+  assertEquals(b.recorded, false)
+  // The push already went out; the accepted cost is a repeat next hour.
+  assertEquals(down.pushes.length, 1)
+})
+
+Deno.test("all queries failing raises one radar_watch_error with the static code, not one per query", async () => {
   const h = harness({ runner: () => Promise.reject(new HogqlError("http", 401)) })
   await handleRadarWatch(request("/radar-watch", { token: CRON, body: CRON_BODY }), h.deps)
   assertEquals(h.inserted.map((r) => r.details.watch_key), ["radar_watch_error:http_401"])
@@ -305,11 +409,14 @@ Deno.test("without dedupe history nothing is pushed", async () => {
   assertEquals(h.inserted.length, 0)
 })
 
-Deno.test("a failed rule load skips A6 but keeps the other rules", async () => {
+Deno.test("a failed rule load skips A6, keeps the other rules and reports A6 as blind", async () => {
   const h = harness({ rows: fraværRows, store: { loadRules: () => Promise.reject(new Error("x")) } })
   const b = await body(await handleRadarWatch(request("/radar-watch", { token: CRON, body: CRON_BODY }), h.deps))
   assertEquals(b.errors, { rules: "load_failed" })
-  assertEquals(h.inserted.map((r) => r.kind), ["client_daily"])
+  assertEquals(h.inserted.map((r) => r.details.watch_key).sort(), [
+    "client_daily:extension:fravaer:fravaer_records_partial",
+    "radar_watch_error:rules:load_failed",
+  ])
 })
 
 Deno.test("index.ts wires the handler with the documented secrets only", async () => {
@@ -325,4 +432,14 @@ Deno.test("index.ts wires the handler with the documented secrets only", async (
     "lectio_radar_alerts",
   ])
   assertEquals([...source.matchAll(/\.(update|upsert|delete|rpc)\(/g)].length, 0)
+})
+
+Deno.test("deploy wiring: config.toml keeps gateway JWT verification off for radar-watch", async () => {
+  // The pg_cron bearer is not a JWT; with verify_jwt on, every tick is a 401
+  // at the gateway and the watch never runs (and nothing could alert).
+  const config = await Deno.readTextFile(new URL("../../config.toml", import.meta.url))
+  assert(/\[functions\.radar-watch\]\s*\nverify_jwt\s*=\s*false\b/.test(config), "supabase/config.toml needs [functions.radar-watch] verify_jwt = false")
+  const source = await Deno.readTextFile(new URL("./index.ts", import.meta.url))
+  // A6 targeting needs these columns (they exist since 20261212210000).
+  assert(source.includes("school_ids, browsers, min_version, max_version"))
 })

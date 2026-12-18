@@ -14,7 +14,17 @@
 //   Works while disabled. Records one info row `radar_test`.
 //
 // Pushes go through deliverRadarPush (radar-webhook.ts), at most one per run
-// with all fresh warn+ alerts. Responses and logs carry counts, kinds, keys
+// with all fresh warn+ alerts.
+//
+// Self-monitoring: a query that fails with a transient error (429, 5xx,
+// network, bad body) is retried once; if it still fails, the run raises
+// radar_watch_error:<query>:<code> (watchErrorAlerts), so one broken query
+// cannot switch its rule off silently. A failed insert is retried once; if
+// it still fails the run answers ok:false/recorded:false and the next run,
+// finding no prior row, pushes the same alerts again (at most hourly until
+// the DB recovers). That repeat is accepted on purpose: dropping a push is
+// worse than repeating one, and a DB outage long enough to matter shows up
+// in the admin page and the other functions. Responses and logs carry counts, kinds, keys
 // and HTTP statuses only: never a URL, key or secret.
 
 import { type HogqlRow, type HogqlRunner, HogqlError, WATCH_QUERIES, type WatchQueryName } from "../_shared/posthog-hogql.ts"
@@ -40,6 +50,8 @@ import {
   silentAlerts,
   spikeAlerts,
   type WatchAlert,
+  watchErrorAlerts,
+  type WatchSource,
 } from "../_shared/radar-watch-rules.ts"
 
 /** Run status passed to the push formatter (shown as "Run status: client_watch"). */
@@ -70,6 +82,35 @@ export interface WatchDeps {
   /** Builds the HogQL runner; null when the read key is missing. */
   hogql: (env: (name: string) => string | undefined) => HogqlRunner | null
   deliver?: (push: RadarPush | null, runStatus: string, env: RadarPushEnv) => Promise<RadarDelivery>
+  /** Pause before retrying a transient query or insert failure (default 1500 ms; tests pass 0). */
+  retryDelayMs?: number
+}
+
+const DEFAULT_RETRY_DELAY_MS = 1500
+
+function sleep(ms: number): Promise<void> {
+  return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve()
+}
+
+/**
+ * Worth one retry: rate limits, server errors, network and unparsable
+ * bodies. Not a 4xx (the query or key is wrong and stays wrong), not a
+ * timeout (a retry would double a 25 s query past the cron's 60 s budget).
+ */
+export function isTransient(error: unknown): boolean {
+  if (!(error instanceof HogqlError)) return false
+  if (error.code === "network" || error.code === "bad_response") return true
+  return error.code === "http" && error.http !== null && (error.http === 429 || error.http >= 500)
+}
+
+async function withRetry<T>(run: () => Promise<T>, retry: (error: unknown) => boolean, delayMs: number): Promise<T> {
+  try {
+    return await run()
+  } catch (error) {
+    if (!retry(error)) throw error
+    await sleep(delayMs)
+    return await run()
+  }
 }
 
 function json(body: unknown, status = 200): Response {
@@ -111,20 +152,25 @@ function errorCode(error: unknown): string {
 
 export interface Evaluation {
   alerts: WatchAlert[]
-  errors: Partial<Record<WatchQueryName | "rules", string>>
+  errors: Partial<Record<WatchSource, string>>
   /** Queries that answered. */
   answered: number
 }
 
 /** Run every query (in parallel, each failure isolated) and every rule. */
-export async function evaluate(at: Date, runner: HogqlRunner | null, store: WatchStore): Promise<Evaluation> {
+export async function evaluate(
+  at: Date,
+  runner: HogqlRunner | null,
+  store: WatchStore,
+  retryDelayMs = DEFAULT_RETRY_DELAY_MS,
+): Promise<Evaluation> {
   const errors: Evaluation["errors"] = {}
   const names = Object.keys(WATCH_QUERIES) as WatchQueryName[]
   const rows: Partial<Record<WatchQueryName, HogqlRow[]>> = {}
   if (!runner) {
     for (const n of names) errors[n] = "config_missing"
   } else {
-    const settled = await Promise.allSettled(names.map((n) => runner(WATCH_QUERIES[n](at))))
+    const settled = await Promise.allSettled(names.map((n) => withRetry(() => runner(WATCH_QUERIES[n](at)), isTransient, retryDelayMs)))
     settled.forEach((s, i) => {
       if (s.status === "fulfilled") rows[names[i]] = s.value
       else errors[names[i]] = errorCode(s.reason)
@@ -148,20 +194,7 @@ export async function evaluate(at: Date, runner: HogqlRunner | null, store: Watc
     ...dailyAlerts(rows.f2_daily ?? []),
   ]
   const answered = Object.keys(rows).length
-  if (answered === 0) {
-    const code = [...new Set(Object.values(errors))].sort().join(",").slice(0, 60) || "error"
-    alerts.push({
-      severity: "warn",
-      kind: "radar_watch_error",
-      key: `radar_watch_error:${code}`,
-      cooldownHours: 12,
-      title: code === "config_missing"
-        ? "Radar-watch kan ikke læse PostHog: POSTHOG_RADAR_READ_KEY mangler"
-        : `Radar-watch kan ikke læse PostHog (${code})`,
-      pages: [],
-      details: { errors },
-    })
-  }
+  alerts.push(...watchErrorAlerts(errors, answered))
   return { alerts, errors, answered }
 }
 
@@ -235,7 +268,8 @@ export async function handleRadarWatch(req: Request, deps: WatchDeps): Promise<R
   if (!dry && deps.env("RADAR_WATCH_ENABLED") !== "true") return json({ ok: true, disabled: true })
   if (source === "cron" && !inWatchWindow(at)) return json({ ok: true, skipped: "outside_window" })
 
-  const evaluation = await evaluate(at, deps.hogql(deps.env), deps.store)
+  const retryDelayMs = deps.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS
+  const evaluation = await evaluate(at, deps.hogql(deps.env), deps.store, retryDelayMs)
 
   let prior: PriorWatchRow[]
   try {
@@ -274,7 +308,7 @@ export async function handleRadarWatch(req: Request, deps: WatchDeps): Promise<R
   let recorded = true
   if (rows.length) {
     try {
-      await deps.store.insertAlerts(rows)
+      await withRetry(() => deps.store.insertAlerts(rows), () => true, retryDelayMs)
     } catch {
       recorded = false
     }
@@ -283,6 +317,7 @@ export async function handleRadarWatch(req: Request, deps: WatchDeps): Promise<R
     source,
     answered: evaluation.answered,
     errors: Object.keys(evaluation.errors).length,
+    error_sources: Object.keys(evaluation.errors).sort().join(","),
     fresh: decision.fresh.length,
     suppressed: decision.suppressed.length,
     push: push ? delivery.status : null,

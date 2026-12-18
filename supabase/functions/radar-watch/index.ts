@@ -12,7 +12,9 @@
 // RADAR_WATCH_CRON_SECRET (falls back to LECTIO_KEEPALIVE_CRON_SECRET).
 // ?test=1 and ?dry=1 are service-role only. Inert unless
 // RADAR_WATCH_ENABLED=true (test and dry work regardless). Deploy with
-// --no-verify-jwt (the cron bearer is not a JWT). Modes: see handler.ts.
+// --no-verify-jwt (the cron bearer is not a JWT); supabase/config.toml pins
+// [functions.radar-watch] verify_jwt = false so a plain deploy keeps it off.
+// Modes: see handler.ts.
 
 import { createClient } from "npm:@supabase/supabase-js@2.49.8"
 import { createHogqlRunner } from "../_shared/posthog-hogql.ts"
@@ -42,7 +44,7 @@ function store(): WatchStore {
     async loadRules(sinceIso: string): Promise<RemoteRule[]> {
       const { data, error } = await admin
         .from("extension_remote_config_rules")
-        .select("id, key, mode, created_at, updated_at")
+        .select("id, key, mode, created_at, updated_at, school_ids, browsers, min_version, max_version")
         .gte("updated_at", sinceIso)
         .order("updated_at", { ascending: false })
         .limit(200)

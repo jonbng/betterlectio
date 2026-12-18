@@ -39,3 +39,6 @@ verify_jwt = false
 
 [functions.lectio-canary]
 verify_jwt = false
+
+[functions.radar-watch]
+verify_jwt = false

@@ -12,10 +12,12 @@ import {
   newReasonAlerts,
   num,
   type PriorWatchRow,
+  ruleTargeting,
   schoolBreakAlerts,
   silentAlerts,
   spikeAlerts,
   type WatchAlert,
+  watchErrorAlerts,
 } from "./radar-watch-rules.ts"
 import { alertKeys, formatNtfyMessage, shouldNotify } from "./radar-webhook.ts"
 
@@ -141,6 +143,21 @@ Deno.test("A1 stays silent below the user floor and on the baseline branch with 
   assertEquals(spikeAlerts([{ platform: "extension", page: "fravaer", f: 3, u: 3, okw: 12, base_f: 140, base_okw: 1900 }]), [])
 })
 
+Deno.test("A1 with 3-4 users needs 50 %: one or two sampled ok runs are noise, a whole broken page is not", () => {
+  // 3 failures vs one sampled ok run (weight 4): 43 %, silent.
+  assertEquals(spikeAlerts([{ platform: "extension", page: "lektier", f: 3, u: 3, okw: 4, base_f: 5, base_okw: 900 }]), [])
+  // 4 users, 4 failures vs two sampled ok runs: 33 %, silent.
+  assertEquals(spikeAlerts([{ platform: "extension", page: "lektier", f: 4, u: 4, okw: 8, base_f: 5, base_okw: 900 }]), [])
+  // The page is broken for all 3 users of a quiet hour: 100 %, fires.
+  assertEquals(keys(spikeAlerts([{ platform: "extension", page: "lektier", f: 3, u: 3, okw: 0, base_f: 5, base_okw: 900 }])), [
+    "client_spike:extension:lektier",
+  ])
+  // 5+ users keep the 25 % floor: 6 failures vs 16 weighted ok runs = 27 %, fires.
+  assertEquals(keys(spikeAlerts([{ platform: "extension", page: "lektier", f: 6, u: 5, okw: 16, base_f: 5, base_okw: 900 }])), [
+    "client_spike:extension:lektier",
+  ])
+})
+
 Deno.test("A2 fires on a per-school break of a reason that is not widespread", () => {
   const alerts = schoolBreakAlerts([
     { platform: "extension", page: "skema", school: "523", reason: "skema_bricks_empty", f: 4, u: 3, okw: 2, prior_schools: 0 },
@@ -174,6 +191,37 @@ Deno.test("A4 fires when parser_run is silent during the school day, not before 
   assertEquals(silentAlerts([], new Date("2026-12-16T09:05:00Z")), [])
 })
 
+Deno.test("A4 total silence: an absolute floor in weekday school hours catches a full outage", () => {
+  const dead = [{ parser_runs: 0, extension_users: 2, native_users: 3 }]
+  // Wednesday 11:05 Copenhagen: neither ratio check can fire (no users anywhere), the floor does.
+  const alerts = silentAlerts(dead, new Date("2026-12-16T10:05:00Z"))
+  assertEquals(keys(alerts), ["client_silent:all"])
+  assertEquals(alerts[0].severity, "warn")
+  assertEquals(alerts[0].details.check, "all")
+  // Zero rows' worth of data still comes back as one all-zero aggregate row.
+  assertEquals(keys(silentAlerts([{ parser_runs: 0, extension_users: 0, native_users: 0 }], new Date("2026-12-16T13:05:00Z"))), ["client_silent:all"])
+  // Outside 09:00-14:59 Copenhagen (08:05, 15:05) or at the weekend: no floor.
+  assertEquals(silentAlerts(dead, new Date("2026-12-16T07:05:00Z")), [])
+  assertEquals(silentAlerts(dead, new Date("2026-12-16T14:05:00Z")), [])
+  assertEquals(silentAlerts(dead, new Date("2026-12-19T10:05:00Z")), [])
+  // CEST: 09:05 Copenhagen is 07:05 UTC.
+  assertEquals(keys(silentAlerts(dead, new Date("2026-06-17T07:05:00Z"))), ["client_silent:all"])
+  // The autumn-break low (~70-90 users per 2 h) and a 10-user hour stay quiet.
+  assertEquals(silentAlerts([{ parser_runs: 20, extension_users: 41, native_users: 29 }], new Date("2026-10-14T09:05:00Z")), [])
+  assertEquals(silentAlerts([{ parser_runs: 2, extension_users: 4, native_users: 6 }], new Date("2026-12-16T10:05:00Z")), [])
+  // An extension-only outage still reports as the extension check, not "all".
+  assertEquals(keys(silentAlerts([{ parser_runs: 0, extension_users: 1, native_users: 385 }], new Date("2026-12-16T10:05:00Z"))), [
+    "client_silent:extension",
+  ])
+})
+
+Deno.test("A4 floor never fires on the recorded school hours", () => {
+  for (const at of INSTANTS) {
+    if (OUTAGE(at)) continue
+    assert(!keys(silentAlerts(RECORDED[at].a4_silent, new Date(at))).includes("client_silent:all"), at)
+  }
+})
+
 Deno.test("A6 kill reach: warns when a native rule reached nobody after 60 min, records reach otherwise", () => {
   const at = new Date("2026-12-18T11:00:00Z")
   const rules = [
@@ -201,6 +249,61 @@ Deno.test("A6 kill reach: warns when a native rule reached nobody after 60 min, 
     "kill_reach_ok:8:2026-12-18T09:00:00.000Z",
   ])
   assertEquals(killReachAlerts([], rows, at), [])
+})
+
+Deno.test("A6 kill reach: a targeted rule that reached nobody is info and says it is targeted", () => {
+  const at = new Date("2026-12-18T15:00:00Z")
+  const base = { mode: "native", updated_at: "2026-12-18T13:07:32.623536+00:00" }
+  const rules = [
+    // The live prod rule shape: version-pinned to 0.0.50, chrome + edge only.
+    { ...base, id: 3, key: "beskeder-compose", school_ids: [], browsers: ["chrome", "edge"], min_version: "0.0.50", max_version: "0.0.50" },
+    { ...base, id: 4, key: "skema", school_ids: [523], browsers: [], min_version: null, max_version: null },
+    { ...base, id: 5, key: "fravaer", school_ids: [], browsers: ["chrome", "edge", "firefox", "safari"], min_version: null, max_version: null },
+    { ...base, id: 6, key: "opgaver", school_ids: [], browsers: [], min_version: null, max_version: null },
+  ]
+  const alerts = killReachAlerts(rules, [], at)
+  const by = new Map(alerts.map((a) => [a.details.rule_id, a]))
+  assertEquals(by.get("3")!.severity, "info")
+  assertEquals(by.get("3")!.details.targeting, ["version", "browser"])
+  assert(by.get("3")!.title.startsWith("Målrettet") && by.get("3")!.title.includes("version/browser"))
+  assertEquals(by.get("4")!.severity, "info")
+  assertEquals(by.get("4")!.details.targeting, ["skoler"])
+  // All four browsers, no schools, no versions: untargeted, so a miss is a real warning.
+  assertEquals(by.get("5")!.severity, "warn")
+  assertEquals(by.get("6")!.severity, "warn")
+  assertEquals(by.get("6")!.details.targeting, [])
+  // Info alerts are recorded, never pushed.
+  assertEquals(alerts.filter(shouldNotify).map((a) => a.details.rule_id).sort(), ["5", "6"])
+})
+
+Deno.test("ruleTargeting tolerates rows without the targeting columns", () => {
+  assertEquals(ruleTargeting({ id: 1, key: "x", mode: "native", updated_at: "2026-12-18T00:00:00Z" }), [])
+  assertEquals(ruleTargeting({ id: 1, key: "x", mode: "native", updated_at: "", school_ids: null, browsers: "chrome", min_version: "" }), [])
+  assertEquals(ruleTargeting({ id: 1, key: "x", mode: "native", updated_at: "", max_version: "0.0.51" }), ["version"])
+})
+
+Deno.test("watch errors: all failing is one alert, a partial failure is one alert per source and code", () => {
+  assertEquals(watchErrorAlerts({}, 7), [])
+  const all = watchErrorAlerts({ a1_spike: "http_401", a2_school: "http_401", f2_daily: "timeout" }, 0)
+  assertEquals(keys(all), ["radar_watch_error:http_401,timeout"])
+  assertEquals(keys(watchErrorAlerts({ a1_spike: "config_missing" }, 0)), ["radar_watch_error:config_missing"])
+  const partial = watchErrorAlerts({ a4_silent: "timeout", a1_spike: "http_400", rules: "load_failed" }, 5)
+  assertEquals(partial.map((a) => a.key), [
+    "radar_watch_error:a1_spike:http_400",
+    "radar_watch_error:a4_silent:timeout",
+    "radar_watch_error:rules:load_failed",
+  ])
+  for (const a of partial) {
+    assertEquals(a.severity, "warn")
+    assertEquals(a.kind, "radar_watch_error")
+    assertEquals(a.cooldownHours, 12)
+    assert(shouldNotify(a))
+  }
+  assert(partial[2].title.includes("A6"))
+  // A code that is not a static code never reaches a key or title.
+  const odd = watchErrorAlerts({ a3_new_reason: "https://secret.example/x" }, 6)
+  assertEquals(odd[0].key, "radar_watch_error:a3_new_reason:error")
+  assert(!odd[0].title.includes("secret"))
 })
 
 Deno.test("A7 fires on >= 3 native users with parse failures", () => {
