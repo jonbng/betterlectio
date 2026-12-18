@@ -13,6 +13,7 @@ import { formatEditedTime } from '@/lib/message-edit-audit';
 import { titleAddsInfo, type RunPosition } from '@/lib/beskeder-chat';
 import {
   REACTION_EMOJIS,
+  sortReactionEmojis,
   type MessageLocator,
   type ParsedReactionCarrier,
   type ReactionEmoji,
@@ -227,7 +228,7 @@ export function MessageBubble(props: MessageBubbleProps) {
       const group = byEmoji.get(pendingEmoji) ?? { emoji: pendingEmoji, reactors: [] };
       byEmoji.set(pendingEmoji, { ...group, reactors: [...group.reactors, { key: 'pending-own', name: t('beskeder.thread.you'), isOwn: true }] });
     }
-    return REACTION_EMOJIS.filter((emoji) => byEmoji.has(emoji)).map((emoji) => byEmoji.get(emoji)!);
+    return sortReactionEmojis(byEmoji.keys()).map((emoji) => byEmoji.get(emoji)!);
   }, [reactionGroups, pendingEmoji, t]);
 
   const react = (emoji: ReactionEmoji) => {

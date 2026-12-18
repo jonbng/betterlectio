@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, test } from 'bun:test';
 import { DOMParser as LinkedomDOMParser } from 'linkedom';
 import {
   REACTION_EMOJIS,
+  sortReactionEmojis,
   buildReactionBody,
   buildReactionCarrierUrl,
   decodeReactionEnvelope,
@@ -46,16 +47,29 @@ describe('message reaction protocol', () => {
     expect(parseReactionCarrierUrl(url)).toEqual(envelope);
   });
 
-  test('rejects alternate hosts, query payloads, damaged data, and unknown emojis', () => {
+  test('rejects alternate hosts, query payloads, damaged data, and text posing as an emoji', () => {
     const url = buildReactionCarrierUrl(envelope);
     expect(parseReactionCarrierUrl(url.replace('betterlectio.dk', 'example.com'))).toBeNull();
     expect(parseReactionCarrierUrl(url.replace('#blr1.', '?blr1='))).toBeNull();
     expect(decodeReactionEnvelope(encodeReactionEnvelope(envelope).replace(/^./, '!'))).toBeNull();
 
-    const invalid = JSON.stringify({ ...envelope, emoji: '🔥' });
-    const encoded = btoa(unescape(encodeURIComponent(invalid)))
+    const encode = (emoji: string) => btoa(unescape(encodeURIComponent(JSON.stringify({ ...envelope, emoji }))))
       .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    expect(decodeReactionEnvelope(encoded)).toBeNull();
+    for (const bad of ['hej', '👍 hej', '1️⃣', '', '🔥🔥🔥🔥🔥🔥🔥🔥🔥']) {
+      expect(decodeReactionEnvelope(encode(bad))).toBeNull();
+    }
+  });
+
+  test('renders emojis other clients send, but only sends our set [dcf707ae]', () => {
+    const encode = (emoji: string) => btoa(unescape(encodeURIComponent(JSON.stringify({ ...envelope, emoji }))))
+      .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    for (const emoji of ['🔥', '🙏', '😭', '💀', '🎉', '👀', '👍🏽', '🇩🇰', '👩‍💻']) {
+      expect(decodeReactionEnvelope(encode(emoji))).toEqual({ ...envelope, emoji });
+    }
+    // Older clients and the apps reject unknown emojis (they would show the
+    // carrier text), so the picker keeps the six shared emojis.
+    expect([...REACTION_EMOJIS]).toEqual(['👍', '❤️', '😂', '😮', '😢', '👎']);
+    expect(sortReactionEmojis(['🔥', '😂', '👍', '🔥'])).toEqual(['👍', '😂', '🔥']);
   });
 
   test('renders the configured signature or compact marker', () => {
