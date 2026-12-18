@@ -4,7 +4,7 @@
 
 import '@/styles/hide-flash.css';
 import { isBypassActive } from '@/lib/bypass-redesigns';
-import { LAYOUT_KEY, isRemoteNative } from '@/lib/remote-config';
+import { LAYOUT_KEY, isRemoteNative, refreshRemoteConfigMirror } from '@/lib/remote-config';
 
 const LOGIN_STATE_KEY = 'il-login-state';
 const SETTINGS_KEY = 'il-feature-settings';
@@ -207,7 +207,17 @@ export default defineContentScript({
     // the floating re-enable button injected by `content.tsx`.
     // The remote kill switch's `layout` key (lib/remote-config.ts) does the
     // same for everyone on an affected version, read from the local mirror.
-    if (isBypassActive() || isRemoteNative(LAYOUT_KEY)) {
+    // The decision is stamped on <html> so content.tsx follows it even if
+    // another tab rewrites the mirror before content runs.
+    const layoutNative = isRemoteNative(LAYOUT_KEY);
+    document.documentElement.dataset.blLayout = layoutNative ? 'native' : 'on';
+
+    // Pull a fresh config now, without waiting, so a new kill reaches this
+    // browser even if content.tsx never initialises (it shares the in-flight
+    // request with content's own revalidation).
+    void refreshRemoteConfigMirror().catch(() => {});
+
+    if (isBypassActive() || layoutNative) {
       document.documentElement.classList.add('il-ready');
       return;
     }

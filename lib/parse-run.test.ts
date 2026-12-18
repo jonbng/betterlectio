@@ -1,0 +1,200 @@
+// The health-check → outcome path that safeInject runs, driven by the real
+// corpus fixture, the real parser, the real contract and the real remote
+// config parser. Proves a `lenient` rule turns a fravaer_records_partial
+// fallback into a render + `contract_ignored`.
+import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseHTML } from 'linkedom';
+import { parseFravaersaarsager } from './fravaer-parse';
+import { PageHealthError, checkFravaer, isPageHealthError } from './page-health';
+import { assertParsedPage, clearParsedPages, takeParsedPage, type GuardOptions } from './parser-health';
+import { parseRemoteConfig, resolveLenient, type RemoteConfig } from './remote-config';
+import { ParseRunTracker } from './parse-run';
+import type { ParserRunReport } from './parser-telemetry';
+
+const FIXTURE = join(import.meta.dir, '..', 'test-corpus', 'fixtures', 'fravaer-aarsager', '24.092-real.html');
+const ctx = { version: '0.0.51', browser: 'chrome', schoolId: '94', now: Date.parse('2026-12-18T12:00:00Z') };
+
+function setup(config: RemoteConfig | null, showAnyway = false) {
+  const reports: ParserRunReport[] = [];
+  const tracker = new ParseRunTracker({
+    assert: assertParsedPage,
+    takeRows: (page) => takeParsedPage(page)?.rows,
+    lenient: (page, failure) => resolveLenient(config, page, failure, ctx),
+    showAnyway: () => showAnyway,
+    report: (r) => void reports.push(r),
+  });
+  return { tracker, reports };
+}
+
+/** Mimics safeInject: run the injector, then succeeded() or failed(). */
+function inject(tracker: ParseRunTracker, page: string, injector: () => void): { rendered: boolean; fallback?: { source: string; reason: string } } {
+  try {
+    injector();
+    tracker.succeeded(page);
+    return { rendered: true };
+  } catch (err) {
+    return { rendered: false, fallback: tracker.failed(page, err) };
+  }
+}
+
+/** The real årsager fixture with the parser "broken": it now only finds 1 record. */
+function brokenAarsagerInjector(tracker: ParseRunTracker, rendered: string[]) {
+  return () => {
+    const { document } = parseHTML(readFileSync(FIXTURE, 'utf8'));
+    const parsed = parseFravaersaarsager(document as unknown as Document);
+    expect(parsed.records.length).toBeGreaterThanOrEqual(8); // sanity: the real parse is healthy
+    const data = { holds: [], records: parsed.records.slice(0, 1), missingReasons: parsed.missingReasons };
+    tracker.check('fravaer', checkFravaer(document as unknown as Document, data, false), data.records.length, undefined, 'fravaer:aarsager');
+    rendered.push('fravaer');
+  };
+}
+
+describe('lenient contract rules (fixture-driven)', () => {
+  test('without a rule, fravaer_records_partial falls back to native with a contract parser_run', () => {
+    clearParsedPages();
+    const { tracker, reports } = setup(null);
+    const rendered: string[] = [];
+    const result = inject(tracker, 'fravaer', brokenAarsagerInjector(tracker, rendered));
+    expect(result).toEqual({ rendered: false, fallback: { source: 'contract', reason: 'fravaer_records_partial' } });
+    expect(rendered).toEqual([]);
+    expect(reports).toEqual([
+      expect.objectContaining({
+        page: 'fravaer', outcome: 'fallback', source: 'contract', reason: 'fravaer_records_partial',
+        check: 'fravaer_records', kind: 'partial', layout: 'fravaer:aarsager', rows: 1,
+      }),
+    ]);
+  });
+
+  test('a lenient rule renders anyway and reports contract_ignored with the rule id', () => {
+    clearParsedPages();
+    const config = parseRemoteConfig({
+      rules: [{ id: 'r-77', key: 'contract:fravaer:fravaer_records_partial', mode: 'lenient' }],
+    })!;
+    const { tracker, reports } = setup(config);
+    const rendered: string[] = [];
+    expect(inject(tracker, 'fravaer', brokenAarsagerInjector(tracker, rendered))).toEqual({ rendered: true });
+    expect(rendered).toEqual(['fravaer']);
+    expect(reports).toEqual([
+      expect.objectContaining({
+        page: 'fravaer', outcome: 'contract_ignored', source: 'contract', reason: 'fravaer_records_partial',
+        check: 'fravaer_records', kind: 'partial', layout: 'fravaer:aarsager', rows: 1,
+        ignoredBy: 'rule', ruleId: 'r-77',
+      }),
+    ]);
+  });
+
+  test('a whole-page and a per-check lenient rule work too; another page\'s rule does not', () => {
+    for (const key of ['contract:fravaer', 'contract:fravaer:fravaer_records']) {
+      clearParsedPages();
+      const { tracker, reports } = setup(parseRemoteConfig({ rules: [{ key, mode: 'lenient' }] }));
+      expect(inject(tracker, 'fravaer', brokenAarsagerInjector(tracker, [])).rendered).toBe(true);
+      expect(reports[0].outcome).toBe('contract_ignored');
+    }
+    clearParsedPages();
+    const { tracker } = setup(parseRemoteConfig({ rules: [{ key: 'contract:karakterer', mode: 'lenient' }] }));
+    expect(inject(tracker, 'fravaer', brokenAarsagerInjector(tracker, [])).rendered).toBe(false);
+  });
+
+  test('a lenient rule for another school does not apply', () => {
+    clearParsedPages();
+    const config = parseRemoteConfig({ rules: [], scopedRules: [{ key: 'contract:fravaer', mode: 'lenient', schoolIds: [7] }] });
+    const { tracker } = setup(config);
+    expect(inject(tracker, 'fravaer', brokenAarsagerInjector(tracker, [])).rendered).toBe(false);
+  });
+
+  test('the session "Vis BetterLectio alligevel" override renders and reports ignored_by user', () => {
+    clearParsedPages();
+    const { tracker, reports } = setup(null, true);
+    expect(inject(tracker, 'fravaer', brokenAarsagerInjector(tracker, [])).rendered).toBe(true);
+    expect(reports[0]).toMatchObject({ outcome: 'contract_ignored', ignoredBy: 'user', ruleId: null });
+  });
+
+  test('the healthy fixture renders with an ok parser_run and no override involved', () => {
+    clearParsedPages();
+    let asked = 0;
+    const reports: ParserRunReport[] = [];
+    const tracker = new ParseRunTracker({
+      assert: assertParsedPage,
+      takeRows: (page) => takeParsedPage(page)?.rows,
+      lenient: () => { asked++; return null; },
+      showAnyway: () => { asked++; return false; },
+      report: (r) => void reports.push(r),
+    });
+    const { document } = parseHTML(readFileSync(FIXTURE, 'utf8'));
+    const parsed = parseFravaersaarsager(document as unknown as Document);
+    const data = { holds: [], ...parsed };
+    expect(inject(tracker, 'fravaer', () => tracker.check('fravaer', checkFravaer(document as unknown as Document, data, false), data.records.length, undefined, 'fravaer:aarsager')).rendered).toBe(true);
+    expect(asked).toBe(0);
+    expect(reports).toEqual([expect.objectContaining({ outcome: 'ok', layout: 'fravaer:aarsager', rows: data.records.length })]);
+  });
+});
+
+describe('ParseRunTracker outcomes', () => {
+  function memoryStorage() {
+    const map = new Map<string, string>();
+    return { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) };
+  }
+
+  test('a guard failure is source guard; lenient covers it too', () => {
+    const { document } = parseHTML('<html><body><div id="masterContent"><table>' +
+      '<tr><td>a</td><td>b</td></tr>'.repeat(5) + '</table></div></body></html>');
+    const storage = memoryStorage();
+    const guard: GuardOptions = { key: 'karakterer', scope: '94:1', storage, root: document as unknown as Document, now: 1000 };
+    assertParsedPage('karakterer', { ok: true }, 6, guard); // last visit: 6 rows
+    takeParsedPage('karakterer');
+
+    const plain = setup(null);
+    const r1 = inject(plain.tracker, 'karakterer', () => plain.tracker.check('karakterer', { ok: true }, 0, { ...guard, now: 2000 }));
+    expect(r1.fallback).toEqual({ source: 'guard', reason: 'karakterer_was_nonempty' });
+    expect(plain.reports[0]).toMatchObject({ source: 'guard', kind: 'was_nonempty', check: 'karakterer' });
+
+    const lenient = setup(parseRemoteConfig({ rules: [{ key: 'contract:karakterer:karakterer_was_nonempty', mode: 'lenient' }] }));
+    const r2 = inject(lenient.tracker, 'karakterer', () => lenient.tracker.check('karakterer', { ok: true }, 0, { ...guard, now: 3000 }));
+    expect(r2.rendered).toBe(true);
+    expect(lenient.reports[0]).toMatchObject({ outcome: 'contract_ignored', source: 'guard' });
+  });
+
+  test('exceptions are never ignored and report kind exception', () => {
+    clearParsedPages();
+    const { tracker, reports } = setup(parseRemoteConfig({ rules: [{ key: 'contract:lektier', mode: 'lenient' }] }), true);
+    const r = inject(tracker, 'lektier', () => { throw new TypeError('x is undefined'); });
+    expect(r.fallback).toEqual({ source: 'exception', reason: 'exception:TypeError' });
+    expect(reports[0]).toMatchObject({ outcome: 'fallback', source: 'exception', kind: 'exception' });
+  });
+
+  test('a degraded render reports outcome error with the sibling check/kind', () => {
+    clearParsedPages();
+    const { tracker, reports } = setup(null);
+    inject(tracker, 'fravaer', () => {
+      tracker.check('fravaer', { ok: true }, 4, undefined, 'fravaer:oversigt');
+      tracker.markDegraded('fravaer', { check: 'fravaer_sibling', kind: 'sibling_missing', reason: 'fravaer_sibling_missing' });
+    });
+    expect(reports).toEqual([expect.objectContaining({
+      outcome: 'error', source: 'contract', check: 'fravaer_sibling', kind: 'sibling_missing', layout: 'fravaer:oversigt', rows: 4,
+    })]);
+  });
+
+  test('structured nativeRows from the contract result or error are forwarded', () => {
+    clearParsedPages();
+    const { tracker, reports } = setup(null);
+    inject(tracker, 'lektier', () => tracker.check('lektier', { ok: true, nativeRows: 12 } as { ok: true }, 12));
+    expect(reports[0]).toMatchObject({ outcome: 'ok', nativeRows: 12 });
+    const err = Object.assign(new PageHealthError('lektier', 'lektier_empty'), { check: 'lektier', kind: 'empty', nativeRows: 9 });
+    expect(isPageHealthError(err)).toBe(true);
+    inject(tracker, 'lektier', () => { throw err; });
+    expect(reports[1]).toMatchObject({ outcome: 'fallback', check: 'lektier', kind: 'empty', nativeRows: 9 });
+  });
+
+  test('remote fallbacks report source remote; reset forgets a page view', () => {
+    const { tracker, reports } = setup(null);
+    tracker.check('opgaver', { ok: true }, 3, undefined, 'opgaver');
+    expect(tracker.remote('opgaver', '*')).toEqual({ source: 'remote', reason: 'remote:*' });
+    expect(reports[0]).toMatchObject({ outcome: 'fallback', source: 'remote', reason: 'remote:*', layout: 'opgaver' });
+    tracker.check('lektier', { ok: true }, 3, undefined, 'lektier');
+    tracker.reset();
+    expect(tracker.layoutOf('lektier')).toBeNull();
+    clearParsedPages();
+  });
+});
