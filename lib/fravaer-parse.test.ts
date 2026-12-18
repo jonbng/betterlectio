@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { parseHTML } from 'linkedom';
-import { parseFravaerOverview, parseFravaersaarsager } from './fravaer-parse';
+import { assessFravaerSibling, parseFravaerOverview, parseFravaersaarsager, siblingFravaerUrl } from './fravaer-parse';
 
 function parse(html: string) {
   return parseFravaerOverview(parseHTML(html).document);
@@ -135,5 +137,60 @@ describe('absence registration parsing', () => {
     const parsed = parseFravaersaarsager(parseHTML(html).document);
     expect(parsed.missingReasons).toHaveLength(1);
     expect(parsed.records).toHaveLength(0);
+  });
+});
+
+// ── Sibling page (F6) ──────────────────────────────────────────────────
+
+describe('sibling fravær page', () => {
+  const origin = 'https://www.lectio.dk';
+
+  test('the sibling URL keeps the query string (elevid, period) in both directions', () => {
+    expect(siblingFravaerUrl({ origin, pathname: '/lectio/94/subnav/fravaerelev.aspx', search: '?elevid=456&prevurl=forside.aspx' }))
+      .toBe('https://www.lectio.dk/lectio/94/subnav/fravaerelev_fravaersaarsager.aspx?elevid=456&prevurl=forside.aspx');
+    expect(siblingFravaerUrl({ origin, pathname: '/lectio/94/subnav/fravaerelev_fravaersaarsager.aspx', search: '?elevid=456' }))
+      .toBe('https://www.lectio.dk/lectio/94/subnav/fravaerelev.aspx?elevid=456');
+    // Case-insensitive paths, as Lectio links vary.
+    expect(siblingFravaerUrl({ origin, pathname: '/lectio/94/subnav/FravaerElev_Fravaersaarsager.aspx', search: '?elevid=1' }))
+      .toBe('https://www.lectio.dk/lectio/94/subnav/fravaerelev.aspx?elevid=1');
+  });
+
+  test('no query string: none is invented', () => {
+    expect(siblingFravaerUrl({ origin, pathname: '/lectio/94/subnav/fravaerelev.aspx', search: '' }))
+      .toBe('https://www.lectio.dk/lectio/94/subnav/fravaerelev_fravaersaarsager.aspx');
+    expect(siblingFravaerUrl({ origin, pathname: '/lectio/94/subnav/fravaerelev.aspx' }))
+      .toBe('https://www.lectio.dk/lectio/94/subnav/fravaerelev_fravaersaarsager.aspx');
+  });
+
+  test('the sibling URL stays on the page origin', () => {
+    const url = new URL(siblingFravaerUrl({ origin, pathname: '/lectio/94/subnav/fravaerelev.aspx', search: '?elevid=2' }));
+    expect(url.origin).toBe(origin);
+  });
+
+  const corpus = join(import.meta.dir, '../test-corpus');
+  const fixture = (path: string) => parseHTML(readFileSync(join(corpus, path), 'utf8')).document as unknown as Document;
+
+  test('a sibling that failed to load is an explicit partial marker', () => {
+    expect(assessFravaerSibling(null, true)).toEqual({ status: 'missing', reason: 'fravaer_sibling_missing', partial: true });
+    expect(assessFravaerSibling(null, false)).toEqual({ status: 'missing', reason: 'fravaer_sibling_missing', partial: true });
+  });
+
+  test('real sibling pages pass their own contract', () => {
+    expect(assessFravaerSibling(fixture('fixtures/fravaer-overview/24.092-real.html'), true))
+      .toEqual({ status: 'ok', reason: null, partial: false });
+    expect(assessFravaerSibling(fixture('fixtures/fravaer-aarsager/24.092-real.html'), false))
+      .toEqual({ status: 'ok', reason: null, partial: false });
+  });
+
+  test('a sibling whose markup changed is unhealthy with a sibling_ reason', () => {
+    const oversigt = fixture('fixtures/fravaer-overview/24.092-real.html');
+    // Lectio drops the hold columns the parser reads; the hold names stay.
+    for (const row of Array.from(oversigt.querySelectorAll('[id$="SFTabStudentAbsenceDataTable"] tr'))) {
+      Array.from(row.children).filter((c) => c.tagName === 'TD').slice(2).forEach((c) => c.remove());
+    }
+    const health = assessFravaerSibling(oversigt, true);
+    expect(health.status).toBe('unhealthy');
+    expect(health.partial).toBe(true);
+    expect(health.reason).toMatch(/^sibling_fravaer_holds_(empty|partial)$/);
   });
 });
