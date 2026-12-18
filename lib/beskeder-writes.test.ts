@@ -123,12 +123,12 @@ describe('send new message (6.7 + outbox)', () => {
     expect(loadOutbox(h.ctx.outbox.store, h.ctx.outbox.key, h.ctx.now!())[0].state).toBe('sent');
   });
 
-  test('a second Send of the same content right after is "already sent" without a POST', async () => {
+  test('sending the same text again after a confirmed send posts a new message', async () => {
     const h = setup(() => listHtml());
-    const compose = h.doc(composeHtml({ recipients: ['A'] }));
-    await sendNewMessage(h.ctx, compose, input);
-    expect((await sendNewMessage(h.ctx, compose, input)).kind).toBe('already_sent');
-    expect(h.log.filter((l) => l.startsWith('POST'))).toHaveLength(1);
+    // e.g. "Jeg er syg i dag" to teacher A, then from a fresh compose to teacher B.
+    expect((await sendNewMessage(h.ctx, h.doc(composeHtml({ recipients: ['A'] })), input)).kind).toBe('sent');
+    expect((await sendNewMessage(h.ctx, h.doc(composeHtml({ recipients: ['B'] })), input)).kind).toBe('sent');
+    expect(h.log.filter((l) => l.startsWith('POST'))).toEqual(['POST SendMessageBtn', 'POST SendMessageBtn']);
   });
 
   test('validation answer: nothing sent, entry removed', async () => {
@@ -218,6 +218,13 @@ describe('reply (6.6)', () => {
     const res = await sendReply(h.ctx, h.doc(threadHtml({ replyRow: false, replyButton: false }), threadUrl), base);
     expect(res.kind).toBe('cannot_reply');
     expect(h.posts).toHaveLength(0);
+  });
+
+  test('a second reply with the same text in the same thread is posted too', async () => {
+    const h = setup(() => threadHtml({ replyRow: true, messages: 3 }).replace('m2', 'Fedt, jeg kommer'));
+    expect((await sendReply(h.ctx, h.doc(threadHtml(), threadUrl), base)).kind).toBe('sent');
+    expect((await sendReply(h.ctx, h.doc(threadHtml(), threadUrl), base)).kind).toBe('sent');
+    expect(h.log).toEqual(['POST SendMessageBtn', 'POST SendMessageBtn']);
   });
 
   test('unconfirmed answer → the thread is re-read (GET), never re-sent', async () => {

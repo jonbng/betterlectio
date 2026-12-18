@@ -39,7 +39,7 @@ export interface OutboxStore {
 
 /** A `sending` entry older than this is treated as `unknown` on load. */
 export const SENDING_STALE_MS = 60_000;
-/** A confirmed send is remembered this long, then pruned. */
+/** A confirmed send is remembered this long, then pruned (it never blocks a new Send). */
 export const SENT_KEEP_MS = 10 * 60_000;
 /** Within this window an unverifiable send asks before sending again. */
 export const ASK_WINDOW_MS = 2 * 60_000;
@@ -155,15 +155,6 @@ export function findPending(entries: readonly OutboxEntry[], content: OutboxCont
   return null;
 }
 
-/** The newest entry already confirmed `sent` for the same content, if any. */
-export function findSent(entries: readonly OutboxEntry[], content: OutboxContent): OutboxEntry | null {
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const entry = entries[i];
-    if (entry.state === 'sent' && matches(entry, content)) return entry;
-  }
-  return null;
-}
-
 let counter = 0;
 
 /** Record a send that is about to be posted. */
@@ -223,18 +214,19 @@ export function markAutoVerified(store: OutboxStore, key: string, id: string): v
  * What a Send must do first.
  * - `send`: nothing pending for this content.
  * - `verify`: a send of this content is `sending`/`unknown`; re-read Lectio first.
- * - `already_sent`: the same content was confirmed sent minutes ago.
+ *
+ * A send that was confirmed `sent` never blocks a new one: sending the same
+ * text again (the same "Jeg er syg i dag" to another teacher, a second "Tak"
+ * in a thread) is a deliberate new message. Real double-clicks are stopped
+ * by the SendGate, the click debounce and compose closing on success.
  */
 export type PreSendDecision =
   | { action: 'send' }
-  | { action: 'verify'; entry: OutboxEntry }
-  | { action: 'already_sent'; entry: OutboxEntry };
+  | { action: 'verify'; entry: OutboxEntry };
 
 export function decideBeforeSend(entries: readonly OutboxEntry[], content: OutboxContent): PreSendDecision {
   const pending = findPending(entries, content);
   if (pending) return { action: 'verify', entry: pending };
-  const sent = findSent(entries, content);
-  if (sent) return { action: 'already_sent', entry: sent };
   return { action: 'send' };
 }
 

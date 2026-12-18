@@ -231,7 +231,7 @@ export async function verifyReply(
 
 export type SendResult =
   | { kind: 'sent'; doc: LoadedDoc | null; verified: boolean }
-  /** The same content was confirmed sent earlier (outbox / verification). */
+  /** An unconfirmed earlier send of this content turned out to have landed (verification). */
   | { kind: 'already_sent'; doc?: LoadedDoc }
   /** "Vi er ikke sikre…": [Tjek igen] [Send alligevel] (needs a second click). */
   | { kind: 'not_sure'; doc?: LoadedDoc }
@@ -257,7 +257,6 @@ async function preSendCheck(
 ): Promise<SendResult | null> {
   const decision = decideBeforeSend(outboxEntries(ctx), content);
   if (decision.action === 'send') return null;
-  if (decision.action === 'already_sent') return { kind: 'already_sent' };
   const { outcome, doc } = await verify(decision.entry);
   const next = decideAfterVerify(decision.entry, outcome, clock(ctx));
   if (next === 'already_sent') {
@@ -278,7 +277,6 @@ export async function recheckPending(
 ): Promise<'already_sent' | 'not_sure' | 'clear'> {
   const decision = decideBeforeSend(outboxEntries(ctx), content);
   if (decision.action === 'send') return 'clear';
-  if (decision.action === 'already_sent') return 'already_sent';
   const outcome = content.kind === 'new'
     ? await verifyNewMessage(ctx, content.subject, decision.entry.startedAt)
     : (await verifyReply(ctx, content.threadId ?? '', content.body, { messages: before?.messages, count: decision.entry.beforeCount })).outcome;
