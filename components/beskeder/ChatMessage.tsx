@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import {
   Check, Download, File, FileArchive, FileAudio, FileCode, FileImage, FileSpreadsheet, FileText, FileVideo,
-  Loader2, Pencil, SmilePlus,
+  Loader2, MessageSquareShare, Pencil, SmilePlus,
 } from 'lucide-react';
 import { WysiwygEditor } from '@/components/WysiwygEditor';
 import type { LightboxItem } from '@/components/Lightbox';
@@ -183,12 +183,16 @@ interface MessageBubbleProps {
   onEditChange: (change: { title?: string; body?: string }) => void;
   onSaveEdit: () => void;
   onCancelEdit: () => void;
+  /** Other people's messages: "Skriv privat til <fornavn>". */
+  onWritePrivately?: () => void;
+  writePrivatelyLabel?: string;
 }
 
 export function MessageBubble(props: MessageBubbleProps) {
   const {
     message, own, position, threadSubject, now, onOpenAttachment, locator, reactionGroups, ownReaction, ownCarrier,
     canReact, reactionPending, pendingEmoji, onReact, editState, editingDisabled, editError, onBeginEdit,
+    onWritePrivately, writePrivatelyLabel,
   } = props;
   const { t, locale } = useTranslation();
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -262,7 +266,7 @@ export function MessageBubble(props: MessageBubbleProps) {
           <span className="sr-only">{fullTime}</span>
         )}
 
-        {(locator || canEdit) && (
+        {(locator || canEdit || onWritePrivately) && (
           <div
             className={cn(
               'flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover/msg:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100',
@@ -284,6 +288,11 @@ export function MessageBubble(props: MessageBubbleProps) {
             {canEdit && (
               <BarButton label={t('beskeder.thread.edit')} disabled={editingDisabled} onClick={() => onBeginEdit(message)}>
                 <Pencil size={15} />
+              </BarButton>
+            )}
+            {!own && onWritePrivately && (
+              <BarButton label={writePrivatelyLabel || ''} onClick={onWritePrivately}>
+                <MessageSquareShare size={15} />
               </BarButton>
             )}
           </div>

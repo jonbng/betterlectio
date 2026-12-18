@@ -18,7 +18,8 @@ export const SHOW_ANYWAY_LABEL = 'Vis BetterLectio alligevel';
 
 const PILL_ID = 'il-native-fallback-pill';
 
-export type FallbackSource = 'contract' | 'guard' | 'exception' | 'remote';
+/** `user`: the student chose "Åbn i Lectio" for this one page load. */
+export type FallbackSource = 'contract' | 'guard' | 'exception' | 'remote' | 'user';
 
 // ── Session override ("Vis BetterLectio alligevel") ─────────────────────
 
