@@ -11,6 +11,11 @@ import {
 import { sanitizeUrl } from '@/lib/bbcode-convert';
 import { cn } from '@/lib/utils';
 
+/** ⌘ on Apple devices, Ctrl elsewhere (shortcut labels only; both keys work). */
+export const IS_MAC = typeof navigator !== 'undefined'
+  && /Mac|iPhone|iPad|iPod/i.test((navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform || navigator.platform || navigator.userAgent || '');
+export const MOD = IS_MAC ? '⌘' : 'Ctrl';
+
 interface BBCodeToolbarPropsTextarea {
   textareaId: string;
   editorRef?: never;
@@ -385,7 +390,7 @@ export function BBCodeToolbar(props: BBCodeToolbarProps) {
         )}
         onMouseDown={(e) => e.preventDefault()}
         onClick={handleBold}
-        title="Fed (Ctrl+B)"
+        title={`Fed (${MOD}+B)`}
         aria-pressed={activeFormats.has('B')}
       >
         <Bold size={15} />
@@ -398,7 +403,7 @@ export function BBCodeToolbar(props: BBCodeToolbarProps) {
         )}
         onMouseDown={(e) => e.preventDefault()}
         onClick={handleItalic}
-        title="Kursiv (Ctrl+I)"
+        title={`Kursiv (${MOD}+I)`}
         aria-pressed={activeFormats.has('I')}
       >
         <Italic size={15} />
@@ -411,7 +416,7 @@ export function BBCodeToolbar(props: BBCodeToolbarProps) {
         )}
         onMouseDown={(e) => e.preventDefault()}
         onClick={handleUnderline}
-        title="Understreget (Ctrl+U)"
+        title={`Understreget (${MOD}+U)`}
         aria-pressed={activeFormats.has('U')}
       >
         <Underline size={15} />
@@ -427,7 +432,7 @@ export function BBCodeToolbar(props: BBCodeToolbarProps) {
           )}
           onMouseDown={(e) => e.preventDefault()}
           onClick={openLinkPopover}
-          title="Link (Ctrl+K)"
+          title={`Link (${MOD}+K)`}
           aria-pressed={activeFormats.has('A')}
         >
           <Link size={15} />
