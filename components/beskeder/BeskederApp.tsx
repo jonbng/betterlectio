@@ -23,7 +23,7 @@ import { routeFromUrl, landingFolder, openInLectio, NEWEST_FOLDER_ID, SENT_FOLDE
 import { readBeskederKills } from '@/lib/beskeder-killswitch';
 import { consumeComposeSource, rememberComposeSource, trackComposeOpened, trackFolderSwitch, composeUrl, folderUrl, type ComposeOpenSource } from '@/lib/beskeder-compose-nav';
 import { readListControls, readFolderLabel, threadCheckboxNames } from '@/lib/beskeder-views';
-import { outboxKey, loadOutbox, entriesToAutoVerify, markAutoVerified, settleSend } from '@/lib/beskeder-outbox';
+import { outboxKey, loadOutbox, entriesToAutoVerify, markAutoVerified, settleSend, tabSendGate } from '@/lib/beskeder-outbox';
 import { verifyNewMessage, type WriteContext } from '@/lib/beskeder-writes';
 import {
   deleteKladde, getKladder, getMutedIds, kladderKey, mutedKey, recordMutedUnread, setMuted, LOCAL_CHANGED_EVENT, type Kladde,
@@ -351,31 +351,41 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
   useEffect(() => {
     if (!spa) return;
     const timer = window.setInterval(() => {
+      // Only while the list is what the user looks at: never during a write,
+      // and never next to a thread or compose (a composer may hold unsent text).
       if (document.visibilityState !== 'visible' || search || listPane !== 'folder' || listBusy) return;
+      if (route.view !== 'list' || tabSendGate.locked) return;
       void lectio.getList(folderId, { force: true, lane: 'background' }).then((doc) => {
         setList((cur) => (cur.loading ? cur : { doc, loading: false, error: null }));
       }).catch(() => { /* keep what we have */ });
     }, LIST_POLL_MS);
     return () => window.clearInterval(timer);
-  }, [spa, lectio, folderId, search, listPane, listBusy]);
+  }, [spa, lectio, folderId, search, listPane, listBusy, route.view]);
 
   // ── List actions (postbacks on the list doc the user is looking at) ──
-  const listDocForWrite = useCallback(async (): Promise<LoadedDoc | null> => {
+  /** The doc a list action posts from: the one on screen, or a fresh GET when it was used up. */
+  const listDocForWrite = useCallback(async (): Promise<{ doc: LoadedDoc; fromSearch: boolean } | null> => {
     const doc = search?.doc ?? list.doc;
-    if (doc && !doc.consumed) return doc;
+    if (doc && !doc.consumed) return { doc, fromSearch: !!search && doc === search.doc };
     try {
       const fresh = await lectio.getList(folderId, { force: true });
       setList({ doc: fresh, loading: false, error: null });
-      return fresh;
+      return { doc: fresh, fromSearch: false };
     } catch {
       return null;
     }
   }, [search, list.doc, lectio, folderId]);
+  const lastActionFromSearch = useRef(false);
 
   const applyListAnswer = useCallback((answer: LoadedDoc) => {
     if (answer.kind !== 'list') return;
-    if (search) setSearch({ ...search, doc: answer });
-    else {
+    if (search && lastActionFromSearch.current) setSearch({ ...search, doc: answer });
+    else if (search) {
+      // The search doc was used up: the action ran on the folder; keep the
+      // search view (rows are patched optimistically) and refresh the folder.
+      lectio.putList(folderId, answer);
+      setList({ doc: answer, loading: false, error: null });
+    } else {
       lectio.putList(folderId, answer);
       setList({ doc: answer, loading: false, error: null });
     }
@@ -391,9 +401,10 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
     setListBusy(key);
     setListActionError(null);
     try {
-      const doc = await listDocForWrite();
-      if (!doc) throw new Error('no list');
-      const answer = await lectio.act(doc, target, arg, fields);
+      const base = await listDocForWrite();
+      if (!base) throw new Error('no list');
+      lastActionFromSearch.current = base.fromSearch;
+      const answer = await lectio.act(base.doc, target, arg, fields);
       if (answer.kind !== 'list') throw new Error('not a list');
       return answer;
     } catch (err) {
