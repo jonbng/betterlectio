@@ -1,0 +1,3 @@
+[test]
+# Pin the time zone for the whole suite (see tools/test-setup/tz.ts).
+preload = ["./tools/test-setup/tz.ts"]

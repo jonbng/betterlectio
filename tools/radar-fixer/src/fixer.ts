@@ -1,16 +1,19 @@
 // Orchestrator: inputs → leak gate → model (≤ 2 attempts, cost-capped) →
-// apply → tests. Leaves the patch applied in the working tree on success;
-// cli.ts then commits, pushes a draft branch and opens the draft PR.
+// apply → tests. Leaves the patch applied in the working tree on success.
+// buildDraftBundle() then re-verifies the working tree (C4) and exports the
+// diff plus PR text for the publish job, which alone holds a write token.
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
+import { BUNDLE_VERSION, type DraftBundle } from './bundle';
 import { budgetMaxTokens, costOf, DEFAULT_MAX_OUTPUT_TOKENS } from './cost';
 import type { Exec } from './exec';
 import type { FixInput } from './inputs';
 import { assertRequestSafe, checkSource, sanitizeTestOutput, type LeakContext } from './leak-check';
 import type { LlmClient } from './llm';
 import { editablePaths, getTarget, type Platform } from './pages';
-import { applyPatches, PatchError, resetWorkingTree, type ApplyResult } from './patch';
+import { applyPatches, assertOnlyEditableChanges, exportPatch, PatchError, resetWorkingTree, splitCombinedPatch, type ApplyResult } from './patch';
 import { buildRequestParams, MODEL, type PreviousAttempt, type SourceFile } from './prompt';
+import { commitMessage, prBody } from './report';
 import { OutputError, parseFixOutput, type FixOutput } from './schema';
 import { runPlatformTests, type TestResult } from './tests';
 
@@ -239,4 +242,51 @@ export async function runFixer(opts: FixerOptions): Promise<FixerReport> {
     report.message = `no applicable patch after ${report.attempts.length} attempt(s)`;
   }
   return report;
+}
+
+/**
+ * Turn a pr_ready run into the publish job's input. Runs after the target's
+ * tests, so the checkout is untrusted: the working tree is re-diffed against
+ * the base commit and anything outside the page's allowlist (a planted
+ * `.github/workflows/*.yml`, a touched package.json, a commit made by the
+ * test run) refuses the whole draft (C4). Only the allowlisted diff leaves.
+ */
+export async function buildDraftBundle(opts: {
+  exec: Exec;
+  repoDir: string;
+  report: FixerReport;
+  input: FixInput;
+  ctx: LeakContext;
+  date: string;
+  base: string;
+  baseSha: string;
+  runUrl?: string;
+}): Promise<DraftBundle> {
+  const { exec, repoDir, report } = opts;
+  if (report.outcome !== 'pr_ready' || !report.output) throw new Error(`nothing to publish (outcome ${report.outcome})`);
+  const editable = editablePaths(report.page, report.platform);
+  const changed = await assertOnlyEditableChanges(exec, repoDir, editable, opts.baseSha);
+  const patch = await exportPatch(exec, repoDir, changed, opts.baseSha);
+  const sections = splitCombinedPatch(patch, editable); // same check the publish job runs
+  if (sections.length !== changed.length) throw new PatchError('exported patch does not cover exactly the changed files');
+  const body = prBody({ report, input: opts.input, date: opts.date, runUrl: opts.runUrl });
+  const message = commitMessage(report, opts.date);
+  // The PR may be public: same gate as the API request.
+  assertRequestSafe(body, opts.ctx);
+  assertRequestSafe(message, opts.ctx);
+  assertRequestSafe(patch, opts.ctx);
+  return {
+    v: BUNDLE_VERSION,
+    platform: report.platform,
+    page: report.page,
+    date: opts.date,
+    base: opts.base,
+    baseSha: opts.baseSha,
+    patch,
+    changedFiles: changed,
+    commitMessage: message,
+    prBody: body,
+    testsStatus: report.tests?.status ?? null,
+    costUsd: Math.round(report.costUsd * 1000) / 1000,
+  };
 }
