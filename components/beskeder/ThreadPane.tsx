@@ -20,7 +20,7 @@ import {
   type ReactionEmoji,
 } from '@/lib/message-reactions';
 import { ensureNameIdCache, getPersonScheduleUrlFromMessage } from '@/lib/findskema-storage';
-import { bbcodeToHtml } from '@/lib/bbcode-convert';
+import { bbcodeToHtml, sanitizeHtml } from '@/lib/bbcode-convert';
 import { clockTime, dayLabelKind, groupChatMessages, runPosition, summarizeNames } from '@/lib/beskeder-chat';
 import { getCachedProfile, getLoggedInUserId } from '@/lib/profile-cache';
 import { pinsKey, togglePin, usePins } from '@/lib/beskeder-pins';
@@ -1069,7 +1069,11 @@ function MenuItem({ onClick, children, danger }: { onClick: () => void; children
   );
 }
 
-/** A clean print view of the thread in a new window (Lectio's print is a script command, not a link). */
+/**
+ * A clean print view of the thread in a new window (Lectio's print is a script
+ * command, not a link). Bodies go through the same allowlist sanitizer as the
+ * bubbles: the window shares lectio.dk's origin.
+ */
 function printMessages(subject: string, messages: ThreadMessage[]): void {
   const win = window.open('', '_blank', 'width=820,height=900');
   if (!win) return;
@@ -1078,7 +1082,7 @@ function printMessages(subject: string, messages: ThreadMessage[]): void {
     <article>
       <header><strong>${esc(m.senderName)}</strong><span>${esc(m.timestamp)}</span></header>
       ${m.title && m.title.replace(/^re:\s*/i, '') !== subject ? `<h3>${esc(m.title)}</h3>` : ''}
-      <div>${m.content.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/\son\w+="[^"]*"/gi, '')}</div>
+      <div>${sanitizeHtml(m.content)}</div>
     </article>`).join('');
   win.document.open();
   win.document.write(`<!doctype html><html lang="da"><head><meta charset="utf-8"><title>${esc(subject)}</title>
