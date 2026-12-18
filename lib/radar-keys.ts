@@ -89,6 +89,7 @@ export const RADAR_KEYS: readonly RadarKey[] = [
   { key: 'notifications', kind: 'feature', sinceVersion: V50, modes: KILL, exactOnly: true, description: 'Change-notification poller (own Lectio traffic)' },
   { key: 'calendarFeed', kind: 'feature', sinceVersion: V50, modes: KILL, exactOnly: true, description: 'Calendar feed week sync (own Lectio traffic)' },
   { key: 'scheduleCompare', kind: 'feature', sinceVersion: V51, modes: KILL, description: 'Schedule compare (exact key or schedule)' },
+  { key: 'fravaer-multi', kind: 'feature', sinceVersion: V51, modes: KILL, description: 'Fravær: one cause for several registrations (hides the checkboxes)' },
 
   // Steps (safeStep names; also features where noted in content.tsx)
   { key: 'offlineCopy', kind: 'step', sinceVersion: V50, modes: KILL, description: 'Last good copy (exact key stops the feature, * only the step)' },

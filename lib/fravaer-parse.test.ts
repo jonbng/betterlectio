@@ -2,7 +2,16 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { parseHTML } from 'linkedom';
-import { assessFravaerSibling, parseFravaerOverview, parseFravaersaarsager, siblingFravaerUrl } from './fravaer-parse';
+import {
+  assessFravaerSibling,
+  parseFravaerOverview,
+  parseFravaersaarsager,
+  parseFravaerViewOptions,
+  parseFravaerWeeks,
+  postbackTargetOf,
+  prepareViewToggleFields,
+  siblingFravaerUrl,
+} from './fravaer-parse';
 
 function parse(html: string) {
   return parseFravaerOverview(parseHTML(html).document);
@@ -192,5 +201,134 @@ describe('sibling fravær page', () => {
     expect(health.status).toBe('unhealthy');
     expect(health.partial).toBe(true);
     expect(health.reason).toMatch(/^sibling_fravaer_holds_(empty|partial)$/);
+  });
+});
+
+describe('Oversigt view options', () => {
+  const corpus = join(import.meta.dir, '../test-corpus');
+  const fixture = (path: string) => parseHTML(readFileSync(join(corpus, path), 'utf8')).document as unknown as Document;
+  const P = 's$m$Content$Content$ElevUpdatePanel$FravaerOversigt$';
+
+  test('reads Lectio\'s three view options and their postback targets from the real page', () => {
+    expect(parseFravaerOverview(fixture('fixtures/fravaer-overview/24.092-real.html')).viewOptions).toEqual({
+      udvid: { checked: false, target: `${P}UdvidCB` },
+      kunAktuelle: { checked: true, target: `${P}VisKunAktuelleCB` },
+      alleUger: { checked: false, target: `${P}PrikOversigt$VisAlleBtn` },
+    });
+  });
+
+  test('an older page without the newer options only offers what it has', () => {
+    const options = parseFravaerOverview(fixture('fixtures/fravaer-overview/24.031-real.html')).viewOptions;
+    expect(options?.udvid?.target).toBe(`${P}UdvidCB`);
+    expect(options?.kunAktuelle).toBeNull();
+    expect(options?.alleUger).toBeNull();
+  });
+
+  test('"Vis alle uger" is on when its icon is a ticked box', () => {
+    const doc = parseHTML(`<a href="#" onclick="__doPostBack('x$PrikOversigt$VisAlleBtn',''); return false;" id="s_PrikOversigt_VisAlleBtn"><span class="ls-fonticon">check_box</span>Vis alle uger</a>
+      <input id="s_UdvidCB" type="checkbox" name="x$UdvidCB" checked="checked" />`).document as unknown as Document;
+    expect(parseFravaerViewOptions(doc)).toEqual({
+      udvid: { checked: true, target: 'x$UdvidCB' },
+      kunAktuelle: null,
+      alleUger: { checked: true, target: 'x$PrikOversigt$VisAlleBtn' },
+    });
+  });
+
+  test('no options on the page → undefined', () => {
+    expect(parseFravaerViewOptions(parseHTML('<div></div>').document as unknown as Document)).toBeUndefined();
+  });
+
+  test('postbackTargetOf reads __doPostBack and WebForm_PostBackOptions', () => {
+    const doc = parseHTML(`<a id="a" onclick="__doPostBack('a$b','')"></a><a id="b" onclick="WebForm_DoPostBackWithOptions(new WebForm_PostBackOptions(&quot;c$d&quot;, &quot;&quot;, true))"></a>`).document;
+    expect(postbackTargetOf(doc.getElementById('a'))).toBe('a$b');
+    expect(postbackTargetOf(doc.getElementById('b'))).toBe('c$d');
+    expect(postbackTargetOf(null)).toBeNull();
+  });
+
+  test('a checkbox toggle posts the box like Lectio does and keeps the period on screen', () => {
+    const base = () => ({
+      [`${P}PeriodeVaegler$PeriodePicker$start$_date$tb`]: '12/11-2026',
+      [`${P}PeriodeVaegler$PeriodePicker$end$_date$tb`]: '12/12-2026',
+      [`${P}VisKunAktuelleCB`]: 'on',
+      __VIEWSTATEX: 'abc',
+    });
+    const period = { start: '01/08-2026', end: '12/12-2026' };
+
+    const on = base();
+    expect(prepareViewToggleFields(on, 'udvid', { checked: false, target: `${P}UdvidCB` }, true, period)).toBe(true);
+    expect(on[`${P}UdvidCB`]).toBe('on');
+    expect(on.__EVENTTARGET).toBe(`${P}UdvidCB`);
+    expect(on.__EVENTARGUMENT).toBe('');
+    expect(on[`${P}PeriodeVaegler$PeriodePicker$start$_date$tb`]).toBe('01/08-2026');
+    expect(on.__VIEWSTATEX).toBe('abc');
+
+    const off = base();
+    expect(prepareViewToggleFields(off, 'kunAktuelle', { checked: true, target: `${P}VisKunAktuelleCB` }, false, period)).toBe(true);
+    expect(`${P}VisKunAktuelleCB` in off).toBe(false);
+    expect(off.__EVENTTARGET).toBe(`${P}VisKunAktuelleCB`);
+  });
+
+  test('the "Vis alle uger" link only names its target', () => {
+    const fields: Record<string, string> = { a: '1' };
+    expect(prepareViewToggleFields(fields, 'alleUger', { checked: false, target: `${P}PrikOversigt$VisAlleBtn` }, true, { start: '', end: '' })).toBe(true);
+    expect(fields).toEqual({ a: '1', __EVENTTARGET: `${P}PrikOversigt$VisAlleBtn`, __EVENTARGUMENT: '' });
+  });
+
+  test('nothing is sent when the option already has the wanted state', () => {
+    const fields: Record<string, string> = {};
+    expect(prepareViewToggleFields(fields, 'udvid', { checked: true, target: 'x' }, true, { start: '', end: '' })).toBe(false);
+    expect(fields).toEqual({});
+  });
+});
+
+describe('week dot overview', () => {
+  test('parses weeks, days, dots and lessons', () => {
+    const doc = parseHTML(`
+      <div class="ls-fravaerPrikOversigt-elev-week">
+        <div class="ls-fravaerPrikOversigt-elev-weeklabel"> Uge 43 </div>
+        <div class="ls-fravaerPrikOversigt-elev-grid">
+          <span class="ls-fravaerPrikOversigt-elev-daycolumn tooltip" data-tooltip="22/10-2026
+
+08:10 - 2x Ma - 100%  Andet - Tandlæge
+
+10:05 - 2x Ke - 0%  
+
+12:25 - 2x Da - 25%  Andet - Køretime"><span class="ls-fravaerPrikOversigt-elev-dot ls-fravaerPrikOversigt-elev-dot-f100"></span><span class="ls-fravaerPrikOversigt-elev-dot ls-fravaerPrikOversigt-elev-dot-f0"></span><span class="ls-fravaerPrikOversigt-elev-dot ls-fravaerPrikOversigt-elev-dot-fother"></span><span class="ls-fravaerPrikOversigt-elev-dot ls-fravaerPrikOversigt-elev-dot-empty"></span></span>
+          <span class="ls-fravaerPrikOversigt-elev-daycolumn"><span class="ls-fravaerPrikOversigt-elev-dot ls-fravaerPrikOversigt-elev-dot-empty"></span></span>
+        </div>
+      </div>`).document as unknown as Document;
+    expect(parseFravaerWeeks(doc)).toEqual([{
+      label: 'Uge 43',
+      days: [
+        {
+          date: '22/10-2026',
+          dateISO: '2026-10-22',
+          dots: ['absent', 'present', 'partial', 'none'],
+          lessons: [
+            { time: '08:10', hold: '2x Ma', pct: 100, note: 'Andet - Tandlæge' },
+            { time: '10:05', hold: '2x Ke', pct: 0, note: '' },
+            { time: '12:25', hold: '2x Da', pct: 25, note: 'Andet - Køretime' },
+          ],
+        },
+        { date: '', dateISO: '', dots: ['none'], lessons: [] },
+      ],
+    }]);
+  });
+
+  test('the real page has eight weeks of five days', () => {
+    const corpus = join(import.meta.dir, '../test-corpus');
+    const doc = parseHTML(readFileSync(join(corpus, 'fixtures/fravaer-overview/24.092-real.html'), 'utf8')).document as unknown as Document;
+    const weeks = parseFravaerWeeks(doc);
+    expect(weeks.length).toBe(8);
+    for (const week of weeks) {
+      expect(week.label).toMatch(/^Uge \d+$/);
+      expect(week.days.length).toBe(5);
+    }
+    // Every lesson in a tooltip has a dot, and absent lessons are not 0 %.
+    const days = weeks.flatMap((w) => w.days).filter((d) => d.lessons.length > 0);
+    expect(days.length).toBeGreaterThan(0);
+    for (const day of days) {
+      expect(day.dots.filter((d) => d !== 'none').length).toBe(day.lessons.length);
+    }
   });
 });

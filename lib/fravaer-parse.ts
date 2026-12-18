@@ -159,6 +159,54 @@ export interface FravaerPeriod {
 }
 
 /**
+ * One of Lectio's own view options on the Oversigt page. `target` is the
+ * control's ASP.NET name (checkbox name or postback target), read from the
+ * page, so the toggle posts exactly what Lectio's own control would.
+ */
+export interface FravaerViewToggle {
+  checked: boolean;
+  target: string;
+}
+
+export interface FravaerViewOptions {
+  /** "Vis detaljer" (`UdvidCB`): the expanded hold table. */
+  udvid: FravaerViewToggle | null;
+  /** "Vis kun aktuelle" (`VisKunAktuelleCB`): only this school year's bemærkninger. */
+  kunAktuelle: FravaerViewToggle | null;
+  /** "Vis alle uger" (`PrikOversigt$VisAlleBtn`): every week in the dot overview. */
+  alleUger: FravaerViewToggle | null;
+}
+
+export type FravaerViewOptionKey = keyof FravaerViewOptions;
+
+export interface FravaerWeekLesson {
+  time: string;
+  hold: string;
+  /** Absence percentage registered for the lesson (0 = present). */
+  pct: number;
+  /** Cause text after the percentage, e.g. "Andet - Kørekort". */
+  note: string;
+}
+
+/** A module slot in the dot overview: no lesson, present, partly absent, absent. */
+export type FravaerDot = 'none' | 'present' | 'partial' | 'absent';
+
+export interface FravaerWeekDay {
+  /** Lectio's `d/M-yyyy`, empty for a day without lessons. */
+  date: string;
+  dateISO: string;
+  /** One entry per module slot, in Lectio's order. */
+  dots: FravaerDot[];
+  lessons: FravaerWeekLesson[];
+}
+
+export interface FravaerWeek {
+  /** "Uge 43". */
+  label: string;
+  days: FravaerWeekDay[];
+}
+
+/**
  * Health of the fravær page fetched next to the current one (holds come from
  * the oversigt page, registrations from the årsager page). Not `ok` means the
  * data from that page is missing or suspect, so the view is partial: the UI
@@ -183,6 +231,10 @@ export interface FravaerPageData {
   chartImageUrl: string | null;
   /** Set by the fetchers that load the sibling page; absent for current-page-only data. */
   sibling?: FravaerSiblingState;
+  /** Lectio's own view options on the Oversigt page (absent when the page has none). */
+  viewOptions?: FravaerViewOptions;
+  /** Lectio's week dot overview ("Prikoversigt"); empty when the page has none. */
+  weeks?: FravaerWeek[];
 }
 
 // ── Oversigt Parser ────────────────────────────────────────────────────
@@ -356,7 +408,91 @@ export function parseFravaerOverview(root: Document | Element): Partial<FravaerP
     }
   }
 
-  return { studentName, period, holds, totals, chartImageUrl, warnings };
+  return {
+    studentName,
+    period,
+    holds,
+    totals,
+    chartImageUrl,
+    warnings,
+    viewOptions: parseFravaerViewOptions(root),
+    weeks: parseFravaerWeeks(root),
+  };
+}
+
+// ── Oversigt view options + week dots ──────────────────────────────────
+
+function checkboxToggle(root: Document | Element, idSuffix: string): FravaerViewToggle | null {
+  const input = root.querySelector<HTMLInputElement>(`input[type="checkbox"][id$="${idSuffix}"]`);
+  const name = input?.getAttribute('name');
+  if (!input || !name) return null;
+  return { checked: input.hasAttribute('checked'), target: name };
+}
+
+/** Postback target from `__doPostBack('…')` / `WebForm_PostBackOptions("…")` in onclick or href. */
+export function postbackTargetOf(el: Element | null): string | null {
+  if (!el) return null;
+  const code = `${el.getAttribute('onclick') ?? ''} ${el.getAttribute('href') ?? ''}`.replace(/&quot;/g, '"');
+  return code.match(/__doPostBack\(\s*['"]([^'"]+)['"]/)?.[1]
+    ?? code.match(/WebForm_PostBackOptions\(\s*["']([^"']+)["']/)?.[1]
+    ?? null;
+}
+
+/**
+ * Lectio's view options on the Oversigt page. "Vis alle uger" is a link, not
+ * a checkbox: its state is the icon in front of it (`check_box` when on,
+ * `check_box_outline_blank` when off).
+ */
+export function parseFravaerViewOptions(root: Document | Element): FravaerViewOptions | undefined {
+  const udvid = checkboxToggle(root, '_UdvidCB');
+  const kunAktuelle = checkboxToggle(root, '_VisKunAktuelleCB');
+  const allLink = root.querySelector('a[id$="_PrikOversigt_VisAlleBtn"]');
+  const allTarget = postbackTargetOf(allLink);
+  const icon = allLink?.querySelector('.ls-fonticon')?.textContent?.trim() ?? '';
+  const alleUger = allTarget ? { checked: icon === 'check_box', target: allTarget } : null;
+  if (!udvid && !kunAktuelle && !alleUger) return undefined;
+  return { udvid, kunAktuelle, alleUger };
+}
+
+function lectioDateToISO(date: string): string {
+  const m = date.match(/(\d{1,2})\/(\d{1,2})-(\d{4})/);
+  if (!m) return '';
+  return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+}
+
+/** "08:10 - 2v Ma - 100%  Andet - Kørekort" → lesson. */
+function parseWeekLesson(line: string): FravaerWeekLesson | null {
+  const m = line.match(/^(\d{1,2}:\d{2})\s*-\s*(.+?)\s*-\s*(\d+(?:[.,]\d+)?)\s*%\s*(.*)$/);
+  if (!m) return null;
+  return { time: m[1], hold: m[2].trim(), pct: Number(m[3].replace(',', '.')), note: m[4].trim() };
+}
+
+/** Lectio's week dot overview: one column per weekday, one dot per module slot. */
+export function parseFravaerWeeks(root: Document | Element): FravaerWeek[] {
+  const weeks: FravaerWeek[] = [];
+  for (const weekEl of Array.from(root.querySelectorAll('.ls-fravaerPrikOversigt-elev-week'))) {
+    const label = weekEl.querySelector('.ls-fravaerPrikOversigt-elev-weeklabel')?.textContent?.replace(/\s+/g, ' ').trim() || '';
+    const days: FravaerWeekDay[] = [];
+    for (const dayEl of Array.from(weekEl.querySelectorAll('.ls-fravaerPrikOversigt-elev-daycolumn'))) {
+      const tooltip = dayEl.getAttribute('data-tooltip') ?? '';
+      const lines = tooltip.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      const date = lines[0]?.match(/^\d{1,2}\/\d{1,2}-\d{4}$/) ? lines[0] : '';
+      const lessons = lines.slice(date ? 1 : 0).map(parseWeekLesson).filter((l): l is FravaerWeekLesson => !!l);
+      const dots = Array.from(dayEl.querySelectorAll('.ls-fravaerPrikOversigt-elev-dot')).map((dot): FravaerDot => {
+        const cls = dot.getAttribute('class') ?? '';
+        const kind = cls.match(/-dot-(empty|f\w+)\b/)?.[1] ?? 'empty';
+        if (kind === 'empty') return 'none';
+        const pct = kind.match(/^f(\d+)$/)?.[1];
+        // `f0` / `f100`, and `fother` for anything in between (25 %, 50 %, …).
+        if (pct === undefined) return 'partial';
+        const n = Number(pct);
+        return n <= 0 ? 'present' : n >= 100 ? 'absent' : 'partial';
+      });
+      days.push({ date, dateISO: lectioDateToISO(date), dots, lessons });
+    }
+    if (label || days.length) weeks.push({ label, days });
+  }
+  return weeks;
 }
 
 // ── Fraværsårsager Parser ──────────────────────────────────────────────
@@ -692,6 +828,8 @@ export async function fetchCombinedFravaerData(): Promise<FravaerPageData> {
     warnings: oversigtData.warnings || [],
     chartImageUrl: oversigtData.chartImageUrl || null,
     sibling,
+    viewOptions: oversigtData.viewOptions,
+    weeks: oversigtData.weeks ?? [],
   };
 }
 
@@ -737,46 +875,29 @@ function extractFormFields(root: Document | Element): Record<string, string> | n
   return fields;
 }
 
-/**
- * Submit period change and return combined data for the new range.
- */
-export async function submitPeriodChange(
-  start: string,
-  end: string
-): Promise<FravaerPageData | null> {
-  const oversigtPath = window.location.pathname
-    .replace(/fravaerelev_fravaersaarsager/i, 'fravaerelev');
-  // Keep the query (elevid): the period must change for the student shown.
-  const oversigtUrl = new URL(oversigtPath + window.location.search, window.location.origin).href;
-
-  // Get form fields for the oversigt page specifically
-  let formData: Record<string, string> | null = null;
-  if (cachedOversigtFields) {
-    formData = { ...cachedOversigtFields };
-  } else {
-    // If we're on the oversigt page, extract directly from DOM
-    const isOversigt = /\/subnav\/fravaerelev\.aspx/i.test(window.location.pathname);
-    if (isOversigt) {
-      formData = extractFormFields(document);
-    } else {
-      // We're on fraværsårsager — need to GET oversigt to obtain its form fields
-      try {
-        const resp = await lectioFetch(oversigtUrl, { credentials: 'include', lane: 'page' });
-        if (resp.ok) {
-          const html = await resp.text();
-          const doc = new DOMParser().parseFromString(html, 'text/html');
-          formData = extractFormFields(doc);
-        }
-      } catch { /* fall through */ }
+/** Form fields of the Oversigt page: the last POST's answer, this page's form, or a fresh GET. */
+async function oversigtFormFields(oversigtUrl: string): Promise<Record<string, string> | null> {
+  if (cachedOversigtFields) return { ...cachedOversigtFields };
+  const isOversigt = /\/subnav\/fravaerelev\.aspx/i.test(window.location.pathname);
+  if (isOversigt) return extractFormFields(document);
+  // We're on fraværsårsager — need to GET oversigt to obtain its form fields
+  try {
+    const resp = await lectioFetch(oversigtUrl, { credentials: 'include', lane: 'page' });
+    if (resp.ok) {
+      const html = await resp.text();
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      if (!isLoginDocument(doc)) return extractFormFields(doc);
     }
-  }
-  if (!formData) return null;
+  } catch { /* fall through */ }
+  return null;
+}
 
-  // Resolve the actual ASP.NET name prefix — Lectio recently wrapped this page
-  // in an `ElevUpdatePanel`, which inserts `$ElevUpdatePanel$` between
-  // `Content$Content` and the control names. Discover by suffix match so we
-  // keep working if the wrapper changes again.
-  const fieldNames = Object.keys(formData);
+/**
+ * Field names of the period picker. Lectio wrapped this page in an
+ * `ElevUpdatePanel`, which inserts `$ElevUpdatePanel$` between
+ * `Content$Content` and the control names, so they are found by suffix.
+ */
+function periodFieldNames(fieldNames: string[]): { startName: string; endName: string; visBtnName: string } {
   const startName = fieldNames.find(n => n.endsWith('$PeriodePicker$start$_date$tb'))
     ?? 's$m$Content$Content$PeriodePicker$start$_date$tb';
   const endName = fieldNames.find(n => n.endsWith('$PeriodePicker$end$_date$tb'))
@@ -790,12 +911,33 @@ export async function submitPeriodChange(
       if (sample) return sample.replace(/\$PeriodePicker\$.*$/, '$VisPeriodeBtn');
       return 's$m$Content$Content$VisPeriodeBtn';
     })();
+  return { startName, endName, visBtnName };
+}
 
-  // Update period inputs
-  formData[startName] = start;
-  formData[endName] = end;
-  formData['__EVENTTARGET'] = visBtnName;
+interface OversigtPostResult {
+  data: FravaerPageData;
+  /** The Oversigt page Lectio answered with, for the caller's own checks. */
+  oversigtDoc: Document;
+}
+
+/**
+ * Post the Oversigt form (Lectio's own postback, read-only view state) and
+ * return the combined data it answers with. `prepare` edits the fields and
+ * sets `__EVENTTARGET`; returning false aborts before anything is sent.
+ */
+async function postOversigt(
+  prepare: (fields: Record<string, string>) => boolean,
+  action: string,
+): Promise<OversigtPostResult | null> {
+  const oversigtPath = window.location.pathname
+    .replace(/fravaerelev_fravaersaarsager/i, 'fravaerelev');
+  // Keep the query (elevid): the view must change for the student shown.
+  const oversigtUrl = new URL(oversigtPath + window.location.search, window.location.origin).href;
+
+  const formData = await oversigtFormFields(oversigtUrl);
+  if (!formData) return null;
   formData['__EVENTARGUMENT'] = '';
+  if (!prepare(formData)) return null;
 
   try {
     const response = await lectioFetch(oversigtUrl, {
@@ -809,9 +951,10 @@ export async function submitPeriodChange(
     const html = await response.text();
     const parser = new DOMParser();
     const oversigtDoc = parser.parseFromString(html, 'text/html');
+    if (isLoginDocument(oversigtDoc)) return null;
     const oversigtData = parseFravaerOverview(oversigtDoc);
 
-    // Cache fresh form fields from POST response for subsequent period changes
+    // Cache fresh form fields from POST response for subsequent postbacks
     cachedOversigtFields = extractFormFields(oversigtDoc);
 
     // Fetch fraværsårsager — this page has no period picker, so always returns all records.
@@ -838,21 +981,97 @@ export async function submitPeriodChange(
       // Continue without records; `sibling` marks the view as partial.
     }
 
+    const { startName, endName } = periodFieldNames(Object.keys(formData));
     return {
-      studentName: oversigtData.studentName || '',
-      period: { start, end },
-      holds: oversigtData.holds || [],
-      totals: oversigtData.totals || null,
-      records,
-      missingReasons,
-      warnings: oversigtData.warnings || [],
-      chartImageUrl: oversigtData.chartImageUrl || null,
-      sibling: assessFravaerSibling(aarsagerDoc, false),
+      oversigtDoc,
+      data: {
+        studentName: oversigtData.studentName || '',
+        period: oversigtData.period?.start || oversigtData.period?.end
+          ? oversigtData.period
+          : { start: formData[startName] ?? '', end: formData[endName] ?? '' },
+        holds: oversigtData.holds || [],
+        totals: oversigtData.totals || null,
+        records,
+        missingReasons,
+        warnings: oversigtData.warnings || [],
+        chartImageUrl: oversigtData.chartImageUrl || null,
+        sibling: assessFravaerSibling(aarsagerDoc, false),
+        viewOptions: oversigtData.viewOptions,
+        weeks: oversigtData.weeks ?? [],
+      },
     };
   } catch (err) {
-    captureException(err, undefined, { source: 'fravaer-parse', action: 'submit-period-change' });
+    captureException(err, undefined, { source: 'fravaer-parse', action });
     return null;
   }
+}
+
+/**
+ * Submit period change and return combined data for the new range.
+ */
+export async function submitPeriodChange(
+  start: string,
+  end: string
+): Promise<FravaerPageData | null> {
+  const result = await postOversigt((fields) => {
+    const { startName, endName, visBtnName } = periodFieldNames(Object.keys(fields));
+    fields[startName] = start;
+    fields[endName] = end;
+    fields['__EVENTTARGET'] = visBtnName;
+    return true;
+  }, 'submit-period-change');
+  if (!result) return null;
+  return { ...result.data, period: { start, end } };
+}
+
+/**
+ * Set the Oversigt form fields the way Lectio's own control would before its
+ * postback: a checkbox is posted as `on` or left out, the link only names its
+ * target. The period on screen is kept. False = nothing to send.
+ */
+export function prepareViewToggleFields(
+  fields: Record<string, string>,
+  key: FravaerViewOptionKey,
+  toggle: FravaerViewToggle,
+  next: boolean,
+  period: FravaerPeriod,
+): boolean {
+  if (toggle.checked === next || !toggle.target) return false;
+  if (key !== 'alleUger') {
+    if (next) fields[toggle.target] = 'on';
+    else delete fields[toggle.target];
+  }
+  if (period.start && period.end) {
+    const { startName, endName } = periodFieldNames(Object.keys(fields));
+    fields[startName] = period.start;
+    fields[endName] = period.end;
+  }
+  fields['__EVENTTARGET'] = toggle.target;
+  fields['__EVENTARGUMENT'] = '';
+  return true;
+}
+
+/**
+ * Switch one of Lectio's own Oversigt view options ("Vis detaljer", "Vis kun
+ * aktuelle", "Vis alle uger") with the same postback Lectio's control sends,
+ * keeping the period on screen. Read-only: it only changes what the page
+ * shows. Resolves to null when Lectio didn't answer with the option switched,
+ * so the caller can say "Kunne ikke skifte visning".
+ */
+export async function submitViewToggle(
+  key: FravaerViewOptionKey,
+  toggle: FravaerViewToggle,
+  next: boolean,
+  period: FravaerPeriod,
+): Promise<FravaerPageData | null> {
+  const result = await postOversigt(
+    (fields) => prepareViewToggleFields(fields, key, toggle, next, period),
+    `view-toggle-${key}`,
+  );
+  if (!result) return null;
+  // Lectio answered, but did the option really switch? Otherwise say so.
+  if (result.data.viewOptions?.[key]?.checked !== next) return null;
+  return result.data;
 }
 
 // ── Edit Reason ────────────────────────────────────────────────────────

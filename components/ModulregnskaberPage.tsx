@@ -7,6 +7,8 @@ import {
   fetchAllModulregnskaber,
   getCachedAllModulregnskaber,
   MODULREGNSKAB_FRESH_MS,
+  afvigelseInfo,
+  type AfvigelseInfo,
   type ModulregnskabData,
   type ModulregnskabRow,
 } from '@/lib/modulregnskab-fetch';
@@ -20,15 +22,8 @@ type Severity = 'positive' | 'on-track' | 'slight' | 'warn' | 'bad' | 'neutral';
 
 const AFVIGELSE_VISUAL_CLAMP = 20;
 
-function parseAfvigelse(raw: string): number | null {
-  if (!raw) return null;
-  const cleaned = raw.replace(/%/g, '').replace(',', '.').trim();
-  const n = Number(cleaned);
-  return Number.isFinite(n) ? n : null;
-}
-
-function afvigelseSeverity(raw: string): Severity {
-  const n = parseAfvigelse(raw);
+function afvigelseSeverity(info: AfvigelseInfo): Severity {
+  const n = info.value;
   if (n === null) return 'neutral';
   const abs = Math.abs(n);
   if (abs < 3) return 'on-track';
@@ -186,12 +181,16 @@ function HoldCard({ data }: { data: ModulregnskabData }) {
   const afholdt = (row?.undervisningAfholdt ?? 0) + (row?.andenAfholdt ?? 0);
   const planlagt = (row?.undervisningPlanlagt ?? 0) + (row?.andenPlanlagt ?? 0);
   const total = row?.total ?? afholdt + planlagt;
-  const norm = row?.norm ?? null;
-  const sev = afvigelseSeverity(row?.afvigelse ?? '');
-  const afvigelseNum = parseAfvigelse(row?.afvigelse ?? '');
-  const afvigelseDisplay = afvigelseNum === null
-    ? row?.afvigelse?.trim() || '–'
-    : formatSignedPercent(afvigelseNum);
+  const norm = row?.norm != null && row.norm > 0 ? row.norm : null;
+  const info = afvigelseInfo(row);
+  const sev = afvigelseSeverity(info);
+  const afvigelseNum = info.value;
+  const afvigelseDisplay = afvigelseNum === null ? '–' : formatSignedPercent(afvigelseNum);
+  const afvigelseHint = info.status === 'no-norm'
+    ? t('modulregnskaberPage.noNormHint')
+    : info.status === 'no-modules'
+      ? t('modulregnskaberPage.noModulesHint')
+      : t('modulregnskaberPage.deviationTitle');
 
   const Icon = afvigelseNum === null || sev === 'on-track'
     ? Minus
@@ -218,13 +217,13 @@ function HoldCard({ data }: { data: ModulregnskabData }) {
                 </p>
               )}
             </div>
-            {row?.afvigelse && (
+            {row && (
               <span
                 className={cn(
                   'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium tabular-nums shrink-0',
                   severityClasses[sev],
                 )}
-                title={t('modulregnskaberPage.deviationTitle')}
+                title={afvigelseHint}
               >
                 <Icon className="size-3" />
                 {afvigelseDisplay}
@@ -269,7 +268,7 @@ function HoldCard({ data }: { data: ModulregnskabData }) {
                     <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                       {t('modulregnskaberPage.labelAfvigelse')}
                     </span>
-                    {afvigelseNum !== null && (
+                    {afvigelseNum !== null ? (
                       <span
                         className="text-xs tabular-nums"
                         style={{ color: severityMarkerColor[sev] }}
@@ -280,12 +279,17 @@ function HoldCard({ data }: { data: ModulregnskabData }) {
                             ? t('modulregnskaberPage.ahead')
                             : t('modulregnskaberPage.behind')}
                       </span>
+                    ) : info.status !== 'no-data' && (
+                      <span className="truncate text-xs text-muted-foreground">
+                        {info.status === 'no-norm' ? t('modulregnskaberPage.noNormShort') : t('modulregnskaberPage.noModulesShort')}
+                      </span>
                     )}
                   </div>
                   <AfvigelseMeter value={afvigelseNum} severity={sev} />
                   <div className="mt-1.5 flex items-baseline justify-between text-xs tabular-nums">
                     <span
                       className="font-medium"
+                      title={afvigelseHint}
                       style={{
                         color: afvigelseNum === null
                           ? undefined
@@ -420,16 +424,14 @@ export function ModulregnskaberPage({ schoolId }: ModulregnskaberPageProps) {
       const planned = (r.undervisningPlanlagt ?? 0) + (r.andenPlanlagt ?? 0);
       afholdt += held;
       planlagt += planned;
-      norm += r.norm ?? 0;
-      const sev = afvigelseSeverity(r.afvigelse ?? '');
+      norm += r.norm != null && r.norm > 0 ? r.norm : 0;
+      const info = afvigelseInfo(r);
+      const sev = afvigelseSeverity(info);
       if (sev === 'warn' || sev === 'bad') warnings++;
-      const afv = parseAfvigelse(r.afvigelse ?? '');
-      if (afv !== null) {
-        const weight = r.norm ?? r.total ?? held + planned;
-        if (weight > 0) {
-          weightedAfvigelseSum += afv * weight;
-          afvigelseWeight += weight;
-        }
+      // Only holds with a real norm count; afvigelseInfo guarantees norm > 0.
+      if (info.value !== null && r.norm != null) {
+        weightedAfvigelseSum += info.value * r.norm;
+        afvigelseWeight += r.norm;
       }
     }
     const afvigelseAvg = afvigelseWeight > 0 ? weightedAfvigelseSum / afvigelseWeight : null;
@@ -511,7 +513,7 @@ export function ModulregnskaberPage({ schoolId }: ModulregnskaberPageProps) {
                 value={summary.afvigelseAvg}
               />
             ) : (
-              <SummaryStat label={t('modulregnskaberPage.labelAvgAfvigelse')} value={0} />
+              <SummaryStat label={t('modulregnskaberPage.labelAvgAfvigelse')} value="–" title={t('modulregnskaberPage.noAvgHint')} />
             )}
           </section>
 
@@ -529,9 +531,9 @@ export function ModulregnskaberPage({ schoolId }: ModulregnskaberPageProps) {
   );
 }
 
-function SummaryStat({ label, value }: { label: string; value: number }) {
+function SummaryStat({ label, value, title }: { label: string; value: number | string; title?: string }) {
   return (
-    <div className="rounded-xl border border-border/60 bg-card p-4">
+    <div className="rounded-xl border border-border/60 bg-card p-4" title={title}>
       <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
         {label}
       </dt>
