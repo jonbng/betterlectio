@@ -121,11 +121,12 @@ import { isExtensionContextInvalidatedError, isNonActionableSupabaseError } from
 import { safeGetManifest, safeRuntimeUrl } from "@/lib/safe-runtime";
 import { isBypassActive, disableBypass, getBypassRemainingMs } from "@/lib/bypass-redesigns";
 import { mountBypassSurvey, takePendingSurvey } from "@/lib/bypass-survey";
-import { ALL_PAGES_KEY, LAYOUT_KEY, getRemoteOverride, isRemoteNative, refreshRemoteConfigMirror } from "@/lib/remote-config";
+import { ALL_PAGES_KEY, LAYOUT_KEY, getRemoteLenient, getRemoteOverride, isRemoteNative, refreshRemoteConfigMirror, resolveLayoutOverride } from "@/lib/remote-config";
 import { checkBeskeder, checkBeskederThread, checkDokumenter, checkForside, checkFravaer, checkKarakterer, checkLektier, checkMembers, checkOpgaver, checkProfil, isPageHealthError } from "@/lib/page-health";
-import { reportPageFallback, showNativeFallbackPill, type FallbackSource } from "@/lib/native-fallback";
+import { hasShowAnywayOverride, reportPageFallback, setShowAnywayOverride, showNativeFallbackPill, type FallbackSource } from "@/lib/native-fallback";
 import { assertParsedPage, clearParsedPages, takeParsedPage, type GuardOptions } from "@/lib/parser-health";
 import { reportParserRun } from "@/lib/parser-telemetry";
+import { ParseRunTracker, type Degraded } from "@/lib/parse-run";
 import { watchCKEditorDarkMode } from "@/lib/ckeditor-dark";
 import { markAdaptiveActivityText } from "@/lib/activity-detail";
 import { t as tLocale } from "@/lib/i18n/t";
@@ -834,15 +835,62 @@ let injectGeneration = 0;
  * the native DOM is inert, so the restore becomes a real reload — the same
  * health-check/fallback path then runs as a full page load.
  */
-function fallBackToNative(page: string, source: FallbackSource, reason: string, message?: string | null) {
+function fallBackToNative(
+  page: string,
+  source: FallbackSource,
+  reason: string,
+  message?: string | null,
+  ruleId?: string | null,
+) {
   if (nativePages.has(page)) return;
   nativePages.add(page);
   const restore = injectedPages.get(page);
   injectedPages.delete(page);
-  showNativeFallbackPill(message);
-  reportPageFallback(page, source, reason);
+  // A failed health check may be our mistake: let the student override it
+  // for this tab (session-scoped). Remote kills and crashes get no button.
+  const showAnyway = source === 'contract' || source === 'guard'
+    ? () => {
+        setShowAnywayOverride(page);
+        // GET the same page (never re-submit a postback).
+        window.location.assign(window.location.href);
+      }
+    : undefined;
+  showNativeFallbackPill(message, { onShowAnyway: showAnyway });
+  reportPageFallback(page, source, reason, { ruleId });
   if (restore) restore();
   else if (document.documentElement.dataset.blInstantSwapped === '1') restoreNativePage([]);
+}
+
+/** A remote `native` rule matched `page`: skip/undo the redesign and report it. */
+function fallBackRemotely(page: string, override: { matchedKey: string | null; message: string | null; ruleId: string | null }) {
+  if (nativePages.has(page)) return;
+  const { source, reason } = parseRuns.remote(page, override.matchedKey);
+  fallBackToNative(page, source, reason, override.message, override.ruleId);
+}
+
+/**
+ * Health-check → outcome bookkeeping for parser_run, including the remote
+ * `lenient` rules and the session "Vis BetterLectio alligevel" override
+ * (lib/parse-run.ts). Reset on every new page view.
+ */
+const parseRuns = new ParseRunTracker({
+  assert: assertParsedPage,
+  takeRows: (page) => takeParsedPage(page)?.rows,
+  lenient: getRemoteLenient,
+  showAnyway: hasShowAnywayOverride,
+  report: reportParserRun,
+  log: (message) => console.info(message),
+});
+
+/** Injectors call this instead of `assertParsedPage` (see ParseRunTracker.check). */
+function checkParsedPage(
+  page: string,
+  result: Parameters<typeof assertParsedPage>[1],
+  rows: number,
+  guard?: GuardOptions,
+  layout?: string,
+): void {
+  parseRuns.check(page, result, rows, guard, layout);
 }
 
 /**
@@ -856,7 +904,7 @@ function safeInject(page: string, fn: () => unknown): Promise<unknown> | void {
   const override = getRemoteOverride(page);
   if (override.mode === 'native') {
     console.info(`[BetterLectio] ${page} set to native remotely (${override.matchedKey})`);
-    fallBackToNative(page, 'remote', `remote:${override.matchedKey ?? page}`, override.message);
+    fallBackRemotely(page, override);
     return;
   }
 
@@ -879,22 +927,17 @@ function safeInject(page: string, fn: () => unknown): Promise<unknown> | void {
     }
     if (isPageHealthError(err)) {
       console.warn(`[BetterLectio] ${page} parser health check failed (${err.reason}), showing native page`);
-      reportParserRun({ page, outcome: 'fallback', source: 'contract', reason: err.reason, rows: takeParsedPage(page)?.rows });
-      fallBackToNative(page, 'contract', err.reason);
-      return;
+    } else {
+      console.warn(`[BetterLectio] ${page} redesign failed, showing native page:`, err);
+      reportFailsafe(`inject:${page}`, err, { page_component: page });
     }
-    console.warn(`[BetterLectio] ${page} redesign failed, showing native page:`, err);
-    reportFailsafe(`inject:${page}`, err, { page_component: page });
-    const name = err instanceof Error ? err.name : typeof err;
-    const reason = `exception:${name}`.slice(0, 60);
-    reportParserRun({ page, outcome: 'fallback', source: 'exception', reason, rows: takeParsedPage(page)?.rows });
-    fallBackToNative(page, 'exception', reason);
+    const { source, reason } = parseRuns.failed(page, err);
+    fallBackToNative(page, source, reason);
   };
-  // A healthy parse that rendered without throwing: one sampled parser_run.
+  // Rendered without throwing: one parser_run (ok runs are sampled).
   const succeed = () => {
     if (generation !== injectGeneration) return;
-    const parsed = takeParsedPage(page);
-    if (parsed) reportParserRun({ page, outcome: 'ok', rows: parsed.rows });
+    parseRuns.succeeded(page);
   };
   try {
     const result = fn();
@@ -913,8 +956,13 @@ function safeInject(page: string, fn: () => unknown): Promise<unknown> | void {
  */
 function parserGuard(key: string, schoolId: string): GuardOptions | undefined {
   try {
-    const studentId = getCachedProfile()?.studentId ?? "";
-    return { key, scope: `${schoolId}:${studentId}`, storage: localStorage, root: document };
+    const viewerId = getCachedProfile()?.studentId ?? "";
+    // Scope by the student being *viewed* too: looking at another student's
+    // page must not compare against (or overwrite) the viewer's own counts.
+    const viewedRaw = new URLSearchParams(window.location.search).get("elevid") ?? "";
+    const viewedId = /^\d{1,20}$/.test(viewedRaw) ? viewedRaw : "";
+    const scope = viewedId && viewedId !== viewerId ? `${schoolId}:${viewerId}:${viewedId}` : `${schoolId}:${viewerId}`;
+    return { key, scope, storage: localStorage, root: document };
   } catch {
     return undefined;
   }
@@ -929,9 +977,7 @@ function revalidateRemoteConfig() {
     if (!config) return;
     for (const page of Array.from(injectedPages.keys())) {
       const override = getRemoteOverride(page);
-      if (override.mode === 'native') {
-        fallBackToNative(page, 'remote', `remote:${override.matchedKey ?? page}`, override.message);
-      }
+      if (override.mode === 'native') fallBackRemotely(page, override);
     }
   }).catch(() => {});
 }
@@ -972,11 +1018,13 @@ function initLayoutUnsafe() {
   // CSS layer-wrap from the same local mirror. Still revalidate so flipping
   // it back takes effect on the next navigation.
   revalidateRemoteConfig();
-  const layoutOverride = getRemoteOverride(LAYOUT_KEY);
+  // Follow hide-flash's decision for this page view (it already did or didn't
+  // wrap Lectio's CSS); the mirror may have changed since document_start.
+  const layoutOverride = resolveLayoutOverride(document.documentElement.dataset.blLayout, () => getRemoteOverride(LAYOUT_KEY));
   if (layoutOverride.mode === "native") {
     document.documentElement.classList.add("il-ready");
     showNativeFallbackPill(layoutOverride.message);
-    reportPageFallback(LAYOUT_KEY, "remote", `remote:${LAYOUT_KEY}`);
+    reportPageFallback(LAYOUT_KEY, "remote", `remote:${LAYOUT_KEY}`, { ruleId: layoutOverride.ruleId });
     return;
   }
 
@@ -1926,6 +1974,7 @@ function teardownPageGlobals() {
   injectedPages.clear();
   nativePages.clear();
   clearParsedPages();
+  parseRuns.reset();
   if (timeIndicatorIntervalId !== null) {
     window.clearInterval(timeIndicatorIntervalId);
     timeIndicatorIntervalId = null;
@@ -3099,7 +3148,7 @@ function injectForsideGreeting(schoolId: string) {
   // Parse the native cards first and check the health contract before
   // touching the DOM, so a failure leaves native Lectio untouched.
   const forsideCards = parseForsideCards();
-  assertParsedPage("forside", checkForside(document, forsideCards),
+  checkParsedPage("forside", checkForside(document, forsideCards),
     forsideCards.aktuelInfo.length + forsideCards.lektier.length + forsideCards.opgaver.length + forsideCards.beskeder.length);
 
   // Add body class for forside-specific CSS
@@ -3585,7 +3634,7 @@ function injectMembersPage(schoolId: string) {
 
   // Parse members from the existing table
   const members = parseMembersFromDOM();
-  assertParsedPage("members", checkMembers(document, members), members.length);
+  checkParsedPage("members", checkMembers(document, members), members.length);
   if (members.length === 0) {
     console.log("[BetterLectio] No members found on page");
     return;
@@ -3661,7 +3710,7 @@ function injectBeskederPage(schoolId: string) {
 
   // Default: thread list
   const data = parseBeskederFromDOM();
-  assertParsedPage("beskeder", checkBeskeder(document, data), data.threads.length);
+  checkParsedPage("beskeder", checkBeskeder(document, data), data.threads.length);
 
   const contentContainer = document.getElementById("il-lectio-content");
   if (!contentContainer) return;
@@ -3687,7 +3736,7 @@ function injectBeskederThreadView(schoolId: string) {
   trackFeatureUsed("beskeder_thread", { school_id: schoolId });
 
   const data = parseThreadFromDOM();
-  assertParsedPage("beskeder-thread", checkBeskederThread(document, data), data.messages.length);
+  checkParsedPage("beskeder-thread", checkBeskederThread(document, data), data.messages.length);
 
   const contentContainer = document.getElementById("il-lectio-content");
   if (!contentContainer) return;
@@ -3742,7 +3791,7 @@ function injectLektierPage(_schoolId: string) {
   trackFeatureUsed("lektier_page");
 
   const entries = parseLektierFromDOM();
-  assertParsedPage("lektier", checkLektier(document, entries), entries.length);
+  checkParsedPage("lektier", checkLektier(document, entries), entries.length);
 
   const contentContainer = document.getElementById("il-lectio-content");
   if (!contentContainer) return;
@@ -3770,7 +3819,7 @@ async function injectOpgaverPage(schoolId: string) {
   trackFeatureUsed("opgaver_page", { school_id: schoolId });
 
   const initialEntries = parseOpgaverFromDOM();
-  assertParsedPage("opgaver", checkOpgaver(document, initialEntries), initialEntries.length, parserGuard("opgaver", schoolId));
+  checkParsedPage("opgaver", checkOpgaver(document, initialEntries), initialEntries.length, parserGuard("opgaver", schoolId));
 
   const contentContainer = document.getElementById("il-lectio-content");
   if (!contentContainer) return;
@@ -3847,14 +3896,55 @@ async function injectFravaerPage(schoolId: string) {
   // puts the native fravær page back: it is right underneath and still works.
   const data = await fetchCombinedFravaerData();
   const isOversigt = /\/subnav\/fravaerelev\.aspx/i.test(window.location.pathname);
-  assertParsedPage(
+  const fravaerLayout = isOversigt ? "fravaer:oversigt" : "fravaer:aarsager";
+  checkParsedPage(
     "fravaer",
     checkFravaer(document, data, isOversigt),
     // Missing-reason rows are registrations too (moved out of `records`).
     isOversigt ? data.holds.length : data.records.length + data.missingReasons.length,
-    parserGuard(isOversigt ? "fravaer:oversigt" : "fravaer:aarsager", schoolId),
+    parserGuard(fravaerLayout, schoolId),
+    fravaerLayout,
   );
-  renderPage("fravaer", <FravaerPage data={data} schoolId={schoolId} />, fravaerContainer);
+  // The other fravær page is fetched; when it could not be fetched or failed
+  // its own contract, say so instead of showing its part as empty.
+  const sibling = fravaerSiblingState(data);
+  if (sibling) parseRuns.markDegraded("fravaer", sibling);
+  renderPage(
+    "fravaer",
+    <>
+      {sibling && <PartialDataNotice />}
+      <FravaerPage data={data} schoolId={schoolId} />
+    </>,
+    fravaerContainer,
+  );
+}
+
+/**
+ * Sibling state of the combined fravær data (`sibling: 'ok'|'missing'|'unhealthy'`
+ * plus an optional `siblingReason`), or null when the sibling is fine or the
+ * parser doesn't report it.
+ */
+function fravaerSiblingState(data: object): Degraded | null {
+  const { sibling, siblingReason } = data as { sibling?: unknown; siblingReason?: unknown };
+  if (sibling === "missing") return { check: "fravaer_sibling", kind: "sibling_missing", reason: "fravaer_sibling_missing" };
+  if (sibling === "unhealthy") {
+    const reason = typeof siblingReason === "string" && /^[a-z0-9_]{1,60}$/.test(siblingReason) ? siblingReason : "fravaer_sibling_unhealthy";
+    return { check: "fravaer_sibling", kind: "partial", reason };
+  }
+  return null;
+}
+
+/** Visible "some data is missing" notice above a page rendered from partial data. */
+function PartialDataNotice() {
+  return (
+    <div
+      role="status"
+      className="mb-3 flex items-center gap-2 rounded-lg border border-border bg-muted/60 px-3 py-2 text-sm text-muted-foreground"
+    >
+      <span aria-hidden="true" className="size-1.5 flex-none rounded-full bg-[oklch(0.75_0.15_75)]" />
+      Kunne ikke hente alle data. Nogle tal kan mangle – Lectios egen side viser det hele.
+    </div>
+  );
 }
 
 function injectModulregnskaberPage(schoolId: string) {
@@ -3891,7 +3981,7 @@ function injectKaraktererPage(schoolId: string) {
   trackFeatureUsed("karakterer_page");
 
   const data = parseKaraktererFromDOM();
-  assertParsedPage("karakterer", checkKarakterer(document, data), data.grades.length, parserGuard("karakterer", schoolId));
+  checkParsedPage("karakterer", checkKarakterer(document, data), data.grades.length, parserGuard("karakterer", schoolId));
   // Lectio's own "Fag" names settle ambiguous hold codes (e.g. `er`) and
   // name holds the subject dictionary does not know. Only the student's own
   // report: another student's subjects say nothing about this student.
@@ -3925,7 +4015,8 @@ function injectDokumenterPage(schoolId: string) {
   trackFeatureUsed("dokumenter_page", { school_id: schoolId });
 
   const pageData = parseDokumenterPage();
-  assertParsedPage("dokumenter", checkDokumenter(document, pageData), pageData.files.length);
+  // Files + folders: the root folder often has no files of its own.
+  checkParsedPage("dokumenter", checkDokumenter(document, pageData), pageData.files.length + pageData.folders.length);
 
   const viewedEntity = getViewedEntityId();
   const viewingOtherStudentDocs =
@@ -3969,7 +4060,7 @@ function injectProfilPage(schoolId: string) {
   trackFeatureUsed("profil_page", { school_id: schoolId });
 
   const data = parseProfilFromDOM();
-  assertParsedPage("profil", checkProfil(data), [data.firstName, data.lastName, data.email].filter(Boolean).length);
+  checkParsedPage("profil", checkProfil(data), [data.firstName, data.lastName, data.email].filter(Boolean).length);
 
   const contentContainer = document.getElementById("il-lectio-content");
   if (!contentContainer) return;

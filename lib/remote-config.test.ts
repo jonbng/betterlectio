@@ -56,7 +56,7 @@ describe('resolveOverride', () => {
   });
   test('exact native rule wins', () => {
     const r = resolveOverride(config(rule({ message: 'Hej' })), 'opgaver', ctx);
-    assert.deepEqual(r, { mode: 'native', message: 'Hej', matchedKey: 'opgaver' });
+    assert.deepEqual(r, { mode: 'native', message: 'Hej', matchedKey: 'opgaver', ruleId: null });
   });
   test('enabled rows do nothing', () => {
     assert.equal(resolveOverride(config(rule({ mode: 'enabled' })), 'opgaver', ctx).mode, 'enabled');
@@ -116,9 +116,14 @@ describe('fetchRemoteConfig', () => {
     const res = await fetchRemoteConfig('https://x.supabase.co', 'k', fakeFetch(200, { rules: [rule({})] }));
     assert.equal(res.kind, 'ok');
   });
-  test('treats a missing RPC as "nothing configured"', async () => {
-    assert.equal((await fetchRemoteConfig('https://x', 'k', fakeFetch(404, ''))).kind, 'missing');
+  test('treats a missing RPC (PGRST202) as "nothing configured"', async () => {
+    assert.equal((await fetchRemoteConfig('https://x', 'k', fakeFetch(404, '{"code":"PGRST202","message":"Could not find the function"}'))).kind, 'missing');
     assert.equal((await fetchRemoteConfig('https://x', 'k', fakeFetch(400, '{"code":"PGRST202"}'))).kind, 'missing');
+  });
+  test('a bare 404 (gateway, proxy) is an error, not "missing"', async () => {
+    assert.equal((await fetchRemoteConfig('https://x', 'k', fakeFetch(404, ''))).kind, 'error');
+    assert.equal((await fetchRemoteConfig('https://x', 'k', fakeFetch(404, '<html>Not Found</html>'))).kind, 'error');
+    assert.equal((await fetchRemoteConfig('https://x', 'k', fakeFetch(404, '{"code":"PGRST116"}'))).kind, 'error');
   });
   test('server and network errors are errors', async () => {
     assert.equal((await fetchRemoteConfig('https://x', 'k', fakeFetch(500, 'boom'))).kind, 'error');
@@ -137,6 +142,7 @@ describe('fetchRemoteConfig', () => {
     assert.equal(seen!.init?.method, 'GET');
     assert.equal(seen!.init?.credentials, 'omit');
     assert.equal((seen!.init?.headers as Record<string, string>).apikey, 'pub');
+    assert.equal(seen!.init?.cache, 'no-cache');
   });
 });
 

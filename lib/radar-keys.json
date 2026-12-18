@@ -1,0 +1,611 @@
+{
+  "schema": 1,
+  "generatedBy": "bun run tools/write-radar-keys.ts (from lib/radar-keys.ts)",
+  "protocol": {
+    "rules2SinceVersion": "0.0.51",
+    "lenientSinceVersion": "0.0.51",
+    "capabilities": [
+      "versions",
+      "browsers",
+      "schools",
+      "lenient",
+      "platform",
+      "expires"
+    ]
+  },
+  "keys": [
+    {
+      "key": "layout",
+      "kind": "layout",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "exactOnly": true,
+      "description": "Whole redesign off (like bypass), shell included"
+    },
+    {
+      "key": "*",
+      "kind": "wildcard",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Every redesigned page and enhancement step; shell stays"
+    },
+    {
+      "key": "forside",
+      "kind": "page",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Forside dashboard"
+    },
+    {
+      "key": "findskema",
+      "kind": "page",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "FindSkema search page"
+    },
+    {
+      "key": "modulregnskaber",
+      "kind": "page",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Modulregnskaber page"
+    },
+    {
+      "key": "lokaler",
+      "kind": "page",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Lokaler page"
+    },
+    {
+      "key": "members",
+      "kind": "page",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Hold/klasse members page"
+    },
+    {
+      "key": "lektier",
+      "kind": "page",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Lektier page"
+    },
+    {
+      "key": "opgaver",
+      "kind": "page",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Opgaver page"
+    },
+    {
+      "key": "beskeder",
+      "kind": "page",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "All Beskeder pages (list, thread, compose)"
+    },
+    {
+      "key": "beskeder-thread",
+      "kind": "page",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Beskeder thread view only"
+    },
+    {
+      "key": "beskeder-compose",
+      "kind": "page",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Beskeder compose only"
+    },
+    {
+      "key": "fravaer",
+      "kind": "page",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Fravær (both tabs)"
+    },
+    {
+      "key": "karakterer",
+      "kind": "page",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Karakterer page"
+    },
+    {
+      "key": "dokumenter",
+      "kind": "page",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Dokumenter page"
+    },
+    {
+      "key": "profil",
+      "kind": "page",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Own profile editor"
+    },
+    {
+      "key": "viewing-header",
+      "kind": "page",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Header when viewing another schedule"
+    },
+    {
+      "key": "schedule",
+      "kind": "feature",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "All SkemaNy enhancements (and schedule offline copy)"
+    },
+    {
+      "key": "notifications",
+      "kind": "feature",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "exactOnly": true,
+      "description": "Change-notification poller (own Lectio traffic)"
+    },
+    {
+      "key": "calendarFeed",
+      "kind": "feature",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "exactOnly": true,
+      "description": "Calendar feed week sync (own Lectio traffic)"
+    },
+    {
+      "key": "scheduleCompare",
+      "kind": "feature",
+      "sinceVersion": "0.0.51",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Schedule compare (exact key or schedule)"
+    },
+    {
+      "key": "offlineCopy",
+      "kind": "step",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Last good copy (exact key stops the feature, * only the step)"
+    },
+    {
+      "key": "scheduleAbsence",
+      "kind": "step",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Fravær chips on schedule bricks"
+    },
+    {
+      "key": "injectDeadlineBricks",
+      "kind": "step",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Assignment deadline bricks on the schedule"
+    },
+    {
+      "key": "installInstantNavigation",
+      "kind": "step",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Instant navigation (beta)"
+    },
+    {
+      "key": "initPreloading",
+      "kind": "step",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Skema warm-up and hover prefetch"
+    },
+    {
+      "key": "recordSchoolDays",
+      "kind": "step",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Record lesson counts per day (I aften)"
+    },
+    {
+      "key": "mergeReplacedBricks",
+      "kind": "step",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Merge replaced schedule bricks"
+    },
+    {
+      "key": "hideHolds",
+      "kind": "step",
+      "sinceVersion": "0.0.51",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Hidden holds on the schedule"
+    },
+    {
+      "key": "layoutOverlappingBricks",
+      "kind": "step",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Overlapping brick layout"
+    },
+    {
+      "key": "enhanceScheduleBricks",
+      "kind": "step",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Redesigned schedule bricks"
+    },
+    {
+      "key": "initBrickTooltips",
+      "kind": "step",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Brick hover tooltips"
+    },
+    {
+      "key": "enhanceProeveholdPage",
+      "kind": "step",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Prøvehold page polish"
+    },
+    {
+      "key": "nativeSubnav",
+      "kind": "step",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Lectio second-row tabs in the sidebar layout"
+    },
+    {
+      "key": "schoolYearBanner",
+      "kind": "step",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Other-school-year banner"
+    },
+    {
+      "key": "observeTitleChanges",
+      "kind": "step",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Page title cleanup"
+    },
+    {
+      "key": "injectScheduleColgroup",
+      "kind": "step",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Schedule column widths"
+    },
+    {
+      "key": "cleanUpModuleLabels",
+      "kind": "step",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Schedule module labels"
+    },
+    {
+      "key": "addExtendedHourMarks",
+      "kind": "step",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Evening hour marks"
+    },
+    {
+      "key": "injectTodayButton",
+      "kind": "step",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Schedule \"I dag\" button"
+    },
+    {
+      "key": "injectScheduleToolbar",
+      "kind": "step",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Schedule toolbar"
+    },
+    {
+      "key": "enhanceDayNotes",
+      "kind": "step",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Dagsbemærkninger"
+    },
+    {
+      "key": "setupWeekendCollapse",
+      "kind": "step",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Weekend column collapse"
+    },
+    {
+      "key": "highlightTodayInSchedule",
+      "kind": "step",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Today highlight"
+    },
+    {
+      "key": "injectCurrentTimeIndicator",
+      "kind": "step",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Current-time line"
+    },
+    {
+      "key": "scheduleExtras",
+      "kind": "step",
+      "sinceVersion": "0.0.51",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Own-schedule extras (hide holds, gaps, workload, compare)"
+    },
+    {
+      "key": "removeActivityTitleTooltip",
+      "kind": "step",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Remove native activity title tooltip"
+    },
+    {
+      "key": "initCKEditorDarkMode",
+      "kind": "step",
+      "sinceVersion": "0.0.50",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "CKEditor dark mode"
+    },
+    {
+      "key": "contract:forside",
+      "kind": "contract",
+      "sinceVersion": "0.0.51",
+      "modes": [
+        "lenient",
+        "enabled"
+      ],
+      "exactOnly": true,
+      "description": "Render forside even when its health contract fails (append :<reason> or :<check> to narrow)"
+    },
+    {
+      "key": "contract:members",
+      "kind": "contract",
+      "sinceVersion": "0.0.51",
+      "modes": [
+        "lenient",
+        "enabled"
+      ],
+      "exactOnly": true,
+      "description": "Render members even when its health contract fails (append :<reason> or :<check> to narrow)"
+    },
+    {
+      "key": "contract:beskeder",
+      "kind": "contract",
+      "sinceVersion": "0.0.51",
+      "modes": [
+        "lenient",
+        "enabled"
+      ],
+      "exactOnly": true,
+      "description": "Render beskeder even when its health contract fails (append :<reason> or :<check> to narrow)"
+    },
+    {
+      "key": "contract:beskeder-thread",
+      "kind": "contract",
+      "sinceVersion": "0.0.51",
+      "modes": [
+        "lenient",
+        "enabled"
+      ],
+      "exactOnly": true,
+      "description": "Render beskeder-thread even when its health contract fails (append :<reason> or :<check> to narrow)"
+    },
+    {
+      "key": "contract:lektier",
+      "kind": "contract",
+      "sinceVersion": "0.0.51",
+      "modes": [
+        "lenient",
+        "enabled"
+      ],
+      "exactOnly": true,
+      "description": "Render lektier even when its health contract fails (append :<reason> or :<check> to narrow)"
+    },
+    {
+      "key": "contract:opgaver",
+      "kind": "contract",
+      "sinceVersion": "0.0.51",
+      "modes": [
+        "lenient",
+        "enabled"
+      ],
+      "exactOnly": true,
+      "description": "Render opgaver even when its health contract fails (append :<reason> or :<check> to narrow)"
+    },
+    {
+      "key": "contract:fravaer",
+      "kind": "contract",
+      "sinceVersion": "0.0.51",
+      "modes": [
+        "lenient",
+        "enabled"
+      ],
+      "exactOnly": true,
+      "description": "Render fravaer even when its health contract fails (append :<reason> or :<check> to narrow)"
+    },
+    {
+      "key": "contract:karakterer",
+      "kind": "contract",
+      "sinceVersion": "0.0.51",
+      "modes": [
+        "lenient",
+        "enabled"
+      ],
+      "exactOnly": true,
+      "description": "Render karakterer even when its health contract fails (append :<reason> or :<check> to narrow)"
+    },
+    {
+      "key": "contract:dokumenter",
+      "kind": "contract",
+      "sinceVersion": "0.0.51",
+      "modes": [
+        "lenient",
+        "enabled"
+      ],
+      "exactOnly": true,
+      "description": "Render dokumenter even when its health contract fails (append :<reason> or :<check> to narrow)"
+    },
+    {
+      "key": "contract:profil",
+      "kind": "contract",
+      "sinceVersion": "0.0.51",
+      "modes": [
+        "lenient",
+        "enabled"
+      ],
+      "exactOnly": true,
+      "description": "Render profil even when its health contract fails (append :<reason> or :<check> to narrow)"
+    }
+  ]
+}

@@ -1442,6 +1442,19 @@ export default defineBackground(() => {
     return true;
   });
 
+  // Remote kill switch: refresh on browser start and on install/update, so the
+  // first Lectio page of the day already sees current rules.
+  try {
+    browser.runtime.onStartup.addListener(() => {
+      void getRemoteConfigCache().catch(() => {});
+    });
+    browser.runtime.onInstalled.addListener(() => {
+      void getRemoteConfigCache().catch(() => {});
+    });
+  } catch {
+    // Non-critical: content scripts still ask on every page load.
+  }
+
   // Remote kill switch config for content scripts (stale-while-revalidate).
   browser.runtime.onMessage.addListener((message: any, _sender: any, sendResponse: (response?: any) => void) => {
     if (message?.type !== 'bl-remote-config:get') return false;
