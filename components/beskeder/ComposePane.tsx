@@ -158,12 +158,17 @@ function ComposeView({
   const [kladdeId] = useState(() => kladde?.id ?? newKladdeId());
   const subjectRef = useRef(subject);
   subjectRef.current = subject;
+  const noReplyRef = useRef(noReply);
+  noReplyRef.current = noReply;
   const editorSyncRef = useRef<(() => string) | null>(null);
   const recipientInputRef = useRef<HTMLInputElement>(null);
   const subjectInputRef = useRef<HTMLInputElement>(null);
   const paneRef = useRef<HTMLDivElement>(null);
-  const currentBody = useCallback(() => editorSyncRef.current?.() ?? body, [body]);
-  const draftFields = useCallback((): ComposeDraftFields => ({ subject: subjectRef.current, body: currentBody(), noReply }), [currentBody, noReply]);
+  const bodyRef = useRef(body);
+  bodyRef.current = body;
+  const currentBody = useCallback(() => editorSyncRef.current?.() ?? bodyRef.current, []);
+  /** What the user typed, kept in every compose postback (refs: never stale in queued writes). */
+  const draftFields = useCallback((): ComposeDraftFields => ({ subject: subjectRef.current, body: currentBody(), noReply: noReplyRef.current }), [currentBody]);
 
   const composeDraft = useComposeDraft({
     initialTitle: initialView.subject,
@@ -346,7 +351,7 @@ function ComposeView({
       const contextIds = chips.filter((c) => !c.pending).map((c) => c.contextId);
       const signature = shouldSkipSignature(docRef.current.doc, contextIds) ? '' : BETTERLECTIO_SIGNATURE;
       const result = await runWrite((current) => sendNewMessage(ctx, current, {
-        subject: subjectRef.current, body: finalBody, noReply, signature, force,
+        subject: subjectRef.current, body: finalBody, noReply: noReplyRef.current, signature, force,
       }));
       if (result.kind === 'sent' || result.kind === 'already_sent') {
         void clearComposeDraft();
