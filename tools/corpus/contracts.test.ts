@@ -543,6 +543,23 @@ describe('adversarial mutations of real pages', () => {
     }
   }
 
+  // Lectio leaves a card out entirely (island and block gone). The parser
+  // reads nothing for that card, and the anchor-free route must not borrow
+  // rows from other islands (Registreringer's fravær bullet is not Aktuel).
+  for (const entry of realEntries('forside')) {
+    for (const [card, { island, block }] of Object.entries(FORSIDE_CARDS)) {
+      test(`${entry.fixture}: ${card} card left out stays healthy`, async () => {
+        const doc = load(entry.fixture);
+        doc.getElementById(island)?.remove();
+        doc.getElementById(block)?.remove();
+        expect(doc.getElementById(island)).toBeNull();
+        expect(doc.getElementById(block)).toBeNull();
+        const after = await PAGES.forside.run(doc, doc.documentElement.outerHTML);
+        expect(after.health).toEqual({ ok: true });
+      });
+    }
+  }
+
   test('every page has at least 4 mutations that break its parser and are caught', () => {
     for (const page of Object.keys(PAGES)) {
       if (!realEntries(page).length) continue;
