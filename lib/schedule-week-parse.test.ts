@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { parseHTML } from 'linkedom';
 import {
+  assignWeekKeys,
+  baseLessonKey,
   parseFetchedWeek,
   parseLessonTooltip,
   parseScheduleWeek,
@@ -53,6 +55,7 @@ describe('parseLessonTooltip (iOS parity)', () => {
       notes: 'Husk lommeregner',
       homework: '- Læs s. 10\n- Opgave 3',
       isAllDay: false,
+      spanStartDate: null,
     });
   });
 
@@ -103,13 +106,14 @@ describe('parseScheduleWeek', () => {
       ['', '', '', '<a class="s2skemabrik" href="#" data-tooltip="Juleafslutning&#10;17/12-2026 Hele dagen"></a>'],
     )), '123');
 
+    // Page order: the all-day info row sits above the grid.
     expect(lessons.map((l) => [l.lesson_key.slice(0, 4), l.lesson_date, l.start_time, l.status, l.title])).toEqual([
+      ['ADb', '2026-12-17', '', 'normal', 'Juleafslutning'].map((v, i) => (i === 0 ? expect.stringMatching(/^AD/) : v)),
       ['ABS1', '2026-12-14', '08:10', 'normal', '1x MA'],
       ['ABS2', '2026-12-15', '10:00', 'cancelled', '1x DA'],
       ['ABS3', '2026-12-16', '12:00', 'changed', '1x EN'],
-      ['ADb', '2026-12-17', '', 'normal', 'Juleafslutning'].map((v, i) => (i === 0 ? expect.stringMatching(/^AD/) : v)),
     ].map((row) => row as unknown[]));
-    const allDay = lessons[3];
+    const allDay = lessons[0];
     expect(allDay.lesson_key).toMatch(/^AD[0-9a-f]{32}$/);
     expect(allDay.end_time).toBe('');
   });
@@ -140,6 +144,61 @@ describe('parseScheduleWeek', () => {
         + brick({ brikid: 'ABS5', tooltip: 'Hold: 1x MA' }),
     ])), '123');
     expect(lessons.map((l) => l.lesson_key)).toEqual(['ABS1']);
+  });
+
+  test('a multi-day brick gets one row per day, clipped, with unique keys', async () => {
+    const tip = 'Studietur\n14/12-2026 08:00 til 16/12-2026 16:00\nHold: 2x';
+    const lessons = await parseScheduleWeek(doc(week([
+      brick({ brikid: 'ABS7', tooltip: tip }),
+      brick({ brikid: 'ABS7', tooltip: tip }),
+      brick({ brikid: 'ABS7', tooltip: tip }),
+    ])), '123');
+    expect(lessons.map((l) => [l.lesson_key, l.lesson_date, l.start_time, l.end_time])).toEqual([
+      ['ABS7', '2026-12-14', '08:00', '23:59'],
+      ['ABS7@2026-12-15', '2026-12-15', '', ''],
+      ['ABS7@2026-12-16', '2026-12-16', '00:00', '16:00'],
+    ]);
+    // sync_student_week rejects a payload with a repeated key.
+    expect(new Set(lessons.map((l) => l.lesson_key)).size).toBe(lessons.length);
+    expect(lessons.map((l) => baseLessonKey(l.lesson_key))).toEqual(['ABS7', 'ABS7', 'ABS7']);
+  });
+
+  test('a brick that started last week keeps its plain key out of this week', async () => {
+    const tip = 'Lejrskole\n11/12-2026 08:00 til 15/12-2026 12:00\nHold: 2x';
+    const lessons = await parseScheduleWeek(doc(week([
+      brick({ brikid: 'ABS8', tooltip: tip }),
+      brick({ brikid: 'ABS8', tooltip: tip }),
+    ])), '123');
+    expect(lessons.map((l) => [l.lesson_key, l.lesson_date, l.start_time, l.end_time])).toEqual([
+      ['ABS8@2026-12-14', '2026-12-14', '', ''],
+      ['ABS8@2026-12-15', '2026-12-15', '00:00', '12:00'],
+    ]);
+  });
+});
+
+describe('assignWeekKeys', () => {
+  const row = (key: string, date: string, spanStartDate: string | null = null) => ({
+    lesson: {
+      lesson_key: key, lesson_date: date, start_time: '', end_time: '', title: 't',
+      teacher: null, room: null, status: 'normal' as const, notes: null, homework: null,
+    },
+    spanStartDate,
+  });
+
+  test('single-day lessons keep their keys', () => {
+    expect(assignWeekKeys([row('A', '2026-12-14', '2026-12-14'), row('B', '2026-12-15')]).map((l) => l.lesson_key))
+      .toEqual(['A', 'B']);
+  });
+
+  test('repeated all-day chips without a range: earliest day keeps the key, regardless of order', () => {
+    expect(assignWeekKeys([row('C', '2026-12-16'), row('C', '2026-12-15')]).map((l) => l.lesson_key))
+      .toEqual(['C@2026-12-16', 'C']);
+  });
+
+  test('baseLessonKey only strips a trailing @date', () => {
+    expect(baseLessonKey('ABS1@2026-12-15')).toBe('ABS1');
+    expect(baseLessonKey('ABS1')).toBe('ABS1');
+    expect(baseLessonKey('AD@x')).toBe('AD@x');
   });
 });
 

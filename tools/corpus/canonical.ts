@@ -8,7 +8,7 @@
 import { parseHTML } from 'linkedom';
 import { parseFravaerOverview, parseFravaersaarsager, type FravaerRecord } from '../../lib/fravaer-parse';
 import { parseKaraktererFromDOM } from '../../lib/karakterer-parser';
-import { parseScheduleWeek } from '../../lib/schedule-week-parse';
+import { baseLessonKey, parseScheduleWeek } from '../../lib/schedule-week-parse';
 import { parseOpgaveRowsFromDOM } from '../../lib/opgaver-parser';
 import { parseFoldersFromDOM, parseThreadsFromDOM, type BeskedFolder, type PersonRef } from '../../lib/beskeder-parser';
 import { parseLektierFromDOM } from '../../components/LektierPage';
@@ -154,7 +154,9 @@ async function scheduleWeek(html: string) {
     days,
     lessons: lessons
       .map((l) => ({
-        key: l.lesson_key,
+        // Week rows of a multi-day brick carry `<key>@<date>` after the first
+        // day (unique keys for sync_student_week); the model keeps the brick key.
+        key: baseLessonKey(l.lesson_key),
         date: l.lesson_date,
         start: s(l.start_time),
         end: s(l.end_time),

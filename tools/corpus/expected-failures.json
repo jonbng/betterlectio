@@ -1,5 +1,3 @@
 {
-  "$comment": "Fixtures whose golden differs from this extension's output on purpose. Each needs a reason. An entry that starts passing fails the test: remove it then.",
-  "fixtures/schedule-week/24.031-real-multiday.html": "multi-day bricks: extension's week parser drops them (time regex needs HH:mm til HH:mm) and dedupes per lesson key",
-  "fixtures/schedule-week/24.092-synthetic-edge.html": "multi-day bricks: extension's week parser drops them (time regex needs HH:mm til HH:mm) and dedupes per lesson key"
+  "$comment": "Fixtures whose golden differs from this extension's output on purpose. Each needs a reason. An entry that starts passing fails the test: remove it then."
 }

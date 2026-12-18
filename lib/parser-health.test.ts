@@ -1,21 +1,27 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { DOMParser } from 'linkedom';
-import { isPageHealthError } from './page-health';
+import { isPageHealthError, unhealthy } from './page-health';
 import {
   BROAD_CONTENT_MIN_ROWS,
+  GUARD_STRIKES_TO_ACCEPT,
   LAST_ROWS_MAX_AGE_MS,
   PARSER_RUN_OK_SAMPLE_RATE,
   assertParsedPage,
   broadNativeRows,
   checkWasNonEmpty,
   decideParserRun,
+  lastParserGuardDecision,
   lectioVersionFromDocument,
+  localDay,
+  parserGuardScope,
+  readGuardStrikes,
   readLastRows,
   rowCountBucket,
   sampleFraction,
   schoolIdFromPath,
   takeParsedPage,
+  viewedElevIdFromSearch,
   type KeyValueStore,
 } from './parser-health';
 
@@ -98,7 +104,7 @@ describe('was-non-empty guard', () => {
 
   test('a failing contract still throws its own reason', () => {
     assert.throws(
-      () => assertParsedPage('opgaver', { ok: false, reason: 'opgaver_empty' }, 0),
+      () => assertParsedPage('opgaver', unhealthy('opgaver_empty', 3), 0),
       (err) => isPageHealthError(err) && err.reason === 'opgaver_empty',
     );
   });
@@ -126,5 +132,141 @@ describe('decideParserRun', () => {
     const fresh = memoryStore();
     assert.deepEqual(decideParserRun({ ...base, outcome: 'ok', distinctId: inSample }, fresh), { sampleRate: PARSER_RUN_OK_SAMPLE_RATE });
     assert.equal(decideParserRun({ ...base, outcome: 'ok', distinctId: inSample }, fresh), null);
+  });
+});
+
+describe('was-non-empty guard: anchors and strikes (F5)', () => {
+  const HOUR = 60 * 60 * 1000;
+  const DAY = 24 * HOUR;
+  // Local noon, so "+1 day" is always a different local calendar day.
+  const T0 = new Date(2026, 11, 1, 12).getTime();
+  const content = () => doc(`<div id="masterContent">${table(8)}</div>`);
+  const KEY = 'opgaver';
+  const SCOPE = '94:1';
+  const STORE_KEY = `${SCOPE}:${KEY}`;
+
+  function seeded(lastRows = 5) {
+    const storage = memoryStore();
+    assertParsedPage(KEY, { ok: true }, lastRows, { key: KEY, scope: SCOPE, storage, root: doc(''), now: T0 - DAY });
+    return storage;
+  }
+
+  const visit = (storage: KeyValueStore, now: number, extra: { anchorFound?: boolean; root?: Document } = {}) => {
+    try {
+      assertParsedPage(KEY, { ok: true }, 0, { key: KEY, scope: SCOPE, storage, root: extra.root ?? content(), now, anchorFound: extra.anchorFound });
+      return null;
+    } catch (err) {
+      if (isPageHealthError(err)) return err;
+      throw err;
+    }
+  };
+
+  test('anchorFound=true never fires, even with lots of content and a big memory', () => {
+    const storage = seeded(40);
+    assert.equal(visit(storage, T0, { anchorFound: true }), null);
+    assert.equal(lastParserGuardDecision(), 'anchor_present');
+    // The trusted 0 becomes the memory.
+    assert.equal(readLastRows(storage, STORE_KEY, T0), 0);
+  });
+
+  test('anchorFound=false fires with a structured was_nonempty failure', () => {
+    const err = visit(seeded(), T0, { anchorFound: false });
+    assert.ok(err);
+    assert.equal(err.reason, 'opgaver_was_nonempty');
+    assert.equal(err.check, 'opgaver');
+    assert.equal(err.kind, 'was_nonempty');
+    assert.equal(err.nativeRows, 8);
+    assert.equal(lastParserGuardDecision(), 'fired');
+  });
+
+  test('omitted anchorFound is looked up from the registered anchors on the page', () => {
+    const withAnchor = doc(`<div id="masterContent"><table id="s_m_Content_Content_ExerciseGV"><tr><th>Opgavetitel</th></tr></table>${table(8)}</div>`);
+    assert.equal(visit(seeded(), T0, { root: withAnchor }), null);
+    assert.equal(lastParserGuardDecision(), 'anchor_present');
+    assert.equal(visit(seeded(), T0)?.reason, 'opgaver_was_nonempty');
+  });
+
+  test(`accepts a legit 0 after ${GUARD_STRIKES_TO_ACCEPT} guard-only failures on different days`, () => {
+    const storage = seeded(5);
+    assert.equal(visit(storage, T0)?.reason, 'opgaver_was_nonempty');
+    // Same day again: still fails, but it is the same strike.
+    assert.equal(visit(storage, T0 + 2 * HOUR)?.reason, 'opgaver_was_nonempty');
+    assert.deepEqual(readGuardStrikes(storage, STORE_KEY, T0 + 2 * HOUR), [localDay(T0)]);
+    // A strike never overwrites the last good count.
+    assert.equal(readLastRows(storage, STORE_KEY, T0), 5);
+
+    assert.equal(visit(storage, T0 + DAY)?.reason, 'opgaver_was_nonempty');
+    assert.deepEqual(readGuardStrikes(storage, STORE_KEY, T0 + DAY), [localDay(T0), localDay(T0 + DAY)]);
+
+    // Third day: two earlier days failed, so 0 is the new normal.
+    assert.equal(visit(storage, T0 + 2 * DAY), null);
+    assert.equal(lastParserGuardDecision(), 'accepted_zero');
+    assert.equal(readLastRows(storage, STORE_KEY, T0 + 2 * DAY), 0);
+    assert.deepEqual(readGuardStrikes(storage, STORE_KEY, T0 + 2 * DAY), []);
+    // And it stays accepted (memory is now 0, the guard can't fire).
+    assert.equal(visit(storage, T0 + 3 * DAY), null);
+    assert.equal(lastParserGuardDecision(), 'remembered');
+  });
+
+  test('a healthy non-empty visit in between clears the strikes', () => {
+    const storage = seeded(5);
+    assert.ok(visit(storage, T0));
+    assertParsedPage(KEY, { ok: true }, 4, { key: KEY, scope: SCOPE, storage, root: content(), now: T0 + DAY });
+    assert.deepEqual(readGuardStrikes(storage, STORE_KEY, T0 + DAY), []);
+    assert.ok(visit(storage, T0 + 2 * DAY));
+    assert.ok(visit(storage, T0 + 3 * DAY));
+    assert.equal(visit(storage, T0 + 4 * DAY), null);
+  });
+
+  test('a failing contract leaves memory and strikes untouched', () => {
+    const storage = seeded(5);
+    assert.throws(() => assertParsedPage(KEY, unhealthy('opgaver_empty', 9), 0, { key: KEY, scope: SCOPE, storage, root: content(), now: T0 }));
+    assert.equal(lastParserGuardDecision(), 'contract_failed');
+    assert.equal(readLastRows(storage, STORE_KEY, T0), 5);
+    assert.deepEqual(readGuardStrikes(storage, STORE_KEY, T0), []);
+  });
+
+  test('corrupt strike data is ignored', () => {
+    const storage = memoryStore();
+    storage.setItem('bl-parser-last-rows-v1', JSON.stringify({ [STORE_KEY]: { n: 5, at: T0 - DAY, strikes: 'nope' } }));
+    assert.deepEqual(readGuardStrikes(storage, STORE_KEY, T0), []);
+    assert.equal(visit(storage, T0)?.reason, 'opgaver_was_nonempty');
+  });
+});
+
+describe('guard scope takes the viewed elevid', () => {
+  test('own pages keep the original school:viewer scope', () => {
+    assert.equal(parserGuardScope({ schoolId: '94', viewerId: '123' }), '94:123');
+    assert.equal(parserGuardScope({ schoolId: '94', viewerId: '123', viewedElevId: '123' }), '94:123');
+    assert.equal(parserGuardScope({ schoolId: '94', viewerId: '123', viewedElevId: null }), '94:123');
+  });
+
+  test('another student gets their own memory', () => {
+    assert.equal(parserGuardScope({ schoolId: '94', viewerId: '123', viewedElevId: '456' }), '94:123:e456');
+    assert.notEqual(
+      parserGuardScope({ schoolId: '94', viewerId: '123', viewedElevId: '456' }),
+      parserGuardScope({ schoolId: '94', viewerId: '123', viewedElevId: '789' }),
+    );
+  });
+
+  test("one student's empty page is never compared with another's full one", () => {
+    const storage = memoryStore();
+    const now = new Date(2026, 11, 1, 12).getTime();
+    const full = doc(`<div id="masterContent">${table(8)}</div>`);
+    const a = parserGuardScope({ schoolId: '94', viewerId: '1', viewedElevId: '456' });
+    const b = parserGuardScope({ schoolId: '94', viewerId: '1', viewedElevId: '789' });
+    assertParsedPage('opgaver', { ok: true }, 9, { key: 'opgaver', scope: a, storage, root: full, now });
+    assert.doesNotThrow(() => assertParsedPage('opgaver', { ok: true }, 0, { key: 'opgaver', scope: b, storage, root: full, now }));
+    assert.throws(() => assertParsedPage('opgaver', { ok: true }, 0, { key: 'opgaver', scope: a, storage, root: full, now }));
+  });
+
+  test('viewedElevIdFromSearch reads only a numeric elevid', () => {
+    assert.equal(viewedElevIdFromSearch('?elevid=456'), '456');
+    assert.equal(viewedElevIdFromSearch('?type=elev&elevid=456&week=512026'), '456');
+    assert.equal(viewedElevIdFromSearch('?ElevId=77'), '77');
+    assert.equal(viewedElevIdFromSearch('?xelevid=456'), null);
+    assert.equal(viewedElevIdFromSearch('?elevid=abc'), null);
+    assert.equal(viewedElevIdFromSearch(''), null);
+    assert.equal(viewedElevIdFromSearch(null), null);
   });
 });
