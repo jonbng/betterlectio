@@ -12,6 +12,7 @@ import { PersonCard } from './PersonCard';
 import { useSchoolStudents } from '@/lib/supabase/student-lookup';
 import { keyEventRoot } from '@/lib/key-events';
 import { LectioImg } from '@/components/LectioImg';
+import { startNewMessage } from '@/lib/beskeder-compose-nav';
 
 interface ViewingScheduleHeaderProps {
   name: string;
@@ -122,7 +123,6 @@ export function ViewingScheduleHeader({
   const TypeIcon = config.icon;
   const hasPicture = type === 'student' || type === 'teacher';
   const canMessage = type === 'teacher';
-  const messageHref = `/lectio/${schoolId}/beskeder2.aspx?mappeid=-70`;
   const membersFetchUrls = getMembersFetchUrlsFromDocument();
   const hasSubnavMembers = membersFetchUrls.length > 0;
   // Students with a class code can show classmates even without subnav members links
@@ -336,9 +336,8 @@ export function ViewingScheduleHeader({
           <button
             type="button"
             onClick={() => {
-              const contextId = config.storagePrefix + entityId;
-              sessionStorage.setItem('bl-compose-to', JSON.stringify({ contextId, name }));
-              window.location.href = messageHref;
+              // Lectio's own link: it adds the recipient itself, nothing is posted.
+              startNewMessage(schoolId, 'profile', config.storagePrefix + entityId);
             }}
             className="ml-auto inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90 transition-[color,background-color] duration-150 shadow-sm"
             title={t('viewingSchedule.sendMessageTitle', { name: firstName })}

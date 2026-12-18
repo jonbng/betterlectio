@@ -31,9 +31,8 @@ import {
   type ScheduleAbsenceEntry,
 } from "@/lib/schedule-absence";
 import { BeskederPage, parseBeskederFromDOM } from "@/components/BeskederPage";
-import { newMessage } from "@/lib/beskeder-parser";
-import { consumeComposeNewFlag } from "@/lib/beskeder-compose-nav";
-import { shouldRedirectMessagesToNewest } from "@/lib/beskeder-navigation";
+import { clearLegacyComposeKeys, consumeComposeSource, trackComposeOpened } from "@/lib/beskeder-compose-nav";
+import { readMessagesDomState, readPostbackMarker, shouldRedirectMessagesToNewest } from "@/lib/beskeder-navigation";
 import { BeskederThreadView } from "@/components/BeskederThreadView";
 import { BeskederComposePage, enhanceComposeForm } from "@/components/BeskederCompose";
 import {
@@ -1124,6 +1123,7 @@ function initLayoutUnsafe() {
     window.location.pathname,
     window.location.search,
     settings.behavior.messagesAutoRedirect ?? true,
+    { dom: readMessagesDomState(document), lastPostbackAt: readPostbackMarker() },
   )) {
     window.location.href = window.location.pathname + "?mappeid=-70";
     return;
@@ -3703,6 +3703,11 @@ function injectMembersPage(schoolId: string) {
 
 function injectBeskederPage(schoolId: string) {
   trackFeatureUsed("beskeder_list", { school_id: schoolId });
+  // Older versions handed compose over between pages through sessionStorage
+  // and auto-posted Lectio's new-message/add-recipient postbacks on the list
+  // page. Compose is a plain GET of ?type=nybesked[&sendids=] now: nothing is
+  // ever posted on load, the old keys are only cleared.
+  clearLegacyComposeKeys();
 
   // Detect which beskeder state we're in
   if (isThreadViewState()) {
@@ -3712,30 +3717,6 @@ function injectBeskederPage(schoolId: string) {
 
   if (isComposeState()) {
     injectBeskederCompose(schoolId);
-    return;
-  }
-
-  // Check for compose-to signal from ProfilePage "Skriv besked" button
-  const composeToRaw = sessionStorage.getItem('bl-compose-to');
-  if (composeToRaw) {
-    try {
-      const composeTo = JSON.parse(composeToRaw);
-      if (composeTo?.contextId && composeTo?.name) {
-        // Hide original Lectio DOM while postback reloads into compose state
-        document.body.classList.add("il-beskeder-page-active");
-        newMessage();
-        return;
-      }
-    } catch {
-      sessionStorage.removeItem('bl-compose-to');
-    }
-  }
-
-  // "Ny besked" from the thread/compose page: they lack Lectio's new-message
-  // postback, so they hand over to the list page, which runs it.
-  if (document.getElementById("s_m_Content_Content_NewMessageLnk") && consumeComposeNewFlag()) {
-    document.body.classList.add("il-beskeder-page-active");
-    newMessage();
     return;
   }
 
@@ -3793,6 +3774,8 @@ function injectBeskederThreadView(schoolId: string) {
 
 function injectBeskederCompose(schoolId: string) {
   trackFeatureUsed("beskeder_compose", { school_id: schoolId });
+  const composeSource = consumeComposeSource(window.location.search);
+  if (composeSource) trackComposeOpened(composeSource);
 
   document.body.classList.add("il-beskeder-page-active");
   document.body.classList.add("bl-beskeder-compose-active");

@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'preact/hooks';
-import { ArrowDown, ArrowLeft, ChevronDown, Loader2, Paperclip, Pin, PinOff, RefreshCw, SendHorizontal, X } from 'lucide-react';
+import { ArrowDown, ChevronDown, Loader2, Paperclip, Pin, PinOff, RefreshCw, SendHorizontal, X } from 'lucide-react';
 import { WysiwygEditor } from '@/components/WysiwygEditor';
 import { DraftRestoredNotice } from '@/components/DraftRestoredNotice';
 import { Lightbox, type LightboxItem } from '@/components/Lightbox';
@@ -35,7 +35,7 @@ import {
 } from '@/lib/message-reactions';
 import { ensureNameIdCache, getPersonScheduleUrlFromMessage } from '@/lib/findskema-storage';
 import { bbcodeToHtml } from '@/lib/bbcode-convert';
-import { parseFoldersFromDOM, selectFolder as selectFolderNative } from '@/lib/beskeder-parser';
+import { parseFoldersFromDOM } from '@/lib/beskeder-parser';
 import {
   clockTime,
   dayLabelKind,
@@ -44,7 +44,7 @@ import {
   summarizeNames,
   threadIdFromUrl,
 } from '@/lib/beskeder-chat';
-import { startNewMessage } from '@/lib/beskeder-compose-nav';
+import { goToFolder, startNewMessage } from '@/lib/beskeder-compose-nav';
 import { LectioUploadError } from '@/lib/lectio-file-upload';
 import { fetchUnreadCount, broadcastUnreadCount } from '@/lib/unread-messages';
 import { getCachedProfile, getLoggedInUserId } from '@/lib/profile-cache';
@@ -55,9 +55,9 @@ import { cn } from '@/lib/utils';
 import { getDisplayNameFromLookupId, useSchoolStudents } from '@/lib/supabase/student-lookup';
 import { formatMonth, formatWeekdayCapitalized, useTranslation } from '@/lib/i18n';
 import { keyEventRoot } from '@/lib/key-events';
-import { ChatShell } from '@/components/beskeder/ChatShell';
+import { BackToListBar, ChatShell } from '@/components/beskeder/ChatShell';
 import { ChatAvatar, AvatarStack } from '@/components/beskeder/ChatAvatar';
-import { FolderRail } from '@/components/beskeder/FolderNav';
+import { FolderRail, findSelected } from '@/components/beskeder/FolderNav';
 import { ThreadListPane } from '@/components/beskeder/ThreadList';
 import { MessageBubble, PendingBubble } from '@/components/beskeder/ChatMessage';
 import { recallThreadList } from '@/components/beskeder/snapshot';
@@ -675,9 +675,6 @@ export function BeskederThreadView({ data, schoolId }: BeskederThreadViewProps) 
     void performRefresh();
   }, [editing, performRefresh, t]);
 
-  const handleBack = () => {
-    window.location.href = `${window.location.origin}/lectio/${schoolId}/beskeder2.aspx?mappeid=-70`;
-  };
 
   // ── Participants ─────────────────────────────────────────────────────
   const participants = useMemo<Participant[]>(() => {
@@ -796,7 +793,11 @@ export function BeskederThreadView({ data, schoolId }: BeskederThreadViewProps) 
   const [snapshot] = useState(() => recallThreadList(schoolId, activeThreadId));
   const [pageFolders] = useState(() => parseFoldersFromDOM());
   const folders = pageFolders.length ? pageFolders : snapshot?.folders ?? [];
-  const compose = useCallback(() => startNewMessage(schoolId), [schoolId]);
+  const backFolderId = findSelected(snapshot?.folders ?? [])?.id || '-70';
+  const compose = useCallback(() => startNewMessage(schoolId, 'thread'), [schoolId]);
+  const composeFromRail = useCallback(() => startNewMessage(schoolId, 'rail'), [schoolId]);
+  // This page's form posts back to the thread itself: switch folders with a GET.
+  const selectFolder = useCallback((folderId: string) => goToFolder(schoolId, folderId), [schoolId]);
   const pinKey = useMemo(() => pinsKey(schoolId, getLoggedInUserId() || getCachedProfile()?.studentId), [schoolId]);
   const pins = usePins(pinKey);
   const isPinned = !!activeThreadId && pins.some((pin) => pin.id === activeThreadId);
@@ -812,15 +813,6 @@ export function BeskederThreadView({ data, schoolId }: BeskederThreadViewProps) 
   const canSend = !!replyBody.trim() && !sending && !uploadingFileName && removingIndex === null && !pendingReaction;
   const header = (
     <header className="flex h-16 shrink-0 items-center gap-3 border-b border-border px-3 @min-[640px]:px-4">
-      <button
-        type="button"
-        onClick={handleBack}
-        title={t('beskeder.thread.backTitle')}
-        aria-label={t('beskeder.thread.backTitle')}
-        className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground @min-[760px]:hidden"
-      >
-        <ArrowLeft size={19} />
-      </button>
       <AvatarStack
         people={(others.length ? others : participants).map((p) => ({ name: p.name, lectioName: p.lectioName, contextCardId: p.contextCardId }))}
         schoolId={schoolId}
@@ -1103,7 +1095,7 @@ export function BeskederThreadView({ data, schoolId }: BeskederThreadViewProps) 
     <>
       <ChatShell
         mode="thread"
-        rail={<FolderRail folders={folders} onSelect={selectFolderNative} onCompose={compose} />}
+        rail={<FolderRail folders={folders} onSelect={selectFolder} onCompose={composeFromRail} />}
         list={(
           <ThreadListPane
             schoolId={schoolId}
@@ -1111,7 +1103,7 @@ export function BeskederThreadView({ data, schoolId }: BeskederThreadViewProps) 
             studentsMap={studentsMap}
             folders={folders}
             currentFolderName={snapshot?.currentFolderName || t('beskeder.page.title')}
-            onSelectFolder={selectFolderNative}
+            onSelectFolder={selectFolder}
             onCompose={compose}
             activeThreadId={activeThreadId}
             snapshotMissing={!snapshot}
@@ -1119,6 +1111,13 @@ export function BeskederThreadView({ data, schoolId }: BeskederThreadViewProps) 
         )}
         main={(
           <div className="flex min-h-0 flex-1 flex-col">
+            <BackToListBar
+              folderName={snapshot?.currentFolderName || ''}
+              onBack={() => goToFolder(schoolId, backFolderId)}
+              onCompose={compose}
+              backLabel={t('beskeder.page.title')}
+              composeLabel={t('beskeder.page.newMessage')}
+            />
             {header}
             {log}
             {composer}
