@@ -11,7 +11,8 @@
  *   moves skip over them;
  * - a card the saved layout does not know yet (a card we ship later, a new
  *   native island) is slotted in after its default neighbour, so existing
- *   layouts are not scrambled;
+ *   layouts are not scrambled; a card that is first in its default column
+ *   (Brug for dig) goes before the card that follows it by default instead;
  * - Aktuel information visibility stays in `forside.showAktuelInfo` (older
  *   versions read it), never in `hidden`.
  */
@@ -26,9 +27,10 @@ export interface ForsideCardLayout {
 
 export const AKTUEL_INFO_CARD = 'aktuelInfo';
 export const TONIGHT_CARD = 'tonight';
+export const BRUG_FOR_DIG_CARD = 'brugForDig';
 
 /** Built-in cards in their default columns/order. */
-export const DEFAULT_LEFT: readonly string[] = ['tonight', 'aktuelInfo', 'lektier', 'holdGroups'];
+export const DEFAULT_LEFT: readonly string[] = ['brugForDig', 'tonight', 'aktuelInfo', 'lektier', 'holdGroups'];
 export const DEFAULT_RIGHT: readonly string[] = ['opgaver', 'beskeder'];
 
 const MAX_IDS = 60;
@@ -89,21 +91,42 @@ export function resolveForsideLayout(
   const right = [...clean.right];
   const placed = (id: string) => left.includes(id) || right.includes(id);
 
-  const slotIn = (id: string, column: ForsideColumn) => {
-    const defaultCol = column === 'left' ? defaults.left : defaults.right;
-    const index = defaultCol.indexOf(id);
-    for (let i = index - 1; i >= 0; i--) {
-      const neighbour = defaultCol[i];
-      const inLeft = left.indexOf(neighbour);
-      if (inLeft >= 0) { left.splice(inLeft + 1, 0, id); return; }
-      const inRight = right.indexOf(neighbour);
-      if (inRight >= 0) { right.splice(inRight + 1, 0, id); return; }
+  const insertNextTo = (neighbour: string, id: string, offset: 0 | 1): boolean => {
+    const inLeft = left.indexOf(neighbour);
+    if (inLeft >= 0) { left.splice(inLeft + offset, 0, id); return true; }
+    const inRight = right.indexOf(neighbour);
+    if (inRight >= 0) { right.splice(inRight + offset, 0, id); return true; }
+    return false;
+  };
+
+  // After the closest placed default predecessor; top of the column if none.
+  const slotAfter = (id: string, defaultCol: readonly string[], column: ForsideColumn) => {
+    for (let i = defaultCol.indexOf(id) - 1; i >= 0; i--) {
+      if (insertNextTo(defaultCol[i], id, 1)) return;
     }
     (column === 'left' ? left : right).unshift(id);
   };
 
-  for (const id of defaults.left) if (available.includes(id) && !placed(id)) slotIn(id, 'left');
-  for (const id of defaults.right) if (available.includes(id) && !placed(id)) slotIn(id, 'right');
+  // A column's first card has no predecessor: it goes right before the
+  // closest placed default successor, wherever the student moved that.
+  const slotBefore = (id: string, defaultCol: readonly string[], column: ForsideColumn) => {
+    for (let i = defaultCol.indexOf(id) + 1; i < defaultCol.length; i++) {
+      if (insertNextTo(defaultCol[i], id, 0)) return;
+    }
+    (column === 'left' ? left : right).unshift(id);
+  };
+
+  for (const column of ['left', 'right'] as const) {
+    const defaultCol = defaults[column];
+    const leading: string[] = [];
+    for (const id of defaultCol) {
+      if (!available.includes(id) || placed(id)) continue;
+      if (defaultCol.indexOf(id) === 0) leading.push(id);
+      else slotAfter(id, defaultCol, column);
+    }
+    // Placed last so its successor (itself possibly new) has landed first.
+    for (const id of leading) slotBefore(id, defaultCol, column);
+  }
   return { left, right, hidden: clean.hidden };
 }
 

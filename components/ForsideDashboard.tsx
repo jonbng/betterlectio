@@ -1,18 +1,18 @@
 import { useEffect, useState, useRef } from 'preact/hooks';
-import { useTranslation, formatWeekdayCapitalized } from '@/lib/i18n';
-import { ArrowUpRight, Info, AlertTriangle, BookOpen, Mail, Clock, Flame, Upload, ClipboardList, FileText, Users, Star, CalendarClock, Bell, SlidersHorizontal, Moon } from 'lucide-react';
+import { useTranslation } from '@/lib/i18n';
+import { ArrowUpRight, Info, BookOpen, Mail, Clock, ClipboardList, FileText, Users, Star, CalendarClock, Bell, SlidersHorizontal, Moon, ListTodo } from 'lucide-react';
 import { getHoldHue, getHoldDisplayName } from '@/lib/hold-mapping';
-import { fetchMissingOpgaver } from '@/lib/missing-opgaver';
-import { getExerciseIdFromUrl, loadIgnoredMissingIds, addIgnoredMissingId } from '@/lib/opgaver-ignored';
 import { cn } from '@/lib/utils';
 import { loadTeacherNames, getTeacherName, getTeacherContextCardId, type TeacherCache } from '@/lib/teacher-cache';
 import { fetchPictureUrl, getCachedPictureUrl, lookupContextCardIdByName, ensureNameIdCache, isPictureCacheStale } from '@/lib/findskema-storage';
 import { nameToHue } from '@/lib/beskeder-helpers';
-import type { ForsideOpgave } from '@/components/ForsideOpgaverCard';
+import { ForsideOpgaverCard, type ForsideOpgave } from '@/components/ForsideOpgaverCard';
+import { ForsideBrugForDigCard } from '@/components/ForsideBrugForDigCard';
 import { getDisplayNameFromLookupId, getPictureUrlFromLookupId, useSchoolStudents, type StudentsMap } from '@/lib/supabase/student-lookup';
 import { getSettings, updateSetting } from '@/lib/settings-storage';
 import {
   AKTUEL_INFO_CARD,
+  BRUG_FOR_DIG_CARD,
   TONIGHT_CARD,
   extraCardId,
   moveCard,
@@ -283,100 +283,6 @@ export function parseGenericIslands(root: Document | Element, excludeContentIds:
   return results;
 }
 
-// ── Deadline helpers (reused from ForsideOpgaverCard) ────────────────
-
-type Urgency = 'overdue' | 'imminent' | 'soon' | 'later' | 'missing';
-
-function fmt2(n: number) { return n.toString().padStart(2, '0'); }
-
-function getDeadlineInfo(deadline: Date, isMissing?: boolean) {
-  const now = new Date();
-  const diffMs = deadline.getTime() - now.getTime();
-  const timeStr = `kl. ${fmt2(deadline.getHours())}:${fmt2(deadline.getMinutes())}`;
-  const sevenDaysMs = 7 * 24 * 3600000;
-  const progress = Math.max(0, Math.min(1, 1 - diffMs / sevenDaysMs));
-
-  if (isMissing) {
-    const absD = Math.floor(Math.abs(diffMs) / 86400000);
-    const absH = Math.floor(Math.abs(diffMs) / 3600000);
-    let label: string;
-    if (absH < 1) label = 'Mangler';
-    else if (absH < 24) label = `${absH}t forsinket`;
-    else label = `${absD}d forsinket`;
-    return { label, sub: 'Mangler aflevering', urgency: 'missing' as Urgency, progress: 1 };
-  }
-
-  if (diffMs < 0) {
-    const absH = Math.floor(Math.abs(diffMs) / 3600000);
-    const absD = Math.floor(Math.abs(diffMs) / 86400000);
-    let label: string;
-    if (absH < 1) label = 'Overskredet';
-    else if (absH < 24) label = `${absH}t forsinket`;
-    else label = `${absD}d forsinket`;
-    return { label, sub: timeStr, urgency: 'overdue' as Urgency, progress: 1 };
-  }
-
-  const todayStart = new Date(now);
-  todayStart.setHours(0, 0, 0, 0);
-  const deadlineDay = new Date(deadline);
-  deadlineDay.setHours(0, 0, 0, 0);
-  const calDays = Math.round((deadlineDay.getTime() - todayStart.getTime()) / 86400000);
-
-  const urgency: Urgency =
-    diffMs < 24 * 3600000 ? 'imminent' :
-    diffMs < 72 * 3600000 ? 'soon' : 'later';
-
-  let label: string;
-  let sub: string;
-
-  if (calDays === 0) {
-    const mins = Math.floor(diffMs / 60000);
-    const hrs = Math.floor(diffMs / 3600000);
-    label = mins < 60 ? `Om ${Math.max(1, mins)} min` : `Om ${hrs}t`;
-    sub = timeStr;
-  } else if (calDays === 1) {
-    label = 'I morgen';
-    sub = timeStr;
-  } else if (calDays === 2) {
-    label = 'I overmorgen';
-    sub = timeStr;
-  } else if (calDays <= 7) {
-    label = `Om ${calDays} dage`;
-    sub = `${formatWeekdayCapitalized(deadline)} ${timeStr}`;
-  } else {
-    label = `${deadline.getDate()}/${deadline.getMonth() + 1}`;
-    sub = timeStr;
-  }
-
-  return { label, sub, urgency, progress };
-}
-
-// ── Urgency style maps ──────────────────────────────────────────────
-
-const URGENCY_BAR: Record<Urgency, string> = {
-  overdue: 'bg-[oklch(0.55_0.22_25)] dark:bg-[oklch(0.58_0.18_25)]',
-  missing: 'bg-[oklch(0.5_0.25_25)] dark:bg-[oklch(0.55_0.2_25)]',
-  imminent: 'bg-[oklch(0.6_0.18_50)] dark:bg-[oklch(0.58_0.15_50)]',
-  soon: 'bg-[oklch(0.72_0.12_80)] dark:bg-[oklch(0.55_0.1_80)]',
-  later: 'bg-border',
-};
-
-const URGENCY_ICON: Record<Urgency, string> = {
-  overdue: 'bg-[oklch(0.92_0.05_25)] text-[oklch(0.5_0.22_25)] dark:bg-[oklch(0.22_0.05_25)] dark:text-[oklch(0.72_0.18_25)]',
-  missing: 'bg-[oklch(0.88_0.08_25)] text-[oklch(0.45_0.25_25)] dark:bg-[oklch(0.24_0.06_25)] dark:text-[oklch(0.75_0.18_25)]',
-  imminent: 'bg-[oklch(0.93_0.04_50)] text-[oklch(0.52_0.18_50)] dark:bg-[oklch(0.22_0.04_50)] dark:text-[oklch(0.72_0.15_50)]',
-  soon: 'bg-[oklch(0.95_0.03_80)] text-[oklch(0.55_0.12_80)] dark:bg-[oklch(0.22_0.03_80)] dark:text-[oklch(0.72_0.1_80)]',
-  later: 'bg-muted text-muted-foreground',
-};
-
-const URGENCY_DEADLINE: Record<Urgency, string> = {
-  overdue: 'text-[oklch(0.5_0.22_25)] dark:text-[oklch(0.72_0.18_25)] font-bold',
-  missing: 'text-[oklch(0.45_0.25_25)] dark:text-[oklch(0.75_0.18_25)] font-bold',
-  imminent: 'text-[oklch(0.52_0.18_50)] dark:text-[oklch(0.72_0.15_50)] font-bold',
-  soon: 'text-[oklch(0.55_0.12_80)] dark:text-[oklch(0.72_0.1_80)] font-bold',
-  later: 'text-foreground font-medium',
-};
-
 // ── Relative time for beskeder ──────────────────────────────────────
 
 function relativeTime(date: Date | null): string {
@@ -563,165 +469,6 @@ function LektierCard({ entries, schoolId }: { entries: LektieEntry[]; schoolId: 
             })}
           </div>
         ))}
-      </div>
-    </div>
-  );
-}
-
-// ── Opgaver Card ────────────────────────────────────────────────────
-
-function OpgaverCard({ initialEntries, schoolId }: { initialEntries: ForsideOpgave[]; schoolId: string }) {
-  const { t } = useTranslation();
-  const [entries, setEntries] = useState<ForsideOpgave[]>(initialEntries);
-
-  useEffect(() => {
-    fetchMissingOpgaver(schoolId).then((missingRaw) => {
-      if (missingRaw.length === 0) return;
-      const ignoredIds = loadIgnoredMissingIds(schoolId);
-      setEntries((prev) => {
-        const existingUrls = new Set(prev.map(e => e.url).filter(Boolean));
-        const newMissing: ForsideOpgave[] = missingRaw
-          .filter(m => {
-            if (existingUrls.has(m.url)) return false;
-            const id = getExerciseIdFromUrl(m.url);
-            return !id || !ignoredIds.has(id);
-          })
-          .map(m => ({
-            title: m.title,
-            url: m.url,
-            holdCode: m.hold,
-            deadline: m.deadline,
-            deadlineText: m.deadlineText,
-            isMissing: true,
-          }));
-        if (newMissing.length === 0) return prev;
-        requestAnimationFrame(() => {
-          window.dispatchEvent(new CustomEvent('betterlectio:relayoutMasonry'));
-        });
-        return [...newMissing, ...prev];
-      });
-    });
-  }, [schoolId]);
-
-  const openDetail = (e: MouseEvent, opgave: ForsideOpgave) => {
-    e.preventDefault();
-    e.stopPropagation();
-    window.dispatchEvent(
-      new CustomEvent('betterlectio:openOpgaveDetail', {
-        detail: {
-          entry: {
-            title: opgave.title,
-            url: opgave.url,
-            hold: opgave.holdCode,
-            deadline: opgave.deadline,
-            deadlineText: opgave.deadlineText,
-            studentTime: '',
-            status: opgave.isMissing ? 'mangler' as const : 'venter' as const,
-            absence: '',
-            awaiting: '',
-            note: '',
-            grade: '',
-            gradeExtra: '',
-          },
-        },
-      }),
-    );
-  };
-
-  const dismissMissing = (e: Event, opgave: ForsideOpgave) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const id = getExerciseIdFromUrl(opgave.url);
-    if (!id) return;
-    addIgnoredMissingId(schoolId, id);
-    setEntries((prev) => prev.filter((o) => o !== opgave));
-    window.dispatchEvent(new CustomEvent('betterlectio:dismissMissing', { detail: { exerciseId: id } }));
-    requestAnimationFrame(() => {
-      window.dispatchEvent(new CustomEvent('betterlectio:relayoutMasonry'));
-    });
-  };
-
-  if (entries.length === 0) return null;
-
-  return (
-    <div className="flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm">
-      <CardHeader
-        title={t('forside.cards.opgaver')}
-        href={`/lectio/${schoolId}/OpgaverElev.aspx`}
-        count={entries.length}
-        icon={Clock}
-      />
-      <div className="flex flex-col">
-        {entries.map((opgave, i) => {
-          const info = getDeadlineInfo(opgave.deadline, opgave.isMissing);
-          const hue = getHoldHue(opgave.holdCode);
-
-          return (
-            <a
-              key={opgave.url || i}
-              href={opgave.url}
-              className={cn(
-                "relative flex items-center gap-2.5 overflow-hidden border-t border-border px-4 py-2.5 no-underline text-foreground cursor-pointer transition-[background-color] duration-150 hover:bg-accent/30",
-                info.urgency === 'missing' && "bg-[oklch(0.97_0.02_25)] hover:bg-[oklch(0.95_0.03_25)] dark:bg-[oklch(0.17_0.02_25)] dark:hover:bg-[oklch(0.2_0.025_25)]",
-              )}
-              onClick={(e) => openDetail(e as unknown as MouseEvent, opgave)}
-            >
-              {/* Urgency bar */}
-              <div
-                className={cn(
-                  "absolute bottom-0 left-0 h-[2px] rounded-r transition-[width] duration-400",
-                  info.urgency === 'missing' && "h-[3px]",
-                  URGENCY_BAR[info.urgency],
-                )}
-                style={{ width: (info.urgency === 'overdue' || info.urgency === 'missing') ? '100%' : `${info.progress * 100}%` }}
-              />
-
-              {/* Icon */}
-              <div className={cn("inline-flex size-7 shrink-0 items-center justify-center rounded-md", URGENCY_ICON[info.urgency])}>
-                {info.urgency === 'missing' ? <Upload size={15} /> :
-                 info.urgency === 'overdue' ? <AlertTriangle size={15} /> :
-                 info.urgency === 'imminent' ? <Flame size={15} /> :
-                 <Clock size={15} />}
-              </div>
-
-              {/* Content */}
-              <div className="min-w-0 flex-1 flex flex-col gap-px">
-                <div className="flex items-baseline gap-[0.3125rem]">
-                  <span className={cn("text-sm font-medium leading-[1.3] whitespace-nowrap", URGENCY_DEADLINE[info.urgency])}>
-                    {info.label}
-                  </span>
-                  <span className="text-xs text-muted-foreground opacity-60 whitespace-nowrap">{info.sub}</span>
-                </div>
-                <span className="truncate text-sm leading-[1.4] text-muted-foreground">{opgave.title}</span>
-              </div>
-
-              {/* Hold pill + dismiss */}
-              <div className="shrink-0 flex items-center gap-1.5">
-                <span
-                  className="hold-pill-dynamic inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold leading-[1.5] whitespace-nowrap"
-                  style={{ '--hold-hue': hue } as any}
-                >
-                  {getHoldDisplayName(opgave.holdCode)}
-                </span>
-                {opgave.isMissing && (
-                  <button
-                    title="Skjul"
-                    className="inline-flex size-6 items-center justify-center rounded-md opacity-40 transition-opacity hover:opacity-100"
-                    style={{ background: 'none', border: 'none', padding: 0 }}
-                    onClick={(e) => dismissMissing(e as unknown as Event, opgave)}
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" style={{ stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' }}>
-                      <path d="M10.733 5.076a10.744 10.744 0 0 1 1.267-.076c7 0 11 8 11 8a18.45 18.45 0 0 1-2.16 3.071" />
-                      <path d="M14.12 14.12a3 3 0 0 1-4.242-4.242" />
-                      <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
-                      <line x1="2" x2="22" y1="2" y2="22" />
-                    </svg>
-                  </button>
-                )}
-              </div>
-            </a>
-          );
-        })}
       </div>
     </div>
   );
@@ -1048,6 +795,7 @@ export function ForsideDashboard({
 
   // Every card this page can show, keyed by its stable layout id.
   const cards = new Map<string, { name: string; icon: any; render: () => any }>();
+  cards.set(BRUG_FOR_DIG_CARD, { name: t('forside.brugForDig.title'), icon: ListTodo, render: () => <ForsideBrugForDigCard lektier={lektier} opgaver={opgaver} schoolId={schoolId} /> });
   cards.set(TONIGHT_CARD, { name: t('forside.tonight.title'), icon: Moon, render: () => <ForsideTonightCard lektier={lektier} opgaver={opgaver} schoolId={schoolId} /> });
   if (aktuelInfo.length > 0) {
     cards.set(AKTUEL_INFO_CARD, { name: t('forside.cards.aktuelInfo'), icon: Info, render: () => <AktuelInfoCard entries={aktuelInfo} schoolId={schoolId} /> });
@@ -1056,7 +804,7 @@ export function ForsideDashboard({
   if (holdGroups.length > 0) {
     cards.set('holdGroups', { name: t('forside.cards.holdGroups'), icon: Users, render: () => <HoldGroupsCard links={holdGroups} schoolId={schoolId} /> });
   }
-  cards.set('opgaver', { name: t('forside.cards.opgaver'), icon: Clock, render: () => <OpgaverCard initialEntries={opgaver} schoolId={schoolId} /> });
+  cards.set('opgaver', { name: t('forside.cards.opgaver'), icon: Clock, render: () => <ForsideOpgaverCard initialEntries={opgaver} schoolId={schoolId} /> });
   cards.set('beskeder', { name: t('forside.cards.beskeder'), icon: Mail, render: () => <BeskederCard entries={beskeder} unreadCount={unreadCount} schoolId={schoolId} /> });
   for (const extra of extras) {
     const id = extraCardId(extra.id, extra.title);
