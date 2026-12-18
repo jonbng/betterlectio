@@ -198,6 +198,8 @@ const ALLOWED_EVENTS = new Set([
   // Beskeder health (enum properties only, never subjects, bodies or names).
   'beskeder_compose_opened',
   'beskeder_folder_switch',
+  'beskeder_send_result',
+  'beskeder_form_unexpected',
 ]);
 const FEATURE_SAMPLE_RATE = 0.1;
 
