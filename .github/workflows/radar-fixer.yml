@@ -3,6 +3,20 @@ name: Radar D (AI parser fix drafts)
 # When the Lectio radar sees a markup change, draft parser fixes and open
 # DRAFT pull requests for human review. This workflow never merges, signs,
 # releases or pushes to main. See tools/radar-fixer/README.md.
+#
+# Three jobs, so model-written code never runs next to a write credential:
+#   plan     validates the inputs, resolves each platform's repo and base
+#            branch (iOS never main), checks the parser allowlist exists.
+#   draft    runs the model and the target's tests on the drafted patch.
+#            permissions: {}; no repository write token; the Supabase read
+#            credential only in the input step; the model key and denylist
+#            are staged as files the CLI deletes before any test runs.
+#            Output: a verified bundle (diff + PR text) as an artifact.
+#   publish  runs NO target code: re-validates the bundle, applies it to a
+#            fresh checkout, commits only allowlisted paths, pushes a new
+#            radar/draft-* branch and opens the draft PR.
+# draft and publish both require the `radar` environment (add a required
+# reviewer there so every run needs a click).
 
 on:
   workflow_dispatch:
@@ -60,10 +74,13 @@ concurrency:
 jobs:
   plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
+    permissions:
+      contents: read
     outputs:
       page: ${{ steps.plan.outputs.page }}
       matrix: ${{ steps.plan.outputs.matrix }}
+      targets: ${{ steps.plan.outputs.targets }}
       alert_id: ${{ steps.plan.outputs.alert_id }}
       source: ${{ steps.plan.outputs.source }}
       old_fixture: ${{ steps.plan.outputs.old_fixture }}
@@ -80,8 +97,11 @@ jobs:
       # Untrusted inputs reach the script only through env vars and are
       # validated there (page/platform allowlists, numeric alert id, fixture
       # path shape). repository_dispatch payloads are read from the event file.
+      # Repos and base branches come from repository variables and are
+      # validated too: an iOS base of main is refused (merging there uploads
+      # to App Store Connect).
       - id: plan
-        name: Validate inputs
+        name: Validate inputs and resolve targets
         run: bun tools/radar-fixer/src/cli.ts plan
         env:
           RADAR_PAGE: ${{ github.event.inputs.page }}
@@ -93,13 +113,207 @@ jobs:
           RADAR_MAX_COST_USD: ${{ github.event.inputs.max_cost_usd }}
           RADAR_DRY_RUN: ${{ github.event.inputs.dry_run }}
           RADAR_DEFAULT_MAX_COST_USD: ${{ vars.RADAR_MAX_COST_USD || '2.50' }}
+          RADAR_EXTENSION_BASE: ${{ vars.RADAR_EXTENSION_BASE }}
+          RADAR_ANDROID_REPO: ${{ vars.RADAR_ANDROID_REPO }}
+          RADAR_ANDROID_BASE: ${{ vars.RADAR_ANDROID_BASE }}
+          RADAR_IOS_REPO: ${{ vars.RADAR_IOS_REPO }}
+          RADAR_IOS_BASE: ${{ vars.RADAR_IOS_BASE }}
+
+      # T21: every parser path in tools/radar-fixer/src/pages.ts must exist in
+      # each target's base branch, so a rename fails here instead of quietly
+      # disabling a platform at draft time.
+      - name: Check out extension target
+        if: steps.plan.outputs.extension_base != ''
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.plan.outputs.extension_repo }}
+          ref: ${{ steps.plan.outputs.extension_base }}
+          path: targets/extension
+          persist-credentials: false
+      - name: Check out android target
+        if: steps.plan.outputs.android_base != ''
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.plan.outputs.android_repo }}
+          ref: ${{ steps.plan.outputs.android_base }}
+          path: targets/android
+          persist-credentials: false
+      # The iOS repository is private: RADAR_GH_READ_TOKEN must be a
+      # repository-level secret (Contents: read only) so this job can see it.
+      - name: Check out ios target
+        if: steps.plan.outputs.ios_base != ''
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.plan.outputs.ios_repo }}
+          ref: ${{ steps.plan.outputs.ios_base }}
+          path: targets/ios
+          token: ${{ secrets.RADAR_GH_READ_TOKEN || github.token }}
+          persist-credentials: false
+      - name: Verify the parser allowlist exists in every target
+        run: |
+          status=0
+          for platform in extension android ios; do
+            if [ -d "targets/$platform" ]; then
+              bun tools/radar-fixer/src/cli.ts check-paths --platform "$platform" --target-dir "targets/$platform" || status=1
+            fi
+          done
+          exit "$status"
 
   draft:
     needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    # Put the secrets in this environment (Settings → Environments → radar),
-    # optionally with required reviewers so every run needs a click.
+    environment: radar
+    # No token scopes at all: this job runs model-written code (the target's
+    # test suite). Both target repos it writes to are reached only from the
+    # publish job.
+    permissions: {}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        platform: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      TARGET_REPO: ${{ fromJSON(needs.plan.outputs.targets)[matrix.platform].repo }}
+      TARGET_BASE: ${{ fromJSON(needs.plan.outputs.targets)[matrix.platform].base }}
+    steps:
+      # The fixer itself (and the extension's vendored corpus) at the workflow ref.
+      - name: Check out fixer
+        uses: actions/checkout@v4
+        with:
+          path: fixer
+          persist-credentials: false
+
+      # The repository the draft is for, at its base branch. Read-only token
+      # (private iOS repo), never persisted: drafted code runs in tests here.
+      - name: Check out target
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.TARGET_REPO }}
+          ref: ${{ env.TARGET_BASE }}
+          path: target
+          token: ${{ secrets.RADAR_GH_READ_TOKEN || github.token }}
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: fixer/package.json
+
+      - name: Install fixer dependencies
+        run: |
+          (cd fixer && bun install --frozen-lockfile)
+          (cd fixer/tools/radar-fixer && bun install --frozen-lockfile)
+
+      # Reads the anonymized input BEFORE any target code runs. The Supabase
+      # credential exists only in this step. Default read mode is the narrow
+      # radar_fixer_read RPC; the service-role key is passed only when the
+      # owner sets vars.RADAR_SUPABASE_READ_MODE = service_role.
+      - name: Read anonymized input
+        run: |
+          mkdir -p "$RUNNER_TEMP/radar"
+          args=(input
+            --platform "$PLATFORM"
+            --page "$RADAR_PAGE"
+            --source "$RADAR_SOURCE"
+            --corpus-dir fixer/test-corpus
+            --out "$RUNNER_TEMP/radar/input.json")
+          if [ -n "$RADAR_ALERT_ID" ]; then args+=(--alert-id "$RADAR_ALERT_ID"); fi
+          if [ "$RADAR_SOURCE" = "fixture" ]; then args+=(--old-fixture "$RADAR_OLD_FIXTURE" --new-fixture "$RADAR_NEW_FIXTURE"); fi
+          bun fixer/tools/radar-fixer/src/cli.ts "${args[@]}"
+        env:
+          RADAR_PAGE: ${{ needs.plan.outputs.page }}
+          RADAR_SOURCE: ${{ needs.plan.outputs.source }}
+          RADAR_ALERT_ID: ${{ needs.plan.outputs.alert_id }}
+          RADAR_OLD_FIXTURE: ${{ needs.plan.outputs.old_fixture }}
+          RADAR_NEW_FIXTURE: ${{ needs.plan.outputs.new_fixture }}
+          RADAR_SUPABASE_READ_MODE: ${{ vars.RADAR_SUPABASE_READ_MODE || 'rpc' }}
+          SUPABASE_URL: ${{ secrets.RADAR_SUPABASE_URL }}
+          RADAR_SUPABASE_ANON_KEY: ${{ vars.RADAR_SUPABASE_ANON_KEY }}
+          RADAR_SUPABASE_READ_TOKEN: ${{ vars.RADAR_SUPABASE_READ_MODE != 'service_role' && secrets.RADAR_SUPABASE_READ_TOKEN || '' }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ vars.RADAR_SUPABASE_READ_MODE == 'service_role' && secrets.RADAR_SUPABASE_SERVICE_ROLE_KEY || '' }}
+          RADAR_LEAK_DENYLIST: ${{ secrets.RADAR_LEAK_DENYLIST }}
+
+      - name: Install target dependencies (extension)
+        if: matrix.platform == 'extension'
+        working-directory: target
+        run: bun install --frozen-lockfile
+
+      - name: Set up Java (android)
+        if: matrix.platform == 'android'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # Read-only cache: drafted code runs in the Gradle build and must not be
+      # able to poison a cache other workflows restore.
+      - name: Set up Gradle (android)
+        if: matrix.platform == 'android'
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+
+      # The model key and the denylist go to the draft step as files, not
+      # environment variables: the CLI reads and deletes them before the
+      # baseline tests start, so test code cannot read them from
+      # /proc/<pid>/environ of its parents.
+      - name: Stage model key and denylist
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/radar-secrets"
+          printf '%s' "$ANTHROPIC_API_KEY" > "$RUNNER_TEMP/radar-secrets/anthropic"
+          printf '%s' "$RADAR_LEAK_DENYLIST" > "$RUNNER_TEMP/radar-secrets/denylist"
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          RADAR_LEAK_DENYLIST: ${{ secrets.RADAR_LEAK_DENYLIST }}
+
+      - name: Draft fix and run target tests
+        run: |
+          args=(draft
+            --platform "$PLATFORM"
+            --page "$RADAR_PAGE"
+            --source "$RADAR_SOURCE"
+            --input-file "$RUNNER_TEMP/radar/input.json"
+            --target-dir target
+            --out-dir radar-out
+            --base "$TARGET_BASE"
+            --cap "$RADAR_CAP"
+            --anthropic-key-file "$RUNNER_TEMP/radar-secrets/anthropic"
+            --denylist-file "$RUNNER_TEMP/radar-secrets/denylist"
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")
+          if [ "$RADAR_SOURCE" = "fixture" ]; then args+=(--old-fixture "$RADAR_OLD_FIXTURE" --new-fixture "$RADAR_NEW_FIXTURE"); fi
+          if [ "$RADAR_DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          bun fixer/tools/radar-fixer/src/cli.ts "${args[@]}"
+        env:
+          # Validated by the plan job. No secrets in this step's environment.
+          RADAR_PAGE: ${{ needs.plan.outputs.page }}
+          RADAR_SOURCE: ${{ needs.plan.outputs.source }}
+          RADAR_OLD_FIXTURE: ${{ needs.plan.outputs.old_fixture }}
+          RADAR_NEW_FIXTURE: ${{ needs.plan.outputs.new_fixture }}
+          RADAR_CAP: ${{ needs.plan.outputs.cap_per_job }}
+          RADAR_DRY_RUN: ${{ needs.plan.outputs.dry_run }}
+
+      - name: Remove staged secrets
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/radar-secrets" "$RUNNER_TEMP/radar"
+
+      # The publish job treats this artifact as untrusted and re-validates it.
+      - name: Upload verified draft
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: radar-draft-${{ matrix.platform }}
+          path: radar-out/draft.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  publish:
+    needs: [plan, draft]
+    # Publish whatever drafts succeeded even if another platform's draft failed.
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.dry_run != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: radar
     strategy:
       fail-fast: false
@@ -115,82 +329,58 @@ jobs:
       issues: write
     env:
       PLATFORM: ${{ matrix.platform }}
-      TARGET_REPO: ${{ matrix.platform == 'extension' && github.repository || matrix.platform == 'android' && (vars.RADAR_ANDROID_REPO || 'jonbng/betterlectio-android') || (vars.RADAR_IOS_REPO || 'Ell1ott/bettermobile-mobile') }}
+      TARGET_REPO: ${{ fromJSON(needs.plan.outputs.targets)[matrix.platform].repo }}
+      TARGET_BASE: ${{ fromJSON(needs.plan.outputs.targets)[matrix.platform].base }}
     steps:
-      # The fixer itself (and the extension's vendored corpus) at the workflow ref.
       - name: Check out fixer
         uses: actions/checkout@v4
         with:
           path: fixer
           persist-credentials: false
 
-      # The repository the draft goes to, at its main branch. No credentials
-      # are persisted: drafted code runs in tests here and must not find a
-      # token in .git/config. The push passes the token per command.
+      - name: Download verified draft
+        id: download
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: radar-draft-${{ matrix.platform }}
+          path: radar-in
+
+      # A fresh checkout of the base branch. Nothing from the draft job's
+      # working tree reaches this job except the bundle file.
       - name: Check out target
+        if: steps.download.outcome == 'success'
         uses: actions/checkout@v4
         with:
           repository: ${{ env.TARGET_REPO }}
-          ref: main
+          ref: ${{ env.TARGET_BASE }}
           path: target
           token: ${{ secrets.RADAR_GH_TOKEN || github.token }}
           persist-credentials: false
 
       - uses: oven-sh/setup-bun@v2
+        if: steps.download.outcome == 'success'
         with:
           bun-version-file: fixer/package.json
 
       - name: Install fixer dependencies
+        if: steps.download.outcome == 'success'
         run: |
           (cd fixer && bun install --frozen-lockfile)
           (cd fixer/tools/radar-fixer && bun install --frozen-lockfile)
 
-      - name: Install target dependencies (extension)
-        if: matrix.platform == 'extension'
-        working-directory: target
-        run: bun install --frozen-lockfile
-
-      - name: Set up Java (android)
-        if: matrix.platform == 'android'
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
-
-      - name: Set up Gradle (android)
-        if: matrix.platform == 'android'
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Draft fix
+      - name: Publish draft PR
+        if: steps.download.outcome == 'success'
         run: |
-          args=(draft
-            --platform "$PLATFORM"
-            --page "$RADAR_PAGE"
-            --source "$RADAR_SOURCE"
-            --target-dir target
-            --corpus-dir fixer/test-corpus
-            --repo "$TARGET_REPO"
-            --base main
-            --cap "$RADAR_CAP"
-            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")
-          if [ -n "$RADAR_ALERT_ID" ]; then args+=(--alert-id "$RADAR_ALERT_ID"); fi
-          if [ "$RADAR_SOURCE" = "fixture" ]; then args+=(--old-fixture "$RADAR_OLD_FIXTURE" --new-fixture "$RADAR_NEW_FIXTURE"); fi
-          if [ "$RADAR_DRY_RUN" = "true" ]; then args+=(--dry-run); fi
-          bun fixer/tools/radar-fixer/src/cli.ts "${args[@]}"
+          bun fixer/tools/radar-fixer/src/cli.ts publish \
+            --platform "$PLATFORM" \
+            --page "$RADAR_PAGE" \
+            --target-dir target \
+            --bundle radar-in/draft.json \
+            --repo "$TARGET_REPO" \
+            --base "$TARGET_BASE"
         env:
-          # Validated by the plan job.
           RADAR_PAGE: ${{ needs.plan.outputs.page }}
-          RADAR_SOURCE: ${{ needs.plan.outputs.source }}
-          RADAR_ALERT_ID: ${{ needs.plan.outputs.alert_id }}
-          RADAR_OLD_FIXTURE: ${{ needs.plan.outputs.old_fixture }}
-          RADAR_NEW_FIXTURE: ${{ needs.plan.outputs.new_fixture }}
-          RADAR_CAP: ${{ needs.plan.outputs.cap_per_job }}
-          RADAR_DRY_RUN: ${{ needs.plan.outputs.dry_run }}
-          # Secrets: only what this job needs. Child processes (tests, git,
-          # gradle) get a scrubbed environment without any of these.
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          SUPABASE_URL: ${{ secrets.RADAR_SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.RADAR_SUPABASE_SERVICE_ROLE_KEY }}
           RADAR_GH_TOKEN: ${{ secrets.RADAR_GH_TOKEN }}
           GITHUB_TOKEN: ${{ matrix.platform == 'extension' && github.token || '' }}
           RADAR_LEAK_DENYLIST: ${{ secrets.RADAR_LEAK_DENYLIST }}

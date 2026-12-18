@@ -6,6 +6,8 @@
 // Only the files listed here can ever appear in a drafted patch: the output
 // schema's `path` field is an enum built from this list and patch.ts rejects
 // anything else.
+import { existsSync } from 'fs';
+import { join } from 'path';
 
 export type Platform = 'extension' | 'android' | 'ios';
 export const PLATFORMS: readonly Platform[] = ['extension', 'android', 'ios'];
@@ -152,4 +154,78 @@ export function platformsFor(page: string): Platform[] {
 export function editablePaths(page: string, platform: Platform): string[] {
   const t = getTarget(page, platform);
   return [...t.files, ...(t.removeOnlyFiles ?? [])];
+}
+
+/** Every file the fixer may touch on `platform`, across all pages (deduplicated). */
+export function allPlatformPaths(platform: Platform): { required: string[]; removeOnly: string[] } {
+  const required = new Set<string>();
+  const removeOnly = new Set<string>();
+  for (const entry of Object.values(PAGES)) {
+    const t = entry.platforms[platform];
+    if (!t) continue;
+    for (const f of t.files) required.add(f);
+    for (const f of t.removeOnlyFiles ?? []) removeOnly.add(f);
+  }
+  return { required: [...required].sort(), removeOnly: [...removeOnly].sort() };
+}
+
+/**
+ * Allowlisted paths that do not exist in a checked-out target repository. A
+ * rename in a target repo must fail the plan job loudly instead of silently
+ * turning that page/platform into "parser file missing" at draft time.
+ */
+export function missingPlatformPaths(platform: Platform, repoDir: string, exists: (abs: string) => boolean = existsSync): string[] {
+  const { required, removeOnly } = allPlatformPaths(platform);
+  return [...required, ...removeOnly].filter((rel) => !exists(join(repoDir, rel)));
+}
+
+// ── Target repositories and base branches ──────────────────────────────────
+
+export interface TargetDefaults {
+  /** owner/name, or null for "the repository running the workflow". */
+  repo: string | null;
+  /** Branch the target is checked out at and the draft PR is opened against. */
+  base: string;
+}
+
+/**
+ * iOS: merging to `main` in the iOS repository auto-uploads a build to App
+ * Store Connect, so iOS drafts always target the iOS work branch.
+ */
+export const DEFAULT_TARGETS: Record<Platform, TargetDefaults> = {
+  extension: { repo: null, base: 'main' },
+  android: { repo: 'jonbng/betterlectio-android', base: 'main' },
+  ios: { repo: 'Ell1ott/bettermobile-mobile', base: 'release/ios-next' },
+};
+
+/** Bases a platform must never target (case-insensitive exact match). */
+export const FORBIDDEN_BASES: Record<Platform, readonly string[]> = {
+  extension: [],
+  android: [],
+  ios: ['main', 'master'],
+};
+
+const REF_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/;
+const REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
+
+/** A plain branch name: no options, no `..`, no ref syntax, no trailing slash or `.lock`. */
+export function isSafeRef(ref: string): boolean {
+  return REF_RE.test(ref) && !ref.includes('..') && !ref.includes('//') && !ref.endsWith('/') && !ref.endsWith('.lock') && !ref.endsWith('.');
+}
+
+/** The base branch for `platform`; `override` (e.g. a repository variable) wins when non-empty. */
+export function resolveBase(platform: Platform, override?: string | null): string {
+  const base = (override ?? '').trim() || DEFAULT_TARGETS[platform].base;
+  if (!isSafeRef(base)) throw new Error(`invalid base branch for ${platform}: "${base.slice(0, 60)}"`);
+  if (FORBIDDEN_BASES[platform].includes(base.toLowerCase())) {
+    throw new Error(`refusing base "${base}" for ${platform}: merging there ships a release`);
+  }
+  return base;
+}
+
+/** The target repository for `platform`; `selfRepo` is the repository running the workflow. */
+export function resolveRepo(platform: Platform, override?: string | null, selfRepo?: string | null): string {
+  const repo = (override ?? '').trim() || DEFAULT_TARGETS[platform].repo || (selfRepo ?? '').trim();
+  if (!REPO_RE.test(repo) || repo.split('/').some((part) => /^[.-]/.test(part))) throw new Error(`invalid repository for ${platform}: "${repo.slice(0, 60)}"`);
+  return repo;
 }

@@ -10,6 +10,34 @@ permissions:
   contents: write
 
 jobs:
+  # Deno unit tests for the edge functions (supabase/functions/**). Pure
+  # tests with fake fetch; no network calls besides fetching pinned jsr:/npm:
+  # modules, no secrets.
+  # The pgTAP tests in supabase/tests/*.sql need the Supabase CLI plus a
+  # Docker Postgres with every migration applied, which does not fit in a
+  # few minutes on a hosted runner; run them manually with
+  # `bunx supabase start && bunx supabase test db` (see tools/radar-fixer/README.md).
+  deno-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: "2.1.4"
+
+      # The repo root has a package.json (the extension); without these Deno 2
+      # would switch to node_modules resolution for the npm: imports.
+      - name: Run Deno tests (supabase/functions)
+        env:
+          DENO_NO_PACKAGE_JSON: "1"
+        run: deno test --no-prompt --no-lock --node-modules-dir=none --allow-env --allow-read supabase/functions/
+
   build:
     runs-on: ubuntu-latest
 
@@ -25,9 +53,29 @@ jobs:
 
       # Unit tests under lib/, components/ and tools/. Tests that need the
       # gitignored lectio-html/ snapshots skip themselves on a clean checkout.
-      # supabase/functions tests are Deno tests and are not run here.
+      # bunfig.toml preloads tools/test-setup/tz.ts, which pins the suite to
+      # Europe/Copenhagen whatever the runner's zone is.
+      # supabase/functions tests are Deno tests: see the deno-tests job.
       - name: Run tests
         run: bun run test
+
+      # The parsers and the golden corpus must not depend on the host zone.
+      # Run them again under UTC+14 (BL_TEST_TZ overrides the preload pin).
+      - name: Run corpus and parser tests under Pacific/Kiritimati
+        env:
+          BL_TEST_TZ: Pacific/Kiritimati
+        run: |
+          shopt -s nullglob
+          files=(./tools/corpus ./lib/*-parse.test.ts ./lib/*-parser.test.ts
+            ./lib/brick-time.test.ts ./lib/schedule-brick.test.ts ./lib/schedule-tooltip.test.ts
+            ./lib/page-health*.test.ts ./lib/parser-health.test.ts ./lib/header-match.test.ts
+            ./lib/iso-week.test.ts ./lib/local-date.test.ts ./lib/notifications/parse.test.ts)
+          # A renamed test file drops out of this list instead of failing CI;
+          # the corpus directory must always be there.
+          existing=()
+          for f in "${files[@]}"; do [ -e "$f" ] && existing+=("$f"); done
+          [ -d ./tools/corpus ] || { echo "::error::tools/corpus is missing"; exit 1; }
+          bun test "${existing[@]}"
 
       - name: Build Chrome extension
         run: bun run build

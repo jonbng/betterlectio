@@ -9,21 +9,32 @@ It **never** merges, signs, releases, tags, force-pushes or pushes to `main`.
 Turning it off loses nothing: it only ever opens draft PRs.
 
 ```
-canary tables / corpus fixture ──► leak check ──► Claude (≤ 2 attempts, cost cap)
-                                                    │ unified diffs (schema-constrained)
-                                                    ▼
-                         git apply on a new branch ──► platform tests ──► draft PR
+plan     inputs + per-platform repo/base (iOS never main) + allowlist paths exist (T21)
+draft    permissions: {}, no write token
+         anonymized input ──► leak check ──► Claude (≤ 2 attempts, cost cap)
+         ──► git apply ──► platform tests ──► re-diff vs allowlist (C4) ──► bundle artifact
+publish  runs no target code, holds the write token
+         re-validate bundle ──► apply to a fresh checkout ──► re-diff (C4)
+         ──► commit allowlisted paths only ──► push radar/draft-* ──► draft PR
 ```
+
+Why three jobs (C5): the draft job executes model-written code (the target's
+test suite). A child process can read `/proc/<parent>/environ` and anything on
+disk, so scrubbing its environment is not isolation. The draft job therefore
+has no token scopes, the Supabase read credential lives only in the input step
+(which runs before any target code), and the model key and denylist reach the
+draft step as files that the CLI reads and deletes before the baseline tests
+start. Only the publish job, which runs no target code, can push.
 
 ## Steps
 
 1. **Input (anonymized only).**
    - `canary` (default): the newest non-ok `lectio_canary_pages` row for the
      page (or the one belonging to `alert_id`), plus the previous and current
-     skeletons from `lectio_canary_skeletons`. GET-only reads of exactly
-     three tables (`lectio_radar_alerts`, `lectio_canary_pages`,
-     `lectio_canary_skeletons`). Skeletons hold tags, digit-free ids/classes,
-     Lectio header vocabulary and count buckets. They contain no cell text.
+     skeletons from `lectio_canary_skeletons`. Skeletons hold tags, digit-free
+     ids/classes, Lectio header vocabulary and count buckets. They contain no
+     cell text. Read in the draft job's `input` step, before any target code
+     runs, through one of two GET-only paths (see "Supabase read path").
    - `fixture`: two anonymized `lectio-corpus` fixtures (old layout vs new
      layout) that must be listed in the corpus `manifest.json`. That means
      they passed `build-corpus`'s source-based leak check. They are minimized
@@ -51,12 +62,26 @@ canary tables / corpus fixture ──► leak check ──► Claude (≤ 2 atte
    model for **one** more attempt (max 2 model calls per platform). If tests
    still fail after attempt 2, the draft PR is opened anyway and is clearly
    marked as failing.
-4. **PR.** Branch `radar/draft-<platform>-<page>-<date>-<run>`. Title
-   `radar: draft fix for <page> (<date>)`. Draft, labelled `radar-draft`.
-   The body has the summary, rationale, confidence, risks, diff stat, test
-   results before and after, attempts, cost and a reviewer checklist. If an
-   open `radar-draft` PR already exists for the same page and platform, the
-   job is skipped (and no money is spent).
+4. **Verify and hand over (C4).** After the tests the checkout is untrusted.
+   The working tree is re-diffed against the base commit (`git diff
+   --name-only -z <base>` plus untracked, non-ignored files) and the draft is
+   refused unless every changed path is one of the page's allowlisted files
+   and HEAD is still the base commit. A test run that writes
+   `.github/workflows/x.yml`, edits `package.json` or `.gitignore`, stages or
+   commits anything is refused. Only the allowlisted diff goes into the
+   bundle (`src/bundle.ts`), together with the leak-checked PR text.
+5. **PR (publish job).** The bundle is re-validated (platform, page and base
+   must match the plan; every patch section must be an allowlisted path with
+   no create/delete/rename/mode change), applied to a fresh checkout, checked
+   again with the same C4 gate, and committed with `git add -- <paths>`
+   (never `--all`; hooks disabled). Branch
+   `radar/draft-<platform>-<page>-<date>-<run>`, title
+   `radar: draft fix for <page> (<date>)`, draft, labelled `radar-draft`,
+   against the platform's base (extension and Android `main`, iOS
+   `release/ios-next`). The body has the summary, rationale, confidence,
+   risks, diff stat, test results before and after, attempts, cost and a
+   reviewer checklist. If an open `radar-draft` PR already exists for the
+   same page and platform, publishing is skipped.
 
 Page keys and editable files: `src/pages.ts` (canary keys `fravaer`,
 `fravaer_aarsager`, `karakterer`, `skema`, `opgaver`, `lektier`, `beskeder`,
@@ -64,22 +89,65 @@ Page keys and editable files: `src/pages.ts` (canary keys `fravaer`,
 
 ## Setup (repository owner)
 
-Create a GitHub **environment** called `radar` (Settings → Environments). Add
-required reviewers if every run should need a click. Then add these
+Create a GitHub **environment** called `radar` (Settings → Environments)
+**before** adding any secret, and add yourself as a **required reviewer**:
+both the draft and the publish job wait for that click. (If the environment
+does not exist, the first run creates it without reviewers.) Then add these
 environment secrets:
 
 | Secret | What | Notes |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | Anthropic API key from a **Console org (Commercial Terms)** | Never a Claude.ai/Pro/Max login: consumer terms allow training. Set a monthly spend limit on the key's workspace. |
+| `ANTHROPIC_API_KEY` | Anthropic API key from a **Console org (Commercial Terms)** | Never a Claude.ai/Pro/Max login: consumer terms allow training. Set a monthly spend limit on the key's workspace. Reaches the draft step as a file only. |
 | `RADAR_SUPABASE_URL` | `https://<project>.supabase.co` | Canary mode only. |
-| `RADAR_SUPABASE_SERVICE_ROLE_KEY` | Supabase service-role key | Canary mode only. The script only GETs the three radar tables, but the key itself can do anything. See "Known gaps". |
-| `RADAR_GH_TOKEN` | Fine-grained PAT: **Contents: read & write**, **Pull requests: read & write**, **Issues: read & write** (for the label) on `betterlectio`, `betterlectio-android`, `bettermobile-mobile` only | Required for Android/iOS PRs. Also recommended for the extension: PRs opened with the default `GITHUB_TOKEN` do not trigger `build.yml`. |
+| `RADAR_SUPABASE_READ_TOKEN` | JWT for the `radar_fixer` role (see "Supabase read path") | Canary mode, default `rpc` read mode. Can read anonymized radar structure and nothing else. |
+| `RADAR_SUPABASE_SERVICE_ROLE_KEY` | Supabase service-role key | Only if `vars.RADAR_SUPABASE_READ_MODE` is `service_role` (until the read RPC is applied). Not needed otherwise; do not add it. |
+| `RADAR_GH_TOKEN` | Fine-grained PAT: **Contents: read & write**, **Pull requests: read & write**, **Issues: read & write** (for the label) on `betterlectio`, `betterlectio-android`, `bettermobile-mobile` only | Publish job only. Required for Android/iOS PRs. Also recommended for the extension: PRs opened with the default `GITHUB_TOKEN` do not trigger `build.yml`. |
 | `RADAR_LEAK_DENYLIST` | Newline-separated names that must never leave the runner: donor name(s), school name, teacher names you know of | Optional but recommended. Never commit these; this repo is public. |
 
-Optional repository variables: `RADAR_ANDROID_REPO` (default
-`jonbng/betterlectio-android`), `RADAR_IOS_REPO` (default
-`Ell1ott/bettermobile-mobile`), `RADAR_MAX_COST_USD` (default cap for
-dispatched runs, `2.50`).
+Repository-level secret (not in the environment, so the plan job can see it):
+`RADAR_GH_READ_TOKEN`, a fine-grained PAT with **Contents: read** on
+`bettermobile-mobile` only. The iOS repository is private; the plan and draft
+jobs check it out with this read-only token. Without it, iOS runs fail at
+checkout.
+
+Repository variables (all optional):
+
+| Variable | Default | |
+|---|---|---|
+| `RADAR_EXTENSION_BASE` | `main` | Base branch for extension drafts. |
+| `RADAR_ANDROID_REPO` / `RADAR_ANDROID_BASE` | `jonbng/betterlectio-android` / `main` | |
+| `RADAR_IOS_REPO` / `RADAR_IOS_BASE` | `Ell1ott/bettermobile-mobile` / `release/ios-next` | `main` and `master` are refused: merging to iOS `main` uploads to App Store Connect. The branch must exist in the iOS repo. |
+| `RADAR_SUPABASE_READ_MODE` | `rpc` | `rpc` (narrow read RPC) or `service_role`. |
+| `RADAR_SUPABASE_ANON_KEY` | | The project's publishable key, sent as `apikey` in `rpc` mode (not a secret). |
+| `RADAR_MAX_COST_USD` | `2.50` | Default cap for dispatched runs. |
+
+### Supabase read path
+
+The default (`rpc`) needs one owner-applied migration (proposed with the
+remote-config protocol work in `plan/proposed-migrations/`, never applied by
+an agent). The contract `src/canary-rpc.ts` expects:
+
+```
+public.radar_fixer_read(p_page text, p_alert_id bigint default null) returns jsonb
+  STABLE, SECURITY DEFINER, set search_path = public
+  execute: revoked from public, anon, authenticated; granted to role radar_fixer (NOLOGIN)
+  {
+    "alert": {"id", "run_id", "pages"} | null,          -- only when p_alert_id is set
+    "page_row": {id, run_id, page, status, skeleton_hash, baseline_hash, counts,
+                 anchors, failures, diff, lectio_version, truncated, created_at} | null,
+                -- with p_alert_id: that alert's run row for p_page;
+                -- else: newest status in (changed, degraded, broken) with both hashes set
+    "baseline_lectio_version": text | null,              -- newest row with skeleton_hash = page_row.baseline_hash
+    "skeletons": [{"hash", "skeleton"}]                  -- only the baseline and current hash
+  }
+```
+
+The workflow calls it with a GET (`/rest/v1/rpc/radar_fixer_read?p_page=…`),
+`apikey: <publishable key>` and `Authorization: Bearer <RADAR_SUPABASE_READ_TOKEN>`,
+a JWT with `"role": "radar_fixer"` signed with the project's JWT secret. A test
+(`test/canary-rpc.test.ts`) asserts that both read paths build the identical
+input. Until the migration is applied, use fixture mode or set
+`RADAR_SUPABASE_READ_MODE=service_role`.
 
 Recommended: branch protection on `main` in all three repos (require a review
 and passing CI). That is the real "never merges" guarantee. The script's
@@ -112,7 +180,8 @@ curl -X POST https://api.github.com/repos/jonbng/betterlectio/dispatches \
 The canary would need its own fine-grained token with `Contents: write` on
 this repo only, which is what `dispatches` requires.
 
-**Locally (dry run, no secrets):**
+**Locally (dry run, no secrets).** `draft` without `--input-file` reads the
+input in-process (local convenience only; the workflow always stages it):
 
 ```bash
 cd tools/radar-fixer && bun install && cd ../..
@@ -167,23 +236,31 @@ Cover this in the donor consent text and the DPIA, as `PARSER_CORE_REDTEAM.md`
 
 ## Known gaps / not yet verified
 
-- Never run against the real API or real canary rows. Tests mock the model
-  and Supabase. The first real run should be `dry_run`, then one platform.
-- `RADAR_SUPABASE_SERVICE_ROLE_KEY` is broader than needed. Narrowing it
-  needs a migration (a read-only role, or a security-definer RPC returning
-  only skeletons). That was not written here because it needs owner approval.
+- Never run against the real API or real canary rows. Tests mock the model,
+  Supabase and GitHub. The first real run should be `dry_run`, then one platform.
+- The `rpc` read path needs the `radar_fixer_read` migration and the
+  `radar_fixer` role (owner action). Until then canary mode needs
+  `RADAR_SUPABASE_READ_MODE=service_role`.
+- The draft job still has network access, so drafted code could send what it
+  can read out of the runner: the anonymized input and the repository. It no
+  longer finds a write token, the Supabase credential, the model key or the
+  denylist in any process environment. A hostile process left running after
+  the tests could tamper with the bundle before upload; the publish job
+  re-validates everything, so the worst case is a wrong change to the page's
+  own parser files in a draft PR that a human reviews.
 - The canary never stores a full anonymized fixture, so in canary mode the
   tests only prove the old layouts still parse. The PR body says so.
 - iOS drafts are never compiled before the PR opens.
-- Drafted code runs inside the test step of a job that holds the Anthropic
-  key in its parent process. The child environment is scrubbed, but a hostile
-  patch could still read `/proc/<ppid>/environ`. This is acceptable because
-  the input is structure-only. The stricter alternative is to split the job
-  into draft (key) → verify (no secrets) → open-pr (token).
+- `release/ios-next` must exist in the iOS repository before iOS drafts can
+  run (the plan job fails loudly otherwise).
 - `HEADER_VOCABULARY` in `src/leak-check.ts` mirrors the canary's copy. If the
   canary adds a header, this check fails closed until both are updated.
 
 ## Tests
+
+Edge-function Deno tests run in build.yml's `deno-tests` job. The pgTAP tests
+in `supabase/tests/*.sql` are manual (they need Docker and every migration
+applied): `bunx supabase start && bunx supabase test db`.
 
 ```bash
 bun test ./tools/radar-fixer        # also part of `bun run test` / build.yml
