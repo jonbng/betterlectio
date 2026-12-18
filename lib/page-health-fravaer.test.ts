@@ -81,27 +81,18 @@ describe('fravær contract counts every native row once', () => {
 
   test('main table the parser cannot read still fails', () => {
     // Every row loses its edit link: both tables parse to nothing.
-    expect(check(aarsagerPage(8, 0, { breakMainTable: true })).health).toEqual({
-      ok: false,
-      reason: 'fravaer_records_empty',
-    });
+    expect(check(aarsagerPage(8, 0, { breakMainTable: true })).health).toMatchObject({ ok: false, reason: 'fravaer_records_empty' });
   });
 
   test('missing-reasons table the parser cannot read still fails', () => {
     const doc = aarsagerPage(5, 6);
     const parsed = parseFravaersaarsager(doc);
-    expect(checkFravaer(doc, { holds: [], records: parsed.records, missingReasons: [] }, false)).toEqual({
-      ok: false,
-      reason: 'fravaer_missing_reasons_empty',
-    });
+    expect(checkFravaer(doc, { holds: [], records: parsed.records, missingReasons: [] }, false)).toMatchObject({ ok: false, reason: 'fravaer_missing_reasons_empty' });
   });
 
   test('answered rows lost while missing rows parse still fails', () => {
     const doc = aarsagerPage(10, 4);
     const parsed = parseFravaersaarsager(doc);
-    expect(checkFravaer(doc, { holds: [], records: parsed.records.slice(0, 2), missingReasons: parsed.missingReasons }, false)).toEqual({
-      ok: false,
-      reason: 'fravaer_records_partial',
-    });
+    expect(checkFravaer(doc, { holds: [], records: parsed.records.slice(0, 2), missingReasons: parsed.missingReasons }, false)).toMatchObject({ ok: false, reason: 'fravaer_records_partial' });
   });
 });

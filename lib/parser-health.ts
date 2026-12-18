@@ -1,11 +1,15 @@
 // Parser health beyond the per-page contracts in `page-health.ts`:
 //
 // 1. "Was non-empty last time": a page that parsed > 0 rows on the last visit
-//    and 0 now, while Lectio's page clearly shows content, is a health failure.
-//    This catches the case where Lectio renames both the anchor we parse *and*
-//    the native signals the contract compares against (the contract then
-//    passes vacuously with native = 0). The content signal here is
-//    deliberately anchor-free: data rows in any table of Lectio's content area.
+//    and 0 now, whose parser anchor is gone, while Lectio's page clearly
+//    shows content, is a health failure. This catches the case where Lectio
+//    renames both the anchor we parse *and* the native signals the contract
+//    compares against (the contract then passes vacuously with native = 0).
+//    The content signal here is deliberately anchor-free: data rows in any
+//    table of Lectio's content area. A present-but-empty anchor is a real
+//    empty page (new school year, everything handed in) and never fires, and
+//    after two guard-only failures on different days a 0 becomes the new
+//    normal, so the guard can't keep a student on native Lectio for weeks.
 // 2. Bookkeeping for the `parser_run` telemetry event (see
 //    `lib/parser-telemetry.ts`): row-count buckets, the Lectio version string
 //    from the footer, the school id from the URL, sampling and daily dedupe.
@@ -14,7 +18,16 @@
 // Never put personal data in anything returned from here: only counts,
 // static codes, numeric school ids and Lectio's version number.
 
-import { assertPageHealth, dataRowCount, HEALTHY, unhealthy, type PageHealth } from './page-health';
+import {
+  assertPageHealth,
+  contentArea,
+  dataRowCount,
+  HEALTHY,
+  healthFailure,
+  isOutsideLectioContent,
+  parserAnchorFound,
+  type PageHealth,
+} from './page-health';
 
 type Root = Document | Element;
 
@@ -71,14 +84,9 @@ export function lectioVersionFromDocument(doc: Document): string | null {
  * nested layout tables' parents only by counting each table's own rows.
  */
 export function broadNativeRows(root: Root): number {
-  const doc = (root as Document).getElementById ? (root as Document) : null;
-  const content =
-    (doc ? doc.getElementById('masterContent') ?? doc.getElementById('contenttable') : null) ?? root;
   let max = 0;
-  for (const table of Array.from(content.querySelectorAll('table'))) {
-    if (table.closest('[id^="s_m_HeaderContent"], [id^="m_HeaderContent"], [id^="il-"]:not(#il-original-content):not(#il-lectio-content)')) {
-      continue;
-    }
+  for (const table of Array.from(contentArea(root).querySelectorAll('table'))) {
+    if (isOutsideLectioContent(table)) continue;
     max = Math.max(max, dataRowCount(table, 2));
   }
   return max;
@@ -94,7 +102,20 @@ export const LAST_ROWS_STORAGE_KEY = 'bl-parser-last-rows-v1';
 export const LAST_ROWS_MAX_AGE_MS = 45 * 24 * 60 * 60 * 1000;
 const LAST_ROWS_MAX_ENTRIES = 60;
 
-type LastRowsMap = Record<string, { n: number; at: number }>;
+/**
+ * `n`/`at`: last healthy row count and when it was seen. `strikes`: local
+ * days (yyyy-mm-dd) on which the guard alone failed this key since then.
+ */
+interface LastRowsEntry {
+  n: number;
+  at: number;
+  strikes?: string[];
+}
+
+type LastRowsMap = Record<string, LastRowsEntry>;
+
+/** Guard-only failures on this many different days make 0 the new normal. */
+export const GUARD_STRIKES_TO_ACCEPT = 2;
 
 function readLastRowsMap(storage: KeyValueStore): LastRowsMap {
   try {
@@ -105,17 +126,47 @@ function readLastRowsMap(storage: KeyValueStore): LastRowsMap {
   }
 }
 
-export function readLastRows(storage: KeyValueStore, key: string, now: number): number | null {
+function readEntry(storage: KeyValueStore, key: string, now: number): LastRowsEntry | null {
   const entry = readLastRowsMap(storage)[key];
   if (!entry || typeof entry.n !== 'number' || typeof entry.at !== 'number') return null;
   if (now - entry.at > LAST_ROWS_MAX_AGE_MS) return null;
-  return entry.n;
+  return entry;
+}
+
+export function readLastRows(storage: KeyValueStore, key: string, now: number): number | null {
+  return readEntry(storage, key, now)?.n ?? null;
+}
+
+/** Days on which the guard alone failed `key` since its last healthy visit. */
+export function readGuardStrikes(storage: KeyValueStore, key: string, now: number): string[] {
+  const strikes = readEntry(storage, key, now)?.strikes;
+  return Array.isArray(strikes) ? strikes.filter((d) => typeof d === 'string').slice(-GUARD_STRIKES_TO_ACCEPT) : [];
+}
+
+/** Local calendar day for `now`, yyyy-mm-dd. */
+export function localDay(now: number): string {
+  const d = new Date(now);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 export function writeLastRows(storage: KeyValueStore, key: string, rows: number, now: number): void {
+  writeEntry(storage, key, { n: Math.max(0, Math.round(rows)), at: now });
+}
+
+/** Record a guard-only failure today, keeping the last good count and its age. */
+function writeGuardStrike(storage: KeyValueStore, key: string, now: number): void {
+  const entry = readEntry(storage, key, now);
+  if (!entry) return;
+  const day = localDay(now);
+  const strikes = readGuardStrikes(storage, key, now).filter((d) => d !== day);
+  writeEntry(storage, key, { n: entry.n, at: entry.at, strikes: [...strikes, day].slice(-GUARD_STRIKES_TO_ACCEPT) });
+}
+
+function writeEntry(storage: KeyValueStore, key: string, entry: LastRowsEntry): void {
   try {
     const map = readLastRowsMap(storage);
-    map[key] = { n: Math.max(0, Math.round(rows)), at: now };
+    map[key] = entry;
     const keys = Object.keys(map);
     if (keys.length > LAST_ROWS_MAX_ENTRIES) {
       keys.sort((a, b) => map[a].at - map[b].at);
@@ -138,9 +189,36 @@ export function checkWasNonEmpty(
   nativeContentRows: number,
 ): PageHealth {
   if (rows === 0 && lastRows != null && lastRows > 0 && nativeContentRows >= BROAD_CONTENT_MIN_ROWS) {
-    return unhealthy(`${what}_was_nonempty`);
+    return healthFailure(what, 'was_nonempty', nativeContentRows);
   }
   return HEALTHY;
+}
+
+// ── Guard scope ─────────────────────────────────────────────────────────
+
+/**
+ * Local-only storage scope for the guard: school + the logged-in user +
+ * the student whose page is shown (`elevid` in the URL). A teacher, parent
+ * or student looking at several students' pages gets one memory per viewed
+ * student, so one student's empty page is never compared with another's
+ * full one. Viewing your own pages keeps the original `school:viewer` scope,
+ * so memories from older versions stay valid. Never sent anywhere.
+ */
+export function parserGuardScope(input: {
+  schoolId: string;
+  viewerId: string | null | undefined;
+  viewedElevId?: string | null;
+}): string {
+  const viewer = (input.viewerId ?? '').trim();
+  const viewed = (input.viewedElevId ?? '').trim();
+  const base = `${input.schoolId}:${viewer}`;
+  return viewed && viewed !== viewer ? `${base}:e${viewed}` : base;
+}
+
+/** The `elevid` query parameter of a Lectio URL search string, or null. */
+export function viewedElevIdFromSearch(search: string | null | undefined): string | null {
+  const match = /[?&]elevid=(\d{1,20})(?:&|#|$)/i.exec(search || '');
+  return match ? match[1] : null;
 }
 
 // ── Parse bookkeeping for one page view ─────────────────────────────────
@@ -154,11 +232,34 @@ const parsedPages = new Map<string, ParsedPageRecord>();
 export interface GuardOptions {
   /** Stable per-layout key, e.g. "fravaer:oversigt". Enables the guard. */
   key: string;
-  /** Local-only scope (school + student) so siblings on one browser don't mix. */
+  /** Local-only scope, see `parserGuardScope`. */
   scope: string;
   storage: KeyValueStore;
   root: Root;
   now?: number;
+  /**
+   * Did the parser find its anchor element (table/island)? An empty parse
+   * with the anchor present is a real empty page and never trips the guard.
+   * Omitted: looked up from `PARSER_ANCHORS[key]` on `root`. A key without
+   * registered anchors counts as anchor missing (the pre-anchor behaviour).
+   */
+  anchorFound?: boolean;
+}
+
+/** Outcome of the guard for one parse (exposed for telemetry and tests). */
+export type GuardDecision =
+  | 'off' // no guard options
+  | 'remembered' // healthy parse, count remembered
+  | 'anchor_present' // 0 rows with the parser's anchor on the page: trusted
+  | 'fired' // was-non-empty failure
+  | 'accepted_zero' // fired on enough earlier days: 0 is the new normal
+  | 'contract_failed'; // the page contract failed first; memory untouched
+
+let lastGuardDecision: GuardDecision = 'off';
+
+/** Decision of the most recent `assertParsedPage` call. */
+export function lastParserGuardDecision(): GuardDecision {
+  return lastGuardDecision;
 }
 
 /**
@@ -173,14 +274,30 @@ export function assertParsedPage(
   guard?: GuardOptions,
 ): void {
   let health = result;
-  if (guard) {
+  lastGuardDecision = guard ? (result.ok ? 'remembered' : 'contract_failed') : 'off';
+  if (guard && health.ok) {
     const now = guard.now ?? Date.now();
     const storeKey = `${guard.scope}:${guard.key}`;
-    if (health.ok) {
-      const last = readLastRows(guard.storage, storeKey, now);
-      // Only scan the page when the guard could actually fire.
-      if (rows === 0 && last != null && last > 0) {
-        health = checkWasNonEmpty(guard.key.replace(/[^a-z0-9]+/gi, '_'), rows, last, broadNativeRows(guard.root));
+    const last = readLastRows(guard.storage, storeKey, now);
+    // Only look further when the guard could actually fire.
+    if (rows === 0 && last != null && last > 0) {
+      const anchorFound = guard.anchorFound ?? parserAnchorFound(guard.key, guard.root) ?? false;
+      if (anchorFound) {
+        lastGuardDecision = 'anchor_present';
+      } else {
+        const what = guard.key.replace(/[^a-z0-9]+/gi, '_').toLowerCase();
+        const verdict = checkWasNonEmpty(what, rows, last, broadNativeRows(guard.root));
+        if (!verdict.ok) {
+          // Strikes are distinct days, so this is "already failed on 2 days".
+          const strikes = readGuardStrikes(guard.storage, storeKey, now);
+          if (strikes.length >= GUARD_STRIKES_TO_ACCEPT) {
+            lastGuardDecision = 'accepted_zero';
+          } else {
+            lastGuardDecision = 'fired';
+            health = verdict;
+            writeGuardStrike(guard.storage, storeKey, now);
+          }
+        }
       }
     }
     // Remember healthy results only: a failing parse must not overwrite the
