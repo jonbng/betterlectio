@@ -328,6 +328,8 @@ scenarios.send = async () => {
     await page.goto(COMPOSE_WITH_RECIPIENT);
     await settle(page);
     await fillCompose(page, 'Offline prøve', 'Hej, dette er en test');
+    await page.evaluate(() => document.getElementById('il-original-content')?.style.setProperty('display', 'none'));
+    await page.screenshot({ path: join(OUT, 'compose-1440.png') });
     mock.reset();
     mock.hooks.push(({ method, target }) => (method === 'POST' && /SendMessageBtn$/.test(target) ? { html: fx.thread, delayMs: 1500 } : null));
     await page.locator('[data-bl-send]').dblclick();
