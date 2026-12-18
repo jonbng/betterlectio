@@ -23,7 +23,7 @@ Browser extension that modernizes [Lectio](https://www.lectio.dk/), a Danish sch
 - `entrypoints/login.content.tsx` - Login page redesign with school selector
 - `entrypoints/hide-flash.content.ts` - FOUC prevention + intercepts Lectio CSS into @layer lectio
 - `entrypoints/elevfeedback-frame.content.ts` - `document_start` + `all_frames` chrome strip for the Elevfeedback editor iframe (`window.name === bl-elevfeedback-editor`). Its MutationObserver is bootstrap-only: it stops at load (10s safety cap), because observing CKEditor's live subtree continuously causes mutation/rAF loops. Do not use srcdoc — CKEditor and ASP.NET save need the live Lectio page.
-- `entrypoints/session-renew.content.ts` (MAIN world) - Suppresses Lectio's session dialogs and renews proactively; on expiry it reloads, except while a draft is dirty (background renew first, then flush drafts, then reload; see `lib/use-draft.ts`)
+- `entrypoints/session-renew.content.ts` (MAIN world) - Suppresses Lectio's session dialogs and renews proactively; on expiry it reloads, except while a draft is dirty (background renew first, then flush drafts, then reload; see `lib/use-draft.ts`). Rules in `lib/session-keepalive.ts` (unit-tested): the ping goes to `/lectio/<id>/ping.aspx` with the school id from the **page path only** (the `BaseSchoolUrl` cookie pointed at other schools, which Lectio answers with a 404 page); it pings only while the session was known alive within 55 min (`LastAuthenticatedPageLoad2` or this tab's last good ping), so the keep-alive never makes Lectio fall back to the single-use autologin key; proactive renewal runs between 45 and 55 min idle; a confirmed ping stamps `LastAuthenticatedPageLoad2` like Lectio's own "Forlæng session" handler.
 
 ### Components
 

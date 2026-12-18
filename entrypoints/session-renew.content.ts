@@ -1,26 +1,22 @@
 import { bridgedLectioGet, bridgedReloadWhenIdle } from '@/lib/lectio-fetch-bridge';
+import {
+  isRenewedResponse,
+  isSafeToPing,
+  keepAlivePingUrl,
+  lastAuthenticatedPageLoad,
+  lastKnownAlive,
+  shouldProactivelyRenew,
+} from '@/lib/session-keepalive';
 
 // Suppresses Lectio's session timeout dialogs and proactively renews the session.
 // Lets SessionHelper run normally — only intercepts the DOM dialogs it creates.
 
-function getSchoolId(): string | null {
-  const cookieMatch = document.cookie.match(/BaseSchoolUrl=(\d+)/);
-  if (cookieMatch) return cookieMatch[1];
-
-  const urlMatch = window.location.pathname.match(/\/lectio\/(\d+)\//);
-  if (urlMatch) return urlMatch[1];
-
-  return null;
-}
-
 let renewInFlight: Promise<boolean> | null = null;
+/** This tab's last ping that proved the session alive. */
+let lastPingOkAt: number | null = null;
 
 function getLastAuthenticatedPageLoadValue(): number | null {
-  const match = document.cookie.match(/LastAuthenticatedPageLoad2=(\d+)/);
-  if (!match) return null;
-
-  const value = Number.parseInt(match[1], 10);
-  return Number.isFinite(value) ? value : null;
+  return lastAuthenticatedPageLoad(document.cookie);
 }
 
 function wasSessionRenewed(previousValue: number | null): boolean {
@@ -28,6 +24,25 @@ function wasSessionRenewed(previousValue: number | null): boolean {
   if (nextValue === null) return false;
   if (previousValue === null) return true;
   return nextValue > previousValue;
+}
+
+function knownAliveAt(): number | null {
+  return lastKnownAlive(document.cookie, lastPingOkAt);
+}
+
+/**
+ * After a confirmed renewal, do what Lectio's own "Forlæng session" handler
+ * does: stamp `LastAuthenticatedPageLoad2` (same attributes as
+ * LectioCookie.setCookieGlobal). Lectio's timer then stops warning, other
+ * tabs see the session as alive, and we don't ping again every minute.
+ */
+function markSessionRenewed(now: number) {
+  lastPingOkAt = now;
+  try {
+    document.cookie = `LastAuthenticatedPageLoad2=${now}; path=/; secure; samesite=strict`;
+  } catch {
+    // Cookie writes can be blocked; the in-memory stamp still applies.
+  }
 }
 
 // Draft autosave contract with lib/use-draft.ts (isolated world). DOM
@@ -79,20 +94,21 @@ function clickElement(element: HTMLElement) {
 async function renewSession(): Promise<boolean> {
   if (renewInFlight) return renewInFlight;
 
-  const schoolId = getSchoolId();
-  if (!schoolId) return false;
+  const now = Date.now();
+  const pingUrl = keepAlivePingUrl(window.location.href, now);
+  if (!pingUrl) return false;
+  // The session may already be gone: a ping would then be answered through
+  // the single-use autologin key. Leave that to a real page load.
+  if (!isSafeToPing(knownAliveAt(), now)) return false;
 
   renewInFlight = (async () => {
     try {
-      const pingUrl = new URL(`/lectio/${schoolId}/ping.aspx`, window.location.origin);
-      pingUrl.searchParams.set('_ilts', String(Date.now()));
-
       // Through the extension's serialized Lectio queue (isolated world), so
       // the keepalive never races another extension request.
-      const response = await bridgedLectioGet(pingUrl.href, 8_000);
-
-      // Treat redirects to login as renewal failure.
-      return response.ok && !response.url.includes('/login.aspx');
+      const response = await bridgedLectioGet(pingUrl, 8_000);
+      if (!isRenewedResponse(response)) return false;
+      markSessionRenewed(Date.now());
+      return true;
     } catch {
       return false;
     } finally {
@@ -180,7 +196,9 @@ export default defineContentScript({
         // The student is typing: a reload would throw the text away. Try to
         // renew in the background first (Lectio's timer can be wrong, e.g.
         // another tab kept the session alive); reload only if the session is
-        // really gone, and only after the drafts are saved.
+        // really gone, and only after the drafts are saved. renewSession()
+        // refuses when the session may already be dead, so this never makes
+        // Lectio fall back to the autologin key.
         setDialogHidden(dialog, true);
         void renewSession().then(async (renewed) => {
           if (renewed) {
@@ -243,17 +261,11 @@ export default defineContentScript({
       document.addEventListener('DOMContentLoaded', setupObserver, { once: true });
     }
 
-    // Proactive renewal: ping before the 50-min warning threshold
-    const RENEW_THRESHOLD = 45 * 60 * 1000;
-
+    // Proactive renewal: ping before the 50-min warning threshold, but only
+    // while the session is surely still alive (see MAX_SAFE_IDLE_MS).
     const shouldRenew = (): boolean => {
       if (document.hidden) return false;
-
-      const match = document.cookie.match(/LastAuthenticatedPageLoad2=(\d+)/);
-      if (!match) return false;
-
-      const lastAuth = parseInt(match[1]);
-      return Date.now() - lastAuth > RENEW_THRESHOLD;
+      return shouldProactivelyRenew(knownAliveAt(), Date.now());
     };
 
     const checkAndRenew = () => {
