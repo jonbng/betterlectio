@@ -1,7 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from 'preact/hooks';
 import {
   parseBeskederFromDOM,
-  selectFolder as selectFolderNative,
   openThread,
   toggleFlag as toggleFlagNative,
   toggleRead as toggleReadNative,
@@ -27,7 +26,7 @@ import {
   type FormState,
   type SubmitError,
 } from '@/lib/beskeder-submit';
-import { startNewMessage } from '@/lib/beskeder-compose-nav';
+import { goToFolder, startNewMessage, trackFolderSwitch } from '@/lib/beskeder-compose-nav';
 import { getUnreadCount, getCachedUnreadCount, broadcastUnreadCount } from '@/lib/unread-messages';
 import { useSchoolStudents } from '@/lib/supabase/student-lookup';
 import { useTranslation } from '@/lib/i18n';
@@ -41,6 +40,9 @@ function formatActionError(error: SubmitError, t: ReturnType<typeof useTranslati
   if (error.kind === 'timeout') return t('beskeder.errors.actionTimeout');
   return t('beskeder.errors.actionFailed');
 }
+
+/** After this long the list page stops waiting for the no-reload folder switch. */
+const FOLDER_SWITCH_FALLBACK_MS = 15_000;
 
 interface BeskederPageProps {
   data: BeskederPageData;
@@ -158,21 +160,36 @@ export function BeskederPage({ data, schoolId }: BeskederPageProps) {
     setActionLoading('folder');
     setError(null);
 
+    // The no-reload switch waits behind the request queue. If it fails or
+    // takes longer than 15 s, show the folder with a plain GET instead of an
+    // error: a GET of ?mappeid= is Lectio's own folder link.
+    let settled = false;
+    const fallback = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      trackFolderSwitch('iframe', false);
+      goToFolder(schoolId, commandArgument);
+    }, FOLDER_SWITCH_FALLBACK_MS);
+
     selectFolderViaIframe(formState, commandArgument).then((result) => {
-      setActionLoading(null);
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(fallback);
       if (result.success) {
+        trackFolderSwitch('iframe', true);
+        setActionLoading(null);
         setFormState(result.formState);
         setThreads(result.data.threads);
         setFolders(result.data.folders);
         setCurrentFolderName(result.data.currentFolderName);
         setSelectedThreads(new Set());
       } else {
-        console.warn('[BetterLectio] Folder switch iframe failed, falling back:', result.error);
-        if (result.error.kind === 'session_expired') selectFolderNative(commandArgument);
-        else setError(formatActionError(result.error, t));
+        console.warn('[BetterLectio] Folder switch iframe failed, loading the folder instead:', result.error);
+        trackFolderSwitch('iframe', false);
+        goToFolder(schoolId, commandArgument);
       }
     });
-  }, [formState, t]);
+  }, [formState, schoolId]);
 
   const handleMarkAllRead = useCallback(() => {
     const unreadInView = threads.filter((thread) => thread.isUnread).length;
@@ -354,13 +371,14 @@ export function BeskederPage({ data, schoolId }: BeskederPageProps) {
     });
   }, [formState, t]);
 
-  const compose = useCallback(() => startNewMessage(schoolId), [schoolId]);
+  const compose = useCallback(() => startNewMessage(schoolId, 'list'), [schoolId]);
+  const composeFromRail = useCallback(() => startNewMessage(schoolId, 'rail'), [schoolId]);
   const listBusy = actionLoading === 'folder' || actionLoading === 'search' || actionLoading === 'bulk' || actionLoading === 'markAllRead';
 
   return (
     <ChatShell
       mode="list"
-      rail={<FolderRail folders={folders} onSelect={handleSelectFolder} onCompose={compose} disabled={listBusy} />}
+      rail={<FolderRail folders={folders} onSelect={handleSelectFolder} onCompose={composeFromRail} disabled={listBusy} />}
       list={(
         <ThreadListPane
           schoolId={schoolId}

@@ -232,7 +232,7 @@ export function CommandPalette() {
       return;
     }
     if (entry.action === 'compose') {
-      startNewMessage(currentSchoolId());
+      startNewMessage(currentSchoolId(), 'palette');
       return;
     }
     if (entry.href) {

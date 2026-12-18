@@ -29,7 +29,7 @@ export function FolderIcon({ id, size = 16 }: { id: string; size?: number }) {
   }
 }
 
-function findSelected(folders: BeskedFolder[]): BeskedFolder | null {
+export function findSelected(folders: BeskedFolder[]): BeskedFolder | null {
   for (const folder of folders) {
     if (folder.isSelected) return folder;
     const child = findSelected(folder.children);

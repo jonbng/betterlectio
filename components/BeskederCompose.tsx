@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'preact/hooks';
-import { ArrowLeft, X, Paperclip, Send, Loader2, Search, UserRound, PenSquare } from 'lucide-react';
-import { ChatShell } from '@/components/beskeder/ChatShell';
-import { FolderRail } from '@/components/beskeder/FolderNav';
+import { X, Paperclip, Send, Loader2, Search, UserRound, PenSquare } from 'lucide-react';
+import { BackToListBar, ChatShell } from '@/components/beskeder/ChatShell';
+import { FolderRail, findSelected } from '@/components/beskeder/FolderNav';
 import { ThreadListPane } from '@/components/beskeder/ThreadList';
 import { recallThreadList } from '@/components/beskeder/snapshot';
 import { WysiwygEditor } from '@/components/WysiwygEditor';
@@ -10,7 +10,8 @@ import { insertTemplateBody, type MessageTemplate } from '@/lib/message-template
 import { DraftRestoredNotice } from '@/components/DraftRestoredNotice';
 import { useComposeDraft } from '@/lib/use-message-drafts';
 import { type ComposeFormData, type ComposeRecipient, shouldSkipSignature } from '@/lib/beskeder-thread-parser';
-import { doPostBack, parseFormTokens, parseFoldersFromDOM, selectFolder as selectFolderNative } from '@/lib/beskeder-parser';
+import { doPostBack, parseFormTokens, parseFoldersFromDOM } from '@/lib/beskeder-parser';
+import { goToFolder, startNewMessage } from '@/lib/beskeder-compose-nav';
 import {
   sendMessageViaIframe,
   fetchSentThreadsForVerification,
@@ -210,31 +211,6 @@ export function BeskederComposePage({ data, schoolId }: BeskederComposePageProps
       cancelled = true;
     };
   }, [schoolId]);
-
-  // Auto-add recipient from ProfilePage "Skriv besked" flow
-  useEffect(() => {
-    if (recipientDirectoryLoading) return;
-    const raw = sessionStorage.getItem('bl-compose-to');
-    if (!raw) return;
-    sessionStorage.removeItem('bl-compose-to');
-
-    try {
-      const { contextId, name: recipientName } = JSON.parse(raw);
-      if (!contextId || !recipientName) return;
-
-      // Find matching option from directory, or create a synthetic one
-      const match = recipientOptions.find((o) => o.id === contextId);
-      const option: ComposeRecipientOption = match || {
-        id: contextId,
-        name: recipientName,
-        type: contextId.replace(/[0-9].*$/, ''),
-        searchText: '',
-      };
-      handleAddRecipient(option);
-    } catch {
-      // Invalid JSON, already cleared
-    }
-  }, [recipientDirectoryLoading, recipientOptions]);
 
   // Hide native attach panel (we use our own file upload button)
   useEffect(() => {
@@ -653,12 +629,18 @@ export function BeskederComposePage({ data, schoolId }: BeskederComposePageProps
     return fromPage.length ? fromPage : shellSnapshot?.folders ?? [];
   });
 
+  // A fresh "Ny besked" is a GET of ?type=nybesked (an empty compose page);
+  // folders are GETs of ?mappeid= since this page's form posts back to compose.
+  const composeFresh = useCallback(() => startNewMessage(schoolId, 'compose'), [schoolId]);
+  const composeFromRail = useCallback(() => startNewMessage(schoolId, 'rail'), [schoolId]);
+  const selectFolder = useCallback((folderId: string) => goToFolder(schoolId, folderId), [schoolId]);
+
   const isBusy = sending || !!uploadingFileName || removingAttachIndex !== null || !!addingRecipientId;
 
   return (
     <ChatShell
       mode="compose"
-      rail={<FolderRail folders={shellFolders} onSelect={selectFolderNative} onCompose={() => {}} />}
+      rail={<FolderRail folders={shellFolders} onSelect={selectFolder} onCompose={composeFromRail} />}
       list={(
         <ThreadListPane
           schoolId={schoolId}
@@ -666,24 +648,21 @@ export function BeskederComposePage({ data, schoolId }: BeskederComposePageProps
           studentsMap={studentsMap}
           folders={shellFolders}
           currentFolderName={shellSnapshot?.currentFolderName || t('beskeder.page.title')}
-          onSelectFolder={selectFolderNative}
-          onCompose={() => {}}
+          onSelectFolder={selectFolder}
+          onCompose={composeFresh}
           snapshotMissing={!shellSnapshot}
         />
       )}
       main={(
     <div className="flex min-h-0 flex-1 flex-col">
+      <BackToListBar
+        folderName={shellSnapshot?.currentFolderName || ''}
+        onBack={() => goToFolder(schoolId, findSelected(shellSnapshot?.folders ?? [])?.id || '-70')}
+        backLabel={t('beskeder.page.title')}
+        composeLabel={t('beskeder.page.newMessage')}
+      />
       {/* Header */}
       <header data-bl-preflight className="flex h-16 shrink-0 items-center gap-3 border-b border-border px-3 @min-[640px]:px-4">
-        <button
-          type="button"
-          className="inline-flex size-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground @min-[760px]:hidden"
-          onClick={handleBack}
-          title={t('beskeder.compose.backTitle')}
-          aria-label={t('beskeder.compose.backTitle')}
-        >
-          <ArrowLeft size={19} />
-        </button>
         <span className="inline-flex size-9 items-center justify-center rounded-full bg-primary/12 text-primary">
           <PenSquare size={17} />
         </span>

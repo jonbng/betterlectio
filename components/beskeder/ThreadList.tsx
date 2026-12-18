@@ -57,6 +57,17 @@ export function useResolvedThreads(threads: BeskedThread[], schoolId: string) {
   return { threads: resolved, nameIdReady };
 }
 
+/** The scroller's scrollTop that shows `row` ("nearest": unchanged when already visible). */
+export function scrollTopToReveal(scroller: HTMLElement, row: HTMLElement): number {
+  const scrollerRect = scroller.getBoundingClientRect();
+  const rowRect = row.getBoundingClientRect();
+  const top = rowRect.top - scrollerRect.top + scroller.scrollTop;
+  const bottom = top + rowRect.height;
+  if (top < scroller.scrollTop) return Math.max(0, top - 8);
+  if (bottom > scroller.scrollTop + scroller.clientHeight) return bottom - scroller.clientHeight + 8;
+  return scroller.scrollTop;
+}
+
 // ── Row ────────────────────────────────────────────────────────────────
 
 interface LiveActions {
@@ -274,11 +285,15 @@ export function ThreadListPane({
   const selectionMode = !!live && live.selected.size > 0;
   const allSelected = !!live && threads.length > 0 && live.selected.size === threads.length;
 
-  // Keep the open thread in view on the thread page.
+  // Keep the open thread in view. Never scrollIntoView: that also scrolls
+  // every outer container (the page, the shell); move only the list scroller.
+  const scrollerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!activeThreadId) return;
     const index = visible.findIndex((thread) => thread.threadId === activeThreadId);
-    rowRefs.current[index]?.scrollIntoView({ block: 'nearest' });
+    const row = rowRefs.current[index];
+    const scroller = scrollerRef.current;
+    if (row && scroller) scroller.scrollTop = scrollTopToReveal(scroller, row);
   }, [activeThreadId]);
 
   useEffect(() => {
@@ -330,10 +345,10 @@ export function ThreadListPane({
       <div className="space-y-3 border-b border-border px-4 pb-3 pt-4">
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
-            <div className="@min-[1120px]:hidden">
+            <div className="@min-[1100px]:hidden">
               <FolderMenu folders={folders} currentFolderName={currentFolderName} onSelect={onSelectFolder} disabled={folderBusy} />
             </div>
-            <h1 className="hidden truncate text-2xl font-bold tracking-[-0.01em] text-foreground @min-[1120px]:block">
+            <h1 className="hidden truncate text-2xl font-bold tracking-[-0.01em] text-foreground @min-[1100px]:block">
               {currentFolderName || t('beskeder.page.title')}
             </h1>
             <p className="mt-0.5 flex items-center gap-1.5 text-base text-muted-foreground">
@@ -349,9 +364,11 @@ export function ThreadListPane({
             onClick={onCompose}
             title={t('beskeder.page.newMessage')}
             aria-label={t('beskeder.page.newMessage')}
-            className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-[0_1px_2px_oklch(0_0_0/0.12)] transition-[opacity,transform] hover:opacity-90 active:scale-[0.96] @min-[1120px]:hidden"
+            data-bl-new-message
+            className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-primary-foreground shadow-[0_1px_2px_oklch(0_0_0/0.12)] transition-[opacity,transform] hover:opacity-90 active:scale-[0.96]"
           >
-            <PenSquare size={17} />
+            <PenSquare size={16} />
+            <span className="text-base font-semibold @max-[420px]:sr-only">{t('beskeder.page.newMessage')}</span>
           </button>
           {live && (
             <div className="relative" ref={bulkRef}>
@@ -454,7 +471,7 @@ export function ThreadListPane({
       )}
 
       {/* Rows */}
-      <div className={cn('min-h-0 flex-1 overflow-y-auto px-1.5 py-1.5 [scrollbar-gutter:stable]', folderBusy && 'opacity-60')}>
+      <div ref={scrollerRef} className={cn('min-h-0 flex-1 overflow-y-auto px-1.5 py-1.5 [scrollbar-gutter:stable]', folderBusy && 'opacity-60')}>
         {snapshotMissing ? (
           <EmptyList icon={<Inbox size={28} />} title={t('beskeder.chat.snapshotMissingTitle')} body={t('beskeder.chat.snapshotMissing')}>
             <a

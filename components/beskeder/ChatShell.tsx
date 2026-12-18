@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
+import { ArrowLeft, PenSquare } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { LIST_MIN_WIDTH } from '@/lib/beskeder-layout';
 
 export type ChatShellMode = 'list' | 'thread' | 'compose';
 
@@ -53,7 +55,8 @@ interface ChatShellProps {
 /**
  * Mail-app layout for Beskeder: folders | thread list | conversation.
  * Container queries (not viewport breakpoints) decide how many panes fit, so a
- * collapsed or expanded sidebar is accounted for.
+ * collapsed or expanded sidebar is accounted for. Breakpoints: see
+ * `lib/beskeder-layout.ts` (rail ≥ 1100 px, list + conversation ≥ 720 px).
  */
 export function ChatShell({ mode, rail, list, main }: ChatShellProps) {
   const outerRef = useRef<HTMLDivElement>(null);
@@ -69,23 +72,25 @@ export function ChatShell({ mode, rail, list, main }: ChatShellProps) {
         style={height ? { height } : { height: 'calc(100vh - 2rem)' }}
       >
         {rail && (
-          <aside data-bl-preflight className="hidden w-[208px] shrink-0 flex-col border-r border-border bg-muted/35 @min-[1120px]:flex">
+          <aside data-bl-preflight data-bl-chat-rail className="hidden w-[208px] shrink-0 flex-col border-r border-border bg-muted/35 @min-[1100px]:flex">
             {rail}
           </aside>
         )}
         <section
           data-bl-preflight
+          data-bl-chat-list
           className={cn(
-            'min-h-0 min-w-0 flex-col border-border @min-[760px]:w-[340px] @min-[760px]:shrink-0 @min-[760px]:border-r @min-[1320px]:w-[372px]',
-            mode === 'list' ? 'flex flex-1 @min-[760px]:flex-none' : 'hidden @min-[760px]:flex',
+            'min-h-0 min-w-0 flex-col border-border @min-[720px]:w-[300px] @min-[720px]:shrink-0 @min-[720px]:border-r @min-[1100px]:w-[340px] @min-[1320px]:w-[372px]',
+            mode === 'list' ? 'flex flex-1 @min-[720px]:flex-none' : 'hidden @min-[720px]:flex',
           )}
         >
           {list}
         </section>
         <section
+          data-bl-chat-main
           className={cn(
             'relative min-h-0 min-w-0 flex-1 flex-col',
-            mode === 'list' ? 'hidden @min-[760px]:flex' : 'flex',
+            mode === 'list' ? 'hidden @min-[720px]:flex' : 'flex',
           )}
         >
           {main}
@@ -101,11 +106,54 @@ export function useListVisible(): boolean {
   useLayoutEffect(() => {
     const update = () => {
       const shell = document.querySelector('[data-bl-chat-mode]') as HTMLElement | null;
-      setVisible((shell?.clientWidth ?? window.innerWidth) >= 760);
+      setVisible((shell?.clientWidth ?? window.innerWidth) >= LIST_MIN_WIDTH);
     };
     update();
     window.addEventListener('resize', update);
     return () => window.removeEventListener('resize', update);
   }, []);
   return visible;
+}
+
+/**
+ * Single-pane only (< 720 px shell): a clear way back to the list, with the
+ * folder it returns to, plus "Ny besked". Hidden whenever the list is visible.
+ */
+export function BackToListBar({
+  folderName,
+  onBack,
+  onCompose,
+  backLabel,
+  composeLabel,
+}: {
+  folderName: string;
+  onBack: () => void;
+  onCompose?: () => void;
+  backLabel: string;
+  composeLabel: string;
+}) {
+  return (
+    <div data-bl-back-to-list className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-2 @min-[720px]:hidden">
+      <button
+        type="button"
+        onClick={onBack}
+        className="inline-flex h-10 min-w-0 items-center gap-1.5 rounded-lg px-2 text-lg font-semibold text-foreground transition-colors hover:bg-muted"
+      >
+        <ArrowLeft size={18} className="shrink-0" />
+        <span>{backLabel}</span>
+        {folderName && <span className="truncate font-normal text-muted-foreground">· {folderName}</span>}
+      </button>
+      {onCompose && (
+        <button
+          type="button"
+          onClick={onCompose}
+          data-bl-new-message
+          className="ml-auto inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 text-base font-semibold text-primary-foreground transition-[opacity,transform] hover:opacity-90 active:scale-[0.97]"
+        >
+          <PenSquare size={15} />
+          {composeLabel}
+        </button>
+      )}
+    </div>
+  );
 }
