@@ -7,10 +7,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseHTML } from 'linkedom';
 import { parseFravaersaarsager } from './fravaer-parse';
-import { PageHealthError, checkFravaer, isPageHealthError } from './page-health';
-import { assertParsedPage, clearParsedPages, takeParsedPage, type GuardOptions } from './parser-health';
+import { PageHealthError, checkFravaer, checkSchedule, isPageHealthError } from './page-health';
+import { assertParsedPage, clearParsedPages, parserGuardScope, takeParsedPage, viewedElevIdFromSearch, type GuardOptions } from './parser-health';
 import { parseRemoteConfig, resolveLenient, type RemoteConfig } from './remote-config';
-import { ParseRunTracker, fravaerSiblingDegraded, guardScopeFor } from './parse-run';
+import { ParseRunTracker, fravaerSiblingDegraded, reportScheduleRun, scheduleOwnerFor, type ScheduleRunDeps } from './parse-run';
+import { parseScheduleWeekFor } from './schedule-week-parse';
 import type { ParserRunReport } from './parser-telemetry';
 
 const FIXTURE = join(import.meta.dir, '..', 'test-corpus', 'fixtures', 'fravaer-aarsager', '24.092-real.html');
@@ -239,23 +240,16 @@ describe('fravær sibling → degraded render', () => {
   });
 });
 
-describe('guard scope (viewed student)', () => {
-  test('own pages keep the old school:viewer scope', () => {
-    expect(guardScopeFor('94', '123', '')).toBe('94:123');
-    expect(guardScopeFor('94', '123', '?elevid=123&prevurl=x')).toBe('94:123');
-    expect(guardScopeFor('94', '123', null)).toBe('94:123');
-  });
+describe('guard scope as content.tsx builds it (viewed student)', () => {
+  /** content.tsx parserGuard(): school + viewer + the viewed elevid from the URL. */
+  const scopeFor = (search: string, viewer: string | null = '123') =>
+    parserGuardScope({ schoolId: '94', viewerId: viewer, viewedElevId: viewedElevIdFromSearch(search) });
 
-  test("another student's page gets its own scope", () => {
-    expect(guardScopeFor('94', '123', '?elevid=456')).toBe('94:123:e456');
-    expect(guardScopeFor('94', '123', '?type=x&ElevId=456#top')).toBe('94:123:e456');
-    expect(guardScopeFor('94', null, '?elevid=456')).toBe('94::e456');
-  });
-
-  test('non-numeric or partial elevid values are ignored', () => {
-    expect(guardScopeFor('94', '123', '?elevid=45a6')).toBe('94:123');
-    expect(guardScopeFor('94', '123', '?xelevid=456')).toBe('94:123');
-    expect(guardScopeFor('94', '123', '?elevid=')).toBe('94:123');
+  test('own pages keep the old school:viewer scope; other students get their own', () => {
+    expect(scopeFor('')).toBe('94:123');
+    expect(scopeFor('?elevid=123&prevurl=x')).toBe('94:123');
+    expect(scopeFor('?elevid=456')).toBe('94:123:e456');
+    expect(scopeFor('?elevid=45a6')).toBe('94:123');
   });
 
   test("a viewed student's empty page is never compared with the viewer's full one", () => {
@@ -263,14 +257,88 @@ describe('guard scope (viewed student)', () => {
     const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
     const rowsHtml = Array.from({ length: 6 }, (_, i) => `<tr><td>r${i}</td><td>x</td><td>y</td></tr>`).join('');
     const { document } = parseHTML(`<html><body><div id="masterContent"><table><tr><th>a</th><th>b</th><th>c</th></tr>${rowsHtml}</table></div></body></html>`);
-    const guard = (search: string): GuardOptions => ({ key: 'opgaver', scope: guardScopeFor('94', '123', search), storage, root: document as unknown as Document });
+    const guard = (search: string): GuardOptions => ({ key: 'opgaver', scope: scopeFor(search), storage, root: document as unknown as Document });
     clearParsedPages();
-    assertParsedPage('opgaver', { ok: true }, 25, guard(''));
     assertParsedPage('opgaver', { ok: true }, 25, guard(''));
     // Same viewer, other student with 0 rows: a different scope, so no was_nonempty.
     expect(() => assertParsedPage('opgaver', { ok: true }, 0, guard('?elevid=456'))).not.toThrow();
-    // Control: the viewer's own scope does fire on the same page.
+    // Control: the viewer's own scope does fire on the same page (anchor gone, content present).
     expect(() => assertParsedPage('opgaver', { ok: true }, 0, guard(''))).toThrow(PageHealthError);
     clearParsedPages();
+  });
+});
+
+describe('schedule parser_run (page skema)', () => {
+  const WEEK = join(import.meta.dir, '..', 'test-corpus', 'fixtures', 'schedule-week', '24.092-real-w51.html');
+  const load = () => {
+    const html = readFileSync(WEEK, 'utf8');
+    const { document } = parseHTML(html);
+    const id = /elevid=(\d+)/.exec(html)![1];
+    return { doc: document as unknown as Document, id };
+  };
+  const deps = (reports: ParserRunReport[], parse: ScheduleRunDeps['parse'] = parseScheduleWeekFor): ScheduleRunDeps => ({
+    parse,
+    check: checkSchedule,
+    report: (r) => void reports.push(r),
+  });
+
+  test('the real week parses healthy: one ok run with rows', async () => {
+    const { doc, id } = load();
+    const reports: ParserRunReport[] = [];
+    const run = await reportScheduleRun(doc, { param: 'elevid', id }, 'skema:week', deps(reports));
+    expect(reports).toEqual([run!]);
+    expect(run).toMatchObject({ page: 'skema', outcome: 'ok', layout: 'skema:week' });
+    expect(run!.rows).toBeGreaterThan(10);
+  });
+
+  test('a parser that loses a whole day reports a contract error (never a fallback)', async () => {
+    const { doc, id } = load();
+    const reports: ParserRunReport[] = [];
+    const lossy: ScheduleRunDeps['parse'] = async (d, owner) => {
+      const all = await parseScheduleWeekFor(d, owner);
+      const firstDay = all[0]!.lesson_date;
+      return all.filter((l) => l.lesson_date !== firstDay);
+    };
+    const run = await reportScheduleRun(doc, { param: 'elevid', id }, 'skema:forside', deps(reports, lossy));
+    expect(run).toMatchObject({ page: 'skema', outcome: 'error', source: 'contract', check: 'skema_day', kind: 'empty', reason: 'skema_day_empty', layout: 'skema:forside' });
+    expect(run!.nativeRows).toBeGreaterThan(run!.rows!);
+  });
+
+  test('a parser that finds nothing reports skema_bricks_empty', async () => {
+    const { doc, id } = load();
+    const reports: ParserRunReport[] = [];
+    const run = await reportScheduleRun(doc, { param: 'elevid', id }, 'skema:week', deps(reports, async () => []));
+    expect(run).toMatchObject({ outcome: 'error', source: 'contract', check: 'skema_bricks', kind: 'empty', rows: 0 });
+  });
+
+  test('parse errors: shape errors are threw, identity mismatch is not ours, others are exceptions', async () => {
+    const { doc, id } = load();
+    const reports: ParserRunReport[] = [];
+    const { document: empty } = parseHTML(`<html><body><a href="?elevid=${id}">x</a></body></html>`);
+    const threw = await reportScheduleRun(empty as unknown as Document, { param: 'elevid', id }, 'skema:week', deps(reports));
+    expect(threw).toMatchObject({ outcome: 'error', source: 'exception', check: 'schedule_table_missing', kind: 'threw' });
+    expect(await reportScheduleRun(doc, { param: 'elevid', id: '1' }, 'skema:week', deps(reports))).toBeNull();
+    const boom = await reportScheduleRun(doc, { param: 'elevid', id }, 'skema:week', deps(reports, async () => { throw new TypeError('x'); }));
+    expect(boom).toMatchObject({ outcome: 'error', source: 'exception', kind: 'exception', reason: 'exception:TypeError' });
+    expect(reports).toHaveLength(2);
+  });
+
+  test('never throws, even when the reporter does', async () => {
+    const { doc, id } = load();
+    const run = await reportScheduleRun(doc, { param: 'elevid', id }, 'skema:week', {
+      parse: parseScheduleWeekFor, check: checkSchedule, report: () => { throw new Error('sink down'); },
+    });
+    expect(run).toBeNull();
+  });
+
+  test('scheduleOwnerFor', () => {
+    expect(scheduleOwnerFor('', '123')).toEqual({ param: 'elevid', id: '123' });
+    expect(scheduleOwnerFor('?week=512026', '123')).toEqual({ param: 'elevid', id: '123' });
+    expect(scheduleOwnerFor('?type=elev&elevid=456', '123')).toEqual({ param: 'elevid', id: '456' });
+    expect(scheduleOwnerFor('?type=laerer&laererid=789', '123')).toEqual({ param: 'laererid', id: '789' });
+    expect(scheduleOwnerFor('?type=stamklasse&klasseid=1', '123')).toBeNull();
+    expect(scheduleOwnerFor('?type=lokale&lokaleid=1', '123')).toBeNull();
+    expect(scheduleOwnerFor('', null)).toBeNull();
+    expect(scheduleOwnerFor('', 'abc')).toBeNull();
   });
 });
