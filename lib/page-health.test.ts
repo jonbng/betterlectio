@@ -370,6 +370,25 @@ describe('forside native routes', () => {
       <div id="masterContent"><table>${opgaverRow.repeat(4)}</table></div>`);
     assert.equal(forsideNativeRows(d, 'opgaver'), 0);
   });
+  test('the anchor-free route skips rows in other forside islands', () => {
+    // Aktuel card left out: Registreringer's fravær bullet is not an Aktuel item.
+    const registreringer = '<tr><td class="infoCol prepend-fonticon-bullit-prio3"><a href="/lectio/94/subnav/fravaerelev_fravaersaarsager.aspx">Lektioner mangler fraværsårsag</a></td></tr>';
+    const d = doc(`<div id="masterContent">
+      <div id="s_m_Content_Content_RegistreringerIsland_pa"><table id="s_m_Content_Content_RegistreringerDashBoardBlock">${registreringer}</table></div>
+      <div id="s_m_Content_Content_SomethingNewIsland_pa"><table><tr><td class="infoCol prepend-fonticon-bullit-prio1">Ny</td></tr></table></div>
+      <div id="${FORSIDE_CARDS.opgaver.island}"><table id="${FORSIDE_CARDS.opgaver.block}">${opgaverRow}</table></div>
+    </div>`);
+    assert.equal(forsideNativeRows(d, 'aktuel'), 0);
+    assert.deepEqual(checkForside(d, { aktuelInfo: [], lektier: [], opgaver: [1], beskeder: [] }), { ok: true });
+    // A fravær link outside any island is still not an Aktuel item.
+    const loose = doc(`<div id="masterContent"><table>${registreringer}</table></div>`);
+    assert.equal(forsideNativeRows(loose, 'aktuel'), 0);
+  });
+  test('a renamed island of the card itself still counts', () => {
+    const aktuelRow = '<tr><td class="infoCol prepend-fonticon-bullit-prio3">Skolen er lukket</td></tr>';
+    const d = doc(`<div id="masterContent"><div id="${FORSIDE_CARDS.aktuel.island}_v2"><table>${aktuelRow.repeat(2)}</table></div></div>`);
+    assert.equal(forsideNativeRows(d, 'aktuel'), 2);
+  });
   test('BetterLectio\'s own UI is never counted', () => {
     const d = doc(`<div id="masterContent"><div id="il-forside-dashboard"><table>${opgaverRow.repeat(4)}</table></div></div>`);
     assert.equal(forsideNativeRows(d, 'opgaver'), 0);

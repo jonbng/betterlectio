@@ -513,12 +513,51 @@ function aktuelRows(container: Element): number {
 }
 
 /**
+ * Lowercase id stems of each card's own containers. They survive the renames
+ * we expect (`…Island_pa_v2`, `…DashBoardBlockV2`), so a renamed island of the
+ * card still counts as its own in the anchor-free route.
+ */
+const FORSIDE_CARD_STEMS: Record<ForsideCard, readonly string[]> = {
+  aktuel: ['aktuel'],
+  lektier: ['lektier'],
+  opgaver: ['opgave'],
+  beskeder: ['komm', 'besked'],
+};
+
+/** Ids of Lectio's forside containers: islands and dashboard blocks. */
+const FORSIDE_CONTAINER_ID = /island_pa|dashboardblock|dbb|beskederinfo/i;
+
+/**
+ * True when the row sits inside a forside container that belongs to something
+ * else: another card, Registreringer, Skema, Hold/grupper or any island we
+ * don't know. The anchor-free route must not count those rows: a Registreringer
+ * bullet ("Lektioner mangler fraværsårsag") is not an Aktuel item.
+ */
+function inForeignForsideContainer(row: Element, card: ForsideCard): boolean {
+  const stems = FORSIDE_CARD_STEMS[card];
+  for (let el: Element | null = row; el; el = el.parentElement) {
+    const id = el.id;
+    if (!id || !FORSIDE_CONTAINER_ID.test(id)) continue;
+    const lower = id.toLowerCase();
+    if (!stems.some((stem) => lower.includes(stem))) return true;
+  }
+  return false;
+}
+
+/** Links to fravær pages belong to Registreringer, never to Aktuel. */
+function linksToFravaer(row: Element): boolean {
+  return Array.from(row.querySelectorAll('a[href]')).some((a) => /fravaer/i.test(a.getAttribute('href') ?? ''));
+}
+
+/**
  * Content-area rows that hold one forside item, found by what the row links
  * to rather than by any id. Only used when both the island and the block are
- * gone (an id rename), so it never second-guesses a page the anchors explain.
+ * gone (an id rename, or Lectio leaving the card out), so it never
+ * second-guesses a page the anchors explain. Rows in another card's (or any
+ * other) forside container are skipped first.
  */
 const FORSIDE_ITEM_ROWS: Record<ForsideCard, (row: Element) => boolean> = {
-  aktuel: (row) => !!row.querySelector('td[class*="bullit"]') && !row.querySelector('td.timeCol'),
+  aktuel: (row) => !!row.querySelector('td[class*="bullit"]') && !row.querySelector('td.timeCol') && !linksToFravaer(row),
   lektier: (row) => !!row.querySelector('a[href*="aktivitetforside"]:not(.s2skemabrik)') && !row.closest('table.s2skema'),
   opgaver: (row) => !!row.querySelector('a[href*="ElevAflevering.aspx"][href*="exerciseid="]'),
   beskeder: (row) => !!row.querySelector('a[href*="type=visbesked"]'),
@@ -535,7 +574,7 @@ export function forsideNativeRows(root: Root, card: ForsideCard): number {
   }
   const rows = new Set<Element>();
   for (const row of Array.from(contentArea(root).querySelectorAll('tr'))) {
-    if (isOutsideLectioContent(row)) continue;
+    if (isOutsideLectioContent(row) || inForeignForsideContainer(row, card)) continue;
     if (FORSIDE_ITEM_ROWS[card](row)) rows.add(row);
   }
   return rows.size;
