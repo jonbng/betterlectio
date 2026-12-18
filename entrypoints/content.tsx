@@ -126,7 +126,7 @@ import { checkBeskeder, checkBeskederThread, checkDokumenter, checkForside, chec
 import { hasShowAnywayOverride, reportPageFallback, setShowAnywayOverride, showNativeFallbackPill, type FallbackSource } from "@/lib/native-fallback";
 import { assertParsedPage, clearParsedPages, takeParsedPage, type GuardOptions } from "@/lib/parser-health";
 import { reportParserRun } from "@/lib/parser-telemetry";
-import { ParseRunTracker, type Degraded } from "@/lib/parse-run";
+import { ParseRunTracker, fravaerSiblingDegraded, guardScopeFor } from "@/lib/parse-run";
 import { watchCKEditorDarkMode } from "@/lib/ckeditor-dark";
 import { markAdaptiveActivityText } from "@/lib/activity-detail";
 import { t as tLocale } from "@/lib/i18n/t";
@@ -956,12 +956,8 @@ function safeInject(page: string, fn: () => unknown): Promise<unknown> | void {
  */
 function parserGuard(key: string, schoolId: string): GuardOptions | undefined {
   try {
-    const viewerId = getCachedProfile()?.studentId ?? "";
-    // Scope by the student being *viewed* too: looking at another student's
-    // page must not compare against (or overwrite) the viewer's own counts.
-    const viewedRaw = new URLSearchParams(window.location.search).get("elevid") ?? "";
-    const viewedId = /^\d{1,20}$/.test(viewedRaw) ? viewedRaw : "";
-    const scope = viewedId && viewedId !== viewerId ? `${schoolId}:${viewerId}:${viewedId}` : `${schoolId}:${viewerId}`;
+    // Scoped by the *viewed* student too (elevid), see guardScopeFor.
+    const scope = guardScopeFor(schoolId, getCachedProfile()?.studentId, window.location.search);
     return { key, scope, storage: localStorage, root: document };
   } catch {
     return undefined;
@@ -3907,7 +3903,7 @@ async function injectFravaerPage(schoolId: string) {
   );
   // The other fravær page is fetched; when it could not be fetched or failed
   // its own contract, say so instead of showing its part as empty.
-  const sibling = fravaerSiblingState(data);
+  const sibling = fravaerSiblingDegraded(data);
   if (sibling) parseRuns.markDegraded("fravaer", sibling);
   renderPage(
     "fravaer",
@@ -3917,21 +3913,6 @@ async function injectFravaerPage(schoolId: string) {
     </>,
     fravaerContainer,
   );
-}
-
-/**
- * Sibling state of the combined fravær data (`sibling: 'ok'|'missing'|'unhealthy'`
- * plus an optional `siblingReason`), or null when the sibling is fine or the
- * parser doesn't report it.
- */
-function fravaerSiblingState(data: object): Degraded | null {
-  const { sibling, siblingReason } = data as { sibling?: unknown; siblingReason?: unknown };
-  if (sibling === "missing") return { check: "fravaer_sibling", kind: "sibling_missing", reason: "fravaer_sibling_missing" };
-  if (sibling === "unhealthy") {
-    const reason = typeof siblingReason === "string" && /^[a-z0-9_]{1,60}$/.test(siblingReason) ? siblingReason : "fravaer_sibling_unhealthy";
-    return { check: "fravaer_sibling", kind: "partial", reason };
-  }
-  return null;
 }
 
 /** Visible "some data is missing" notice above a page rendered from partial data. */

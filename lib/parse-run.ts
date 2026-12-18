@@ -15,7 +15,7 @@
 import { isPageHealthError } from './page-health';
 import type { GuardOptions } from './parser-health';
 import type { LenientMatch } from './remote-config';
-import { classifyHealthFailure, type ParserRunKind, type ParserRunReport, type ParserRunSource } from './parser-telemetry';
+import { classifyHealthFailure, splitReason, type ParserRunKind, type ParserRunReport, type ParserRunSource } from './parser-telemetry';
 import type { FallbackSource } from './native-fallback';
 
 type HealthResult = { ok: true } | { ok: false; reason: string };
@@ -168,4 +168,56 @@ export class ParseRunTracker {
     this.layouts.delete(page);
     this.nativeRows.delete(page);
   }
+}
+
+// ── Fravær sibling ──────────────────────────────────────────────────────
+
+const SIBLING_REASON_RE = /^[a-z0-9_]{1,60}$/;
+
+/**
+ * The fravær view combines the current page with the other fravær page
+ * (fetched). When that sibling could not be fetched or failed its own
+ * contract, the page still renders, with a visible "Kunne ikke hente alle
+ * data" notice and one `parser_run{outcome:'error'}`.
+ *
+ * Accepts the combined data's `sibling` as an object
+ * (`{status:'ok'|'missing'|'unhealthy', reason}`) or as a bare status
+ * string. Returns null when the sibling is fine or not reported (current-page
+ * data only). check/kind come from the reason (`fravaer_sibling_missing` →
+ * `fravaer` + `sibling_missing`; `sibling_fravaer_records_partial` →
+ * `sibling_fravaer_records` + `partial`).
+ */
+export function fravaerSiblingDegraded(data: unknown): Degraded | null {
+  const raw = (data as { sibling?: unknown; siblingReason?: unknown } | null)?.sibling;
+  let status: unknown = raw;
+  let reason: unknown = (data as { siblingReason?: unknown } | null)?.siblingReason;
+  if (raw && typeof raw === 'object') {
+    status = (raw as { status?: unknown }).status;
+    reason = (raw as { reason?: unknown }).reason;
+  }
+  if (status !== 'missing' && status !== 'unhealthy') return null;
+  const fallbackReason = status === 'missing' ? 'fravaer_sibling_missing' : 'sibling_fravaer_partial';
+  const code = typeof reason === 'string' && SIBLING_REASON_RE.test(reason) ? reason : fallbackReason;
+  const split = splitReason(code);
+  return {
+    check: split.check ?? 'fravaer_sibling',
+    kind: split.kind ?? (status === 'missing' ? 'sibling_missing' : 'partial'),
+    reason: code,
+  };
+}
+
+// ── Guard scope ─────────────────────────────────────────────────────────
+
+/**
+ * Local-only scope for the was-non-empty guard: school + logged-in user, plus
+ * the *viewed* student (`elevid` in the URL) when it is someone else, so a
+ * parent/teacher looking at several students never compares one student's
+ * empty page with another's full one. Own pages keep `school:viewer`, so
+ * memories written by older versions stay valid. Never sent anywhere.
+ */
+export function guardScopeFor(schoolId: string, viewerId: string | null | undefined, search: string | null | undefined): string {
+  const viewer = (viewerId ?? '').trim();
+  const viewed = /[?&]elevid=(\d{1,20})(?:&|#|$)/i.exec(search || '')?.[1] ?? '';
+  const base = `${schoolId}:${viewer}`;
+  return viewed && viewed !== viewer ? `${base}:e${viewed}` : base;
 }
