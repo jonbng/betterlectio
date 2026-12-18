@@ -6,6 +6,7 @@ import { captureException } from './posthog';
 import { lectioFetch } from '@/lib/lectio-fetch';
 import { headerMatches } from './header-match';
 import { findPostbackError, normalizeFormValue, type WriteOutcome } from './write-verify';
+import { checkFravaerSibling, type SiblingStatus } from './page-health';
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -157,6 +158,20 @@ export interface FravaerPeriod {
   end: string;
 }
 
+/**
+ * Health of the fravær page fetched next to the current one (holds come from
+ * the oversigt page, registrations from the årsager page). Not `ok` means the
+ * data from that page is missing or suspect, so the view is partial: the UI
+ * must say so instead of showing an empty list as if there were no data.
+ */
+export interface FravaerSiblingState {
+  status: SiblingStatus;
+  /** Null when ok; `fravaer_sibling_missing` or `sibling_<check>_<kind>`. Static code, no personal data. */
+  reason: string | null;
+  /** True when the sibling's half of the data (holds or registrations) can't be trusted. */
+  partial: boolean;
+}
+
 export interface FravaerPageData {
   studentName: string;
   period: FravaerPeriod;
@@ -166,6 +181,8 @@ export interface FravaerPageData {
   missingReasons: FravaerRecord[];
   warnings: FravaerWarning[];
   chartImageUrl: string | null;
+  /** Set by the fetchers that load the sibling page; absent for current-page-only data. */
+  sibling?: FravaerSiblingState;
 }
 
 // ── Oversigt Parser ────────────────────────────────────────────────────
@@ -546,26 +563,57 @@ function parseRecordTable(table: HTMLTableElement, out: FravaerRecord[]) {
 // ── Fetch and Parse ────────────────────────────────────────────────────
 
 /**
- * Fetch the other fravær tab's page and parse its data.
+ * URL of the other fravær tab for the page at `location`. The query string
+ * is kept: `elevid` says whose fravær it is (a teacher or parent viewing a
+ * student, or a student viewing another), and any period state lives there
+ * too. Dropping it would merge one student's holds with another's
+ * registrations.
  */
-async function fetchOtherPage(currentPath: string): Promise<Document | null> {
-  const isFravaersaarsager = currentPath.toLowerCase().includes('fravaersaarsager');
+export function siblingFravaerUrl(location: { pathname: string; search?: string; origin: string }): string {
+  const isFravaersaarsager = /fravaerelev_fravaersaarsager/i.test(location.pathname);
   const otherPath = isFravaersaarsager
-    ? currentPath.replace(/fravaerelev_fravaersaarsager/i, 'fravaerelev')
-    : currentPath.replace(/fravaerelev\.aspx/i, 'fravaerelev_fravaersaarsager.aspx');
+    ? location.pathname.replace(/fravaerelev_fravaersaarsager/i, 'fravaerelev')
+    : location.pathname.replace(/fravaerelev\.aspx/i, 'fravaerelev_fravaersaarsager.aspx');
+  const url = new URL(otherPath, location.origin);
+  url.search = location.search ?? '';
+  return url.href;
+}
 
+/**
+ * Fetch the other fravær tab's page. Null when it can't be used: network
+ * error, non-OK status, or Lectio answered with its login page.
+ */
+async function fetchOtherPage(location: { pathname: string; search?: string; origin: string }): Promise<Document | null> {
   try {
-    const url = new URL(otherPath, window.location.origin).href;
-    const response = await lectioFetch(url, { credentials: 'include', lane: 'page' });
+    const response = await lectioFetch(siblingFravaerUrl(location), { credentials: 'include', lane: 'page' });
     if (!response.ok) return null;
 
     const html = await response.text();
     const parser = new DOMParser();
-    return parser.parseFromString(html, 'text/html');
+    const doc = parser.parseFromString(html, 'text/html');
+    return isLoginDocument(doc) ? null : doc;
   } catch (err) {
     captureException(err, undefined, { source: 'fravaer-parse', action: 'fetch-other-page' });
     return null;
   }
+}
+
+/**
+ * Run the sibling page's own health contract. `siblingIsOversigt` is true
+ * when the sibling is the oversigt page (we are on årsager).
+ */
+export function assessFravaerSibling(
+  otherDoc: Document | null,
+  siblingIsOversigt: boolean,
+): FravaerSiblingState {
+  let data = { holds: [] as unknown[], records: [] as unknown[], missingReasons: [] as unknown[] };
+  if (otherDoc) {
+    data = siblingIsOversigt
+      ? { ...data, holds: parseFravaerOverview(otherDoc).holds ?? [] }
+      : { ...data, ...parseFravaersaarsager(otherDoc) };
+  }
+  const health = checkFravaerSibling(otherDoc, data, siblingIsOversigt);
+  return { status: health.status, reason: health.reason, partial: health.status !== 'ok' };
 }
 
 // ── Public API ─────────────────────────────────────────────────────────
@@ -604,9 +652,12 @@ export async function fetchCombinedFravaerData(): Promise<FravaerPageData> {
   let oversigtData: Partial<FravaerPageData>;
   let recordsData: { records: FravaerRecord[]; missingReasons: FravaerRecord[] };
 
+  let sibling: FravaerSiblingState;
+
   if (isOversigt) {
     oversigtData = parseFravaerOverview(document);
-    const otherDoc = await fetchOtherPage(window.location.pathname);
+    const otherDoc = await fetchOtherPage(window.location);
+    sibling = assessFravaerSibling(otherDoc, false);
     if (otherDoc) {
       const parsed = parseFravaersaarsager(otherDoc);
       recordsData = { records: parsed.records, missingReasons: parsed.missingReasons };
@@ -616,7 +667,8 @@ export async function fetchCombinedFravaerData(): Promise<FravaerPageData> {
   } else {
     const parsed = parseFravaersaarsager(document);
     recordsData = { records: parsed.records, missingReasons: parsed.missingReasons };
-    const otherDoc = await fetchOtherPage(window.location.pathname);
+    const otherDoc = await fetchOtherPage(window.location);
+    sibling = assessFravaerSibling(otherDoc, true);
     if (otherDoc) {
       oversigtData = parseFravaerOverview(otherDoc);
     } else {
@@ -639,6 +691,7 @@ export async function fetchCombinedFravaerData(): Promise<FravaerPageData> {
     missingReasons: recordsData.missingReasons,
     warnings: oversigtData.warnings || [],
     chartImageUrl: oversigtData.chartImageUrl || null,
+    sibling,
   };
 }
 
@@ -693,7 +746,8 @@ export async function submitPeriodChange(
 ): Promise<FravaerPageData | null> {
   const oversigtPath = window.location.pathname
     .replace(/fravaerelev_fravaersaarsager/i, 'fravaerelev');
-  const oversigtUrl = new URL(oversigtPath, window.location.origin).href;
+  // Keep the query (elevid): the period must change for the student shown.
+  const oversigtUrl = new URL(oversigtPath + window.location.search, window.location.origin).href;
 
   // Get form fields for the oversigt page specifically
   let formData: Record<string, string> | null = null;
@@ -762,23 +816,26 @@ export async function submitPeriodChange(
 
     // Fetch fraværsårsager — this page has no period picker, so always returns all records.
     // Client-side filtering by period is done in the component.
-    const aarsagerPath = oversigtPath.replace(/fravaerelev\.aspx/i, 'fravaerelev_fravaersaarsager.aspx');
-    const aarsagerUrl = new URL(aarsagerPath, window.location.origin).href;
+    const aarsagerUrl = siblingFravaerUrl({ pathname: oversigtPath, search: window.location.search, origin: window.location.origin });
 
     let records: FravaerRecord[] = [];
     let missingReasons: FravaerRecord[] = [];
+    let aarsagerDoc: Document | null = null;
 
     try {
       const aarsagerResp = await lectioFetch(aarsagerUrl, { credentials: 'include', lane: 'page' });
       if (aarsagerResp.ok) {
         const aarsagerHtml = await aarsagerResp.text();
-        const aarsagerDoc = parser.parseFromString(aarsagerHtml, 'text/html');
-        const parsed = parseFravaersaarsager(aarsagerDoc);
-        records = parsed.records;
-        missingReasons = parsed.missingReasons;
+        const doc = parser.parseFromString(aarsagerHtml, 'text/html');
+        if (!isLoginDocument(doc)) {
+          aarsagerDoc = doc;
+          const parsed = parseFravaersaarsager(doc);
+          records = parsed.records;
+          missingReasons = parsed.missingReasons;
+        }
       }
     } catch {
-      // Continue without records
+      // Continue without records; `sibling` marks the view as partial.
     }
 
     return {
@@ -790,6 +847,7 @@ export async function submitPeriodChange(
       missingReasons,
       warnings: oversigtData.warnings || [],
       chartImageUrl: oversigtData.chartImageUrl || null,
+      sibling: assessFravaerSibling(aarsagerDoc, false),
     };
   } catch (err) {
     captureException(err, undefined, { source: 'fravaer-parse', action: 'submit-period-change' });

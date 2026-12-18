@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { DOMParser } from 'linkedom';
-import { isPageHealthError } from './page-health';
+import { isPageHealthError, unhealthy } from './page-health';
 import {
   BROAD_CONTENT_MIN_ROWS,
   LAST_ROWS_MAX_AGE_MS,
@@ -98,7 +98,7 @@ describe('was-non-empty guard', () => {
 
   test('a failing contract still throws its own reason', () => {
     assert.throws(
-      () => assertParsedPage('opgaver', { ok: false, reason: 'opgaver_empty' }, 0),
+      () => assertParsedPage('opgaver', unhealthy('opgaver_empty', 3), 0),
       (err) => isPageHealthError(err) && err.reason === 'opgaver_empty',
     );
   });

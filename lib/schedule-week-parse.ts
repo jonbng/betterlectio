@@ -9,7 +9,7 @@
  * whenever an app user and an extension user share a lesson.
  */
 
-import { parseBrickTimesOnDay } from '@/lib/brick-time';
+import { brickTimesOnDay, parseBrickTimeRange } from '@/lib/brick-time';
 import { getIsoWeekKey } from '@/lib/iso-week';
 import { readSchoolYear, schoolYearStatus } from '@/lib/school-year';
 
@@ -37,6 +37,11 @@ export interface ParsedTooltip {
   notes: string | null;
   homework: string | null;
   isAllDay: boolean;
+  /**
+   * First day ("YYYY-MM-DD") of the brick's full time range when the tooltip
+   * has one (multi-day bricks repeat in every day column they cover), else null.
+   */
+  spanStartDate: string | null;
 }
 
 export class ScheduleParseError extends Error {
@@ -109,18 +114,19 @@ export function parseLessonTooltip(tooltip: string, columnDate?: string): Parsed
 
   let startTime = '';
   let endTime = '';
+  const range = columnDate && timeInfo ? parseBrickTimeRange(timeInfo, columnDate) : null;
   if (!isAllDay) {
-    const onDay = columnDate && timeInfo ? parseBrickTimesOnDay(timeInfo, columnDate) : null;
+    const onDay = range && columnDate ? brickTimesOnDay(range, columnDate) : null;
     if (onDay?.coversWholeDay) {
       isAllDay = true;
     } else if (onDay) {
       startTime = onDay.startTime;
       endTime = onDay.endTime;
     } else {
-      const range = TIME_RANGE.exec(timeInfo) ?? TIME_RANGE.exec(tooltip);
-      if (range) {
-        startTime = padClock(range[1]);
-        endTime = padClock(range[2]);
+      const plain = TIME_RANGE.exec(timeInfo) ?? TIME_RANGE.exec(tooltip);
+      if (plain) {
+        startTime = padClock(plain[1]);
+        endTime = padClock(plain[2]);
       }
     }
   }
@@ -134,6 +140,7 @@ export function parseLessonTooltip(tooltip: string, columnDate?: string): Parsed
     notes: notes?.trim() ?? null,
     homework: homework?.trim() ?? null,
     isAllDay,
+    spanStartDate: range ? range.start.date : null,
   };
 }
 
@@ -154,7 +161,13 @@ async function contentBasedKey(date: string, tooltip: string): Promise<string> {
   return `AD${hex}`;
 }
 
-async function toLesson(brick: Element, date: string): Promise<SyncLesson | null> {
+interface DayLesson {
+  lesson: SyncLesson;
+  /** First day of the brick's full range, when known (see ParsedTooltip). */
+  spanStartDate: string | null;
+}
+
+async function toLesson(brick: Element, date: string): Promise<DayLesson | null> {
   const tooltip = brick.getAttribute('data-tooltip') ?? '';
   if (!tooltip.trim()) return null;
   const parsed = parseLessonTooltip(tooltip, date);
@@ -168,17 +181,66 @@ async function toLesson(brick: Element, date: string): Promise<SyncLesson | null
       ? 'changed'
       : 'normal';
   return {
-    lesson_key: key,
-    lesson_date: date,
-    start_time: parsed.startTime,
-    end_time: parsed.endTime,
-    title: parsed.title.slice(0, 1000),
-    teacher: parsed.teacher,
-    room: parsed.room,
-    status,
-    notes: parsed.notes,
-    homework: parsed.homework,
+    lesson: {
+      lesson_key: key,
+      lesson_date: date,
+      start_time: parsed.startTime,
+      end_time: parsed.endTime,
+      title: parsed.title.slice(0, 1000),
+      teacher: parsed.teacher,
+      room: parsed.room,
+      status,
+      notes: parsed.notes,
+      homework: parsed.homework,
+    },
+    spanStartDate: parsed.spanStartDate,
   };
+}
+
+/** Separator between a lesson key and the day of a repeated multi-day row. */
+export const DAY_KEY_SEPARATOR = '@';
+
+/**
+ * Give every row a key that is unique within the week.
+ *
+ * A multi-day brick sits in every day column it covers, with the same
+ * brikid on each day, and the week has one row per brick per day (like
+ * iOS/Android and the corpus goldens). `lessons` is keyed by
+ * `(school_id, lesson_key)` and `sync_student_week` rejects a payload with a
+ * repeated key ("Duplicate lesson keys"), so the repeats need their own key:
+ * the brick's first day keeps the plain key (so lesson content and existing
+ * rows stay linked), every other day becomes `<key>@<date>`.
+ *
+ * A row is a continuation when its tooltip range started on an earlier day.
+ * The plain key goes to the earliest row that is not a continuation; if every
+ * row of a key is a continuation (a brick running Fri→Mon, seen from the
+ * Monday week), none gets it, so next week's sync never moves the Friday row.
+ */
+export function assignWeekKeys(rows: ReadonlyArray<DayLesson>): SyncLesson[] {
+  const plainDay = new Map<string, string>();
+  for (const { lesson, spanStartDate } of rows) {
+    const continuation = !!spanStartDate && spanStartDate < lesson.lesson_date;
+    if (continuation) continue;
+    const current = plainDay.get(lesson.lesson_key);
+    if (current === undefined || lesson.lesson_date < current) plainDay.set(lesson.lesson_key, lesson.lesson_date);
+  }
+  const out: SyncLesson[] = [];
+  const seen = new Set<string>();
+  for (const { lesson } of rows) {
+    const plain = plainDay.get(lesson.lesson_key) === lesson.lesson_date;
+    const suffixed = `${lesson.lesson_key}${DAY_KEY_SEPARATOR}${lesson.lesson_date}`;
+    const key = plain || suffixed.length > 256 ? lesson.lesson_key : suffixed;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ ...lesson, lesson_key: key });
+  }
+  return out;
+}
+
+/** The brick's own key for a week row: strips the `@<date>` of a repeated multi-day row. */
+export function baseLessonKey(key: string): string {
+  const match = /^(.*)@\d{4}-\d{2}-\d{2}$/.exec(key);
+  return match ? match[1] : key;
 }
 
 /**
@@ -212,7 +274,19 @@ export async function parseScheduleWeekFor(doc: Document, owner: ScheduleOwner):
   const days = Array.from(table.querySelectorAll('td[data-date]'));
   if (days.length < 5 || days.length > 8) throw new ScheduleParseError('schedule_day_shape_invalid');
 
-  const lessons = new Map<string, SyncLesson>();
+  // One row per brick per day column (a multi-day brick repeats in each
+  // column it covers, clipped to that day by brick-time.ts). A brick listed
+  // twice on the same day is kept once, preferring its grid copy.
+  const seen = new Set<string>();
+  const take = (row: DayLesson | null, into: DayLesson[]) => {
+    if (!row) return;
+    const id = `${row.lesson.lesson_date}|${row.lesson.lesson_key}`;
+    if (seen.has(id)) return;
+    seen.add(id);
+    into.push(row);
+  };
+  const gridRows: DayLesson[] = [];
+  const infoRows: DayLesson[] = [];
   const dateByColumn = new Map<number, string>();
 
   for (const day of days) {
@@ -221,8 +295,7 @@ export async function parseScheduleWeekFor(doc: Document, owner: ScheduleOwner):
     const parent = day.parentElement;
     if (parent) dateByColumn.set(Array.from(parent.children).indexOf(day), date);
     for (const brick of Array.from(day.querySelectorAll('a.s2skemabrik.s2brik'))) {
-      const lesson = await toLesson(brick, date);
-      if (lesson && !lessons.has(lesson.lesson_key)) lessons.set(lesson.lesson_key, lesson);
+      take(await toLesson(brick, date), gridRows);
     }
   }
 
@@ -236,14 +309,14 @@ export async function parseScheduleWeekFor(doc: Document, owner: ScheduleOwner):
       if (!date) continue;
       for (const brick of Array.from(cell.querySelectorAll('a.s2skemabrik'))) {
         if (!(brick.getAttribute('data-tooltip') ?? '').includes('Hele dagen')) continue;
-        const lesson = await toLesson(brick, date);
-        if (lesson && !lessons.has(lesson.lesson_key)) lessons.set(lesson.lesson_key, lesson);
+        take(await toLesson(brick, date), infoRows);
       }
     }
   }
 
-  if (lessons.size > 250) throw new ScheduleParseError('schedule_event_shape_invalid');
-  return Array.from(lessons.values());
+  const rows = [...infoRows, ...gridRows]; // page order: the info row is above the grid
+  if (rows.length > 250) throw new ScheduleParseError('schedule_event_shape_invalid');
+  return assignWeekKeys(rows);
 }
 
 // ── Background-fetch guards ─────────────────────────────────────────────

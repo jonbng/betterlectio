@@ -16,25 +16,106 @@
 // - Only fail on clear evidence. An empty native page must still pass, so
 //   students with no homework/messages see BetterLectio's empty state.
 // - Never include personal data in reasons. Reasons are short static codes.
+//
+// Every failure is structured: `check` (what was compared, e.g.
+// "fravaer_records"), `kind` (how it failed) and `nativeRows` (the native
+// count it was compared with, null when no count applies). `reason` is the
+// legacy flat code that telemetry, the admin school-health page and remote
+// kill-switch keys already use. It is always `${check}_${kind}`, except for
+// the two field-shape codes in LEGACY_REASONS, which keep their old spelling.
+// The corpus contract test (tools/corpus/contracts.test.ts) runs every check
+// against every fixture and against mutated copies of them.
 
-export type PageHealth = { ok: true } | { ok: false; reason: string };
+/** How a contract failed. Shared with `parser_run` telemetry (schema 2). */
+export type HealthKind = 'empty' | 'partial' | 'missing' | 'was_nonempty' | 'sibling_missing';
+
+export const HEALTH_KINDS: readonly HealthKind[] = ['empty', 'partial', 'missing', 'was_nonempty', 'sibling_missing'];
+
+export interface HealthFailure {
+  ok: false;
+  /** Legacy flat code, `${check}_${kind}` (see LEGACY_REASONS). Never contains personal data. */
+  reason: string;
+  /** What was compared, `[a-z0-9_]{1,40}`. */
+  check: string;
+  kind: HealthKind;
+  /** Native count the parse was compared with, or null when no count applies. */
+  nativeRows: number | null;
+}
+
+export type PageHealth = { ok: true } | HealthFailure;
 
 export const HEALTHY: PageHealth = { ok: true };
 
-export function unhealthy(reason: string): PageHealth {
-  return { ok: false, reason };
+/**
+ * Reasons that predate the `${check}_${kind}` scheme. They are kept
+ * byte-identical because remote config keys (`contract:<page>:<reason>`) and
+ * dashboards match on them.
+ */
+export const LEGACY_REASONS: Readonly<Record<string, { check: string; kind: HealthKind }>> = {
+  karakterer_no_columns: { check: 'karakterer_columns', kind: 'missing' },
+  lektier_invalid_date: { check: 'lektier_date', kind: 'missing' },
+};
+
+const CHECK_RE = /^[a-z0-9_]{1,40}$/;
+
+/** Build a failure from its parts. `reason` is `${check}_${kind}`. */
+export function healthFailure(check: string, kind: HealthKind, nativeRows: number | null = null): HealthFailure {
+  return { ok: false, reason: `${check}_${kind}`, check, kind, nativeRows: normaliseRows(nativeRows) };
+}
+
+function normaliseRows(rows: number | null | undefined): number | null {
+  return rows == null || !Number.isFinite(rows) || rows < 0 ? null : Math.round(rows);
+}
+
+/**
+ * Split a flat reason into check + kind. Legacy codes use their fixed
+ * mapping; anything else is split on its longest known kind suffix. Unknown
+ * shapes keep the whole reason as the check, with kind `missing`.
+ */
+export function splitReason(reason: string): { check: string; kind: HealthKind } {
+  const legacy = LEGACY_REASONS[reason];
+  if (legacy) return legacy;
+  const kinds = [...HEALTH_KINDS].sort((a, b) => b.length - a.length);
+  for (const kind of kinds) {
+    const suffix = `_${kind}`;
+    if (reason.endsWith(suffix) && reason.length > suffix.length) {
+      return { check: reason.slice(0, -suffix.length), kind };
+    }
+  }
+  return { check: reason, kind: 'missing' };
+}
+
+/**
+ * Failure from a flat reason code (legacy callers). The structured fields are
+ * derived with `splitReason`, so `reason` is always kept as given.
+ */
+export function unhealthy(reason: string, nativeRows: number | null = null): HealthFailure {
+  const { check, kind } = splitReason(reason);
+  return { ok: false, reason, check, kind, nativeRows: normaliseRows(nativeRows) };
+}
+
+/** True when `check` is a valid telemetry check name. */
+export function isValidCheckName(check: string): boolean {
+  return CHECK_RE.test(check);
 }
 
 /** Thrown by an injector when its parsed data fails the health contract. */
 export class PageHealthError extends Error {
   readonly page: string;
   readonly reason: string;
+  readonly check: string;
+  readonly kind: HealthKind;
+  readonly nativeRows: number | null;
 
-  constructor(page: string, reason: string) {
+  constructor(page: string, reason: string, detail?: { check?: string; kind?: HealthKind; nativeRows?: number | null }) {
     super(`BetterLectio ${page} parser health check failed: ${reason}`);
     this.name = 'PageHealthError';
     this.page = page;
     this.reason = reason;
+    const split = splitReason(reason);
+    this.check = detail?.check ?? split.check;
+    this.kind = detail?.kind ?? split.kind;
+    this.nativeRows = normaliseRows(detail?.nativeRows);
   }
 }
 
@@ -47,7 +128,13 @@ export function isPageHealthError(value: unknown): value is PageHealthError {
 
 /** Throw a PageHealthError when `result` is not healthy. */
 export function assertPageHealth(page: string, result: PageHealth): void {
-  if (!result.ok) throw new PageHealthError(page, result.reason);
+  if (!result.ok) {
+    throw new PageHealthError(page, result.reason, {
+      check: result.check,
+      kind: result.kind,
+      nativeRows: result.nativeRows,
+    });
+  }
 }
 
 // ── Native DOM signals ──────────────────────────────────────────────────
@@ -92,12 +179,15 @@ export function dataRowCount(table: Element | null | undefined, minFilledCells =
  * accepts any of its exact alternatives.
  */
 export function findTablesByHeaders(root: Root, headers: readonly HeaderSpec[]): Element[] {
-  return Array.from(root.querySelectorAll('table')).filter((table) => {
-    const headerRow = ownRows(table).find((row) => row.querySelector('th'));
-    if (!headerRow) return false;
-    const labels = Array.from(headerRow.querySelectorAll('th')).map((th) => th.textContent);
-    return headers.every((wanted) => labels.some((label) => headerMatches(label, wanted)));
-  });
+  return Array.from(root.querySelectorAll('table')).filter((table) => tableHasHeaders(table, headers));
+}
+
+/** True when the table's first header row has every wanted header (exact). */
+export function tableHasHeaders(table: Element, headers: readonly HeaderSpec[]): boolean {
+  const headerRow = ownRows(table).find((row) => row.querySelector('th'));
+  if (!headerRow) return false;
+  const labels = Array.from(headerRow.querySelectorAll('th')).map((th) => th.textContent);
+  return headers.every((wanted) => labels.some((label) => headerMatches(label, wanted)));
 }
 
 function byId(root: Root, id: string): Element | null {
@@ -130,8 +220,8 @@ export function nativeTableRows(root: Root, opts: NativeRowsOptions): number {
  * reasonably sized list.
  */
 export function coverage(what: string, parsed: number, native: number): PageHealth {
-  if (native > 0 && parsed === 0) return unhealthy(`${what}_empty`);
-  if (native >= 4 && parsed < native * 0.5) return unhealthy(`${what}_partial`);
+  if (native > 0 && parsed === 0) return healthFailure(what, 'empty', native);
+  if (native >= 4 && parsed < native * 0.5) return healthFailure(what, 'partial', native);
   return HEALTHY;
 }
 
@@ -164,7 +254,7 @@ export function checkLektier(
   );
   return firstFailure(
     coverage('lektier', entries.length, native),
-    entries.every((e) => isValidDate(e.date)) ? HEALTHY : unhealthy('lektier_invalid_date'),
+    entries.every((e) => isValidDate(e.date)) ? HEALTHY : unhealthy('lektier_invalid_date', native),
   );
 }
 
@@ -180,7 +270,7 @@ export function checkOpgaver(
   const invalid = entries.filter((e) => !e.title || !isValidDate(e.deadline)).length;
   return firstFailure(
     coverage('opgaver', entries.length, native),
-    entries.length > 0 && invalid > entries.length / 2 ? unhealthy('opgaver_fields_missing') : HEALTHY,
+    entries.length > 0 && invalid > entries.length / 2 ? healthFailure('opgaver_fields', 'missing', native) : HEALTHY,
   );
 }
 
@@ -192,7 +282,7 @@ export function checkKarakterer(
     ids: ['s_m_Content_Content_karakterView_KarakterGV'],
     headers: ['hold', 'fag', 'årskarakter'],
   });
-  if (native > 0 && data.columns.length === 0) return unhealthy('karakterer_no_columns');
+  if (native > 0 && data.columns.length === 0) return unhealthy('karakterer_no_columns', native);
   return coverage('karakterer', data.grades.length, native);
 }
 
@@ -208,7 +298,7 @@ export function checkBeskeder(
   const nativeFolders = root.querySelectorAll('[lec-role="treeviewnodecontainer"]').length;
   return firstFailure(
     coverage('beskeder_threads', data.threads.length, nativeThreads),
-    nativeFolders > 0 && data.folders.length === 0 ? unhealthy('beskeder_folders_empty') : HEALTHY,
+    nativeFolders > 0 && data.folders.length === 0 ? healthFailure('beskeder_folders', 'empty', nativeFolders) : HEALTHY,
   );
 }
 
@@ -225,7 +315,7 @@ export function checkBeskederThread(
   return firstFailure(
     coverage('thread_messages', data.messages.length, native),
     data.messages.length > 0 && noSender === data.messages.length
-      ? unhealthy('thread_sender_missing')
+      ? healthFailure('thread_sender', 'missing', native)
       : HEALTHY,
   );
 }
@@ -258,7 +348,7 @@ export function checkDokumenter(
   const nativeFolders = root.querySelectorAll('[lec-role="treeviewnodecontainer"]').length;
   return firstFailure(
     coverage('dokumenter_files', data.files.length, nativeFiles),
-    nativeFolders > 0 && data.folders.length === 0 ? unhealthy('dokumenter_folders_empty') : HEALTHY,
+    nativeFolders > 0 && data.folders.length === 0 ? healthFailure('dokumenter_folders', 'empty', nativeFolders) : HEALTHY,
   );
 }
 
@@ -276,8 +366,8 @@ export function checkProfil(
   // parser didn't find the form at all.
   const anyField = [data.firstName, data.lastName, data.fullName, data.email, data.phone, data.address]
     .some((v) => (v || '').trim().length > 0);
-  if (!anyField) return unhealthy('profil_all_fields_empty');
-  if (!data.firstName && !data.lastName && !data.fullName) return unhealthy('profil_name_missing');
+  if (!anyField) return healthFailure('profil_all_fields', 'empty');
+  if (!data.firstName && !data.lastName && !data.fullName) return healthFailure('profil_name', 'missing');
   return HEALTHY;
 }
 
@@ -305,14 +395,11 @@ export function checkFravaer(
     return coverage('fravaer_holds', data.holds.length, native);
   }
   const native = nativeTableRows(root, {
-    ids: ['s_m_Content_Content_FatabAbsenceFravaerGV'],
+    ids: [FRAVAER_MAIN_ID],
     headers: ['uge', 'aktivitet', 'registreret'],
     minFilledCells: 3,
   });
-  const nativeMissing = nativeTableRows(root, {
-    ids: ['s_m_Content_Content_FatabMissingAarsagerGV'],
-    minFilledCells: 3,
-  });
+  const nativeMissing = missingReasonRows(root);
   // Lectio repeats every missing-reason row in the full registrations table,
   // but the parser keeps each registration once: rows without a reason go to
   // `missingReasons` only and are removed from `records` (see
@@ -326,6 +413,28 @@ export function checkFravaer(
     coverage('fravaer_records', data.records.length, nativeRecordsOnly),
     coverage('fravaer_missing_reasons', data.missingReasons.length, nativeMissing),
   );
+}
+
+const FRAVAER_MAIN_ID = 's_m_Content_Content_FatabAbsenceFravaerGV';
+const FRAVAER_MISSING_ID = 's_m_Content_Content_FatabMissingAarsagerGV';
+
+/**
+ * Data rows of the "missing reasons" table. By id; if the id is gone, by
+ * header shape: the missing table has Uge/Aktivitet/Bemærkning like the full
+ * registrations table, but no "Registreret" column. The full table (by id or
+ * by that header) is never counted, so a renamed missing table can't make
+ * the parser's silently empty `missingReasons` look healthy.
+ */
+function missingReasonRows(root: Root): number {
+  const byIdTable = byId(root, FRAVAER_MISSING_ID);
+  if (byIdTable) return nativeTableRows(root, { ids: [FRAVAER_MISSING_ID], minFilledCells: 3 });
+  const main = byId(root, FRAVAER_MAIN_ID);
+  let max = 0;
+  for (const table of findTablesByHeaders(root, ['uge', 'aktivitet', 'bemærkning'])) {
+    if (table === main || tableHasHeaders(table, ['registreret'])) continue;
+    max = Math.max(max, dataRowCount(table, 3));
+  }
+  return max;
 }
 
 /**
@@ -369,33 +478,222 @@ export function contextCardTableRows(root: Root, prefix: string): number {
   return max;
 }
 
-const FORSIDE_ISLANDS = {
-  aktuel: 's_m_Content_Content_AktuelInformationIsland_pa',
-  lektier: 's_m_Content_Content_LektierIsland_pa',
-  opgaver: 's_m_Content_Content_ElevOpgaveAfleveringerIsland_pa',
-  beskeder: 's_m_Content_Content_kommIsland_pa',
+// ── Forside ─────────────────────────────────────────────────────────────
+
+/** Each forside card: Lectio's island wrapper and the block the parser reads. */
+export const FORSIDE_CARDS = {
+  aktuel: {
+    island: 's_m_Content_Content_AktuelInformationIsland_pa',
+    block: 's_m_Content_Content_AktuelInformationDashboardBlock',
+  },
+  lektier: {
+    island: 's_m_Content_Content_LektierIsland_pa',
+    block: 's_m_Content_Content_LektierDashBoardBlock',
+  },
+  opgaver: {
+    island: 's_m_Content_Content_ElevOpgaveAfleveringerIsland_pa',
+    block: 's_m_Content_Content_ElevOpgaveAfleveringerDBB',
+  },
+  beskeder: {
+    island: 's_m_Content_Content_kommIsland_pa',
+    block: 's_m_Content_Content_BeskederInfo',
+  },
 } as const;
 
-function islandRowsWithLinks(root: Root, id: string): number {
-  const island = byId(root, id);
-  if (!island) return 0;
-  return Array.from(island.querySelectorAll('tr')).filter((row) => !!row.querySelector('a[href]')).length;
+type ForsideCard = keyof typeof FORSIDE_CARDS;
+
+function rowsWithLinks(container: Element): number {
+  return Array.from(container.querySelectorAll('tr')).filter((row) => !!row.querySelector('a[href]')).length;
+}
+
+function aktuelRows(container: Element): number {
+  // Aktuel information rows have no links; real entries carry a priority
+  // bullet icon, while an empty-state row does not.
+  return container.querySelectorAll('td[class*="bullit"], td.infoCol').length;
+}
+
+/**
+ * Content-area rows that hold one forside item, found by what the row links
+ * to rather than by any id. Only used when both the island and the block are
+ * gone (an id rename), so it never second-guesses a page the anchors explain.
+ */
+const FORSIDE_ITEM_ROWS: Record<ForsideCard, (row: Element) => boolean> = {
+  aktuel: (row) => !!row.querySelector('td[class*="bullit"]') && !row.querySelector('td.timeCol'),
+  lektier: (row) => !!row.querySelector('a[href*="aktivitetforside"]:not(.s2skemabrik)') && !row.closest('table.s2skema'),
+  opgaver: (row) => !!row.querySelector('a[href*="ElevAflevering.aspx"][href*="exerciseid="]'),
+  beskeder: (row) => !!row.querySelector('a[href*="type=visbesked"]'),
+};
+
+/** Native item count for one forside card (see FORSIDE_ITEM_ROWS). */
+export function forsideNativeRows(root: Root, card: ForsideCard): number {
+  const { island, block } = FORSIDE_CARDS[card];
+  const count = card === 'aktuel' ? aktuelRows : rowsWithLinks;
+  const islandEl = byId(root, island);
+  const blockEl = byId(root, block);
+  if (islandEl || blockEl) {
+    return Math.max(islandEl ? count(islandEl) : 0, blockEl ? count(blockEl) : 0);
+  }
+  const rows = new Set<Element>();
+  for (const row of Array.from(contentArea(root).querySelectorAll('tr'))) {
+    if (isOutsideLectioContent(row)) continue;
+    if (FORSIDE_ITEM_ROWS[card](row)) rows.add(row);
+  }
+  return rows.size;
 }
 
 export function checkForside(
   root: Root,
   parsed: { aktuelInfo: unknown[]; lektier: unknown[]; opgaver: unknown[]; beskeder: unknown[] },
 ): PageHealth {
-  // Aktuel information rows have no links; real entries carry a priority
-  // bullet icon, while an empty-state row does not.
-  const aktuelIsland = byId(root, FORSIDE_ISLANDS.aktuel);
-  const nativeAktuel = aktuelIsland
-    ? aktuelIsland.querySelectorAll('td[class*="bullit"], td.infoCol').length
-    : 0;
   return firstFailure(
-    coverage('forside_aktuel', parsed.aktuelInfo.length, nativeAktuel),
-    coverage('forside_lektier', parsed.lektier.length, islandRowsWithLinks(root, FORSIDE_ISLANDS.lektier)),
-    coverage('forside_opgaver', parsed.opgaver.length, islandRowsWithLinks(root, FORSIDE_ISLANDS.opgaver)),
-    coverage('forside_beskeder', parsed.beskeder.length, islandRowsWithLinks(root, FORSIDE_ISLANDS.beskeder)),
+    coverage('forside_aktuel', parsed.aktuelInfo.length, forsideNativeRows(root, 'aktuel')),
+    coverage('forside_lektier', parsed.lektier.length, forsideNativeRows(root, 'lektier')),
+    coverage('forside_opgaver', parsed.opgaver.length, forsideNativeRows(root, 'opgaver')),
+    coverage('forside_beskeder', parsed.beskeder.length, forsideNativeRows(root, 'beskeder')),
   );
+}
+
+// ── Schedule (SkemaNy) ──────────────────────────────────────────────────
+
+/** Lessons below this share of the native bricks on a day fail the check. */
+export const SCHEDULE_MIN_DAY_COVERAGE = 0.9;
+
+/**
+ * Schedule contract. Lectio draws every lesson as an `a.s2skemabrik` inside
+ * its day column (`td[data-date]`), and all-day ("Hele dagen") chips in the
+ * info row cell above that column. Each day must have at least 90% as many
+ * parsed lessons as native bricks, and no day may lose all of them. A
+ * multi-day brick repeats in every column it covers and is parsed once per
+ * day, so a healthy parse has as many lessons as bricks (or more: bricks
+ * without a readable time are skipped only when the tooltip has none).
+ *
+ * Reasons: `skema_bricks_empty` (bricks on the page, nothing parsed),
+ * `skema_day_empty` (one day lost every brick), `skema_bricks_partial` (a day
+ * under 90%). `nativeRows` is the total brick count.
+ */
+export function checkSchedule(
+  root: Root,
+  parsed: ReadonlyArray<{ lesson_date?: string | null; date?: string | null }>,
+): PageHealth {
+  const nativePerDay = new Map<string, number>();
+  for (const day of Array.from(root.querySelectorAll('td[data-date]'))) {
+    const date = day.getAttribute('data-date') || '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    let bricks = day.querySelectorAll('a.s2skemabrik').length;
+    // All-day chips sit in the info row above the grid, in the same column.
+    const row = day.parentElement;
+    const info = row?.previousElementSibling?.children[row ? Array.from(row.children).indexOf(day) : -1];
+    if (info && (info.getAttribute('class') || '').split(/\s+/).includes('s2infoHeader')) {
+      bricks += Array.from(info.querySelectorAll('a.s2skemabrik')).filter((a) =>
+        (a.getAttribute('data-tooltip') || '').includes('Hele dagen'),
+      ).length;
+    }
+    nativePerDay.set(date, (nativePerDay.get(date) ?? 0) + bricks);
+  }
+  const parsedPerDay = new Map<string, number>();
+  for (const lesson of parsed) {
+    const date = lesson.lesson_date ?? lesson.date ?? '';
+    parsedPerDay.set(date, (parsedPerDay.get(date) ?? 0) + 1);
+  }
+  let native = 0;
+  for (const n of nativePerDay.values()) native += n;
+  if (native > 0 && parsed.length === 0) return healthFailure('skema_bricks', 'empty', native);
+  let partial = false;
+  for (const [date, n] of nativePerDay) {
+    if (n === 0) continue;
+    const got = parsedPerDay.get(date) ?? 0;
+    if (got === 0) return healthFailure('skema_day', 'empty', native);
+    if (got < n * SCHEDULE_MIN_DAY_COVERAGE) partial = true;
+  }
+  return partial ? healthFailure('skema_bricks', 'partial', native) : HEALTHY;
+}
+
+// ── Parser anchors ──────────────────────────────────────────────────────
+
+/**
+ * The element ids each guarded parser starts from. `parserAnchorFound` tells
+ * the was-non-empty guard (lib/parser-health.ts) whether an empty parse is a
+ * present-but-empty page (anchor there: trust the 0) or a page whose anchor
+ * disappeared (Lectio renamed it: suspicious). Keys are guard layout keys.
+ * Ids are matched exactly, except entries ending in `$`, which match an id
+ * suffix like the parser does.
+ */
+export const PARSER_ANCHORS: Readonly<Record<string, readonly string[]>> = {
+  opgaver: ['s_m_Content_Content_ExerciseGV'],
+  karakterer: ['s_m_Content_Content_karakterView_KarakterGV'],
+  'fravaer:oversigt': ['_SFTabStudentAbsenceDataTable$'],
+  'fravaer:aarsager': ['s_m_Content_Content_FatabAbsenceFravaerGV', 's_m_Content_Content_FatabMissingAarsagerGV'],
+  lektier: ['s_m_Content_Content_MaterialLektieOverblikGV'],
+  beskeder: ['s_m_Content_Content_threadGV_ctl00'],
+  dokumenter: ['s_m_Content_Content_DocumentGridView', 's_m_Content_Content_DocumentGridView_ctl00'],
+  forside: Object.values(FORSIDE_CARDS).flatMap((card) => [card.island, card.block]),
+};
+
+/**
+ * Whether any anchor of `layout` is on the page. Returns null for a layout
+ * without registered anchors (the guard then cannot tell, see parser-health).
+ */
+export function parserAnchorFound(layout: string, root: Root): boolean | null {
+  const anchors = PARSER_ANCHORS[layout];
+  if (!anchors) return null;
+  return anchors.some((id) =>
+    id.endsWith('$') ? !!root.querySelector(`[id$="${id.slice(0, -1)}"]`) : !!byId(root, id),
+  );
+}
+
+// ── Content area ────────────────────────────────────────────────────────
+
+/** Lectio's content area (falls back to the whole root). */
+export function contentArea(root: Root): Root {
+  const doc = (root as Document).getElementById ? (root as Document) : null;
+  return (doc ? doc.getElementById('masterContent') ?? doc.getElementById('contenttable') : null) ?? root;
+}
+
+/**
+ * True for elements in Lectio's page header/subnav or in BetterLectio's own
+ * UI (ids starting with `il-`, except the wrappers around Lectio's content).
+ */
+export function isOutsideLectioContent(el: Element): boolean {
+  return !!el.closest(
+    '[id^="s_m_HeaderContent"], [id^="m_HeaderContent"], [id^="il-"]:not(#il-original-content):not(#il-lectio-content)',
+  );
+}
+
+// ── Fravær sibling ──────────────────────────────────────────────────────
+
+export type SiblingStatus = 'ok' | 'missing' | 'unhealthy';
+
+export interface SiblingHealth {
+  status: SiblingStatus;
+  /** Null when ok. `fravaer_sibling_missing`, or `sibling_<check>_<kind>`. */
+  reason: string | null;
+  /** Structured failure (check/kind/nativeRows) when not ok. */
+  failure: HealthFailure | null;
+}
+
+/**
+ * Check the fravær page fetched next to the current one. The combined view
+ * takes holds from the oversigt page and registrations from the årsager
+ * page, so a sibling that failed to load or changed its markup would show up
+ * as silently missing data.
+ *
+ * - `doc` null (fetch failed, not OK, login page): `missing`, reason
+ *   `fravaer_sibling_missing` (check `fravaer`, kind `sibling_missing`).
+ * - The sibling's own contract fails: `unhealthy`, reason `sibling_` + the
+ *   contract's reason (check `sibling_` + its check, same kind).
+ */
+export function checkFravaerSibling(
+  doc: Root | null,
+  data: { holds: unknown[]; records: unknown[]; missingReasons: unknown[] },
+  siblingIsOversigt: boolean,
+): SiblingHealth {
+  if (!doc) {
+    const failure = healthFailure('fravaer', 'sibling_missing');
+    return { status: 'missing', reason: failure.reason, failure };
+  }
+  const health = checkFravaer(doc, data, siblingIsOversigt);
+  if (health.ok) return { status: 'ok', reason: null, failure: null };
+  const check = `sibling_${health.check}`.slice(0, 40);
+  const failure: HealthFailure = { ...health, check, reason: `sibling_${health.reason}` };
+  return { status: 'unhealthy', reason: failure.reason, failure };
 }
