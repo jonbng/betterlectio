@@ -23,18 +23,28 @@
 //   and a critical alert is raised. Rotated S / other cookies are never written.
 // - Raw HTML never leaves memory. Only structural skeletons, count buckets,
 //   static codes and diffs are stored (90-day retention).
-// - At most 2 Lectio-touching runs per 24 h (cron + one manual).
+// - At most 2 Lectio-touching runs per 24 h (cron + one manual). The request
+//   counter survives a crash mid-run, and lectio_requests is never lowered.
+// - Signal quality: a structure seen before is a known variant (no diff);
+//   new structures are diffed against the last HISTORY_DEPTH skeletons, and
+//   only PAGE_SPECS anchors make a change "major". Version bumps never push.
+// - Push delivery: per-channel {status, http} is stored in details.push; a
+//   failed push is retried once on the next run.
 
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.49.8"
 import {
-  diffSkeletons,
+  compareToBaseline,
   emptiedFailures,
   type HealthFailure,
+  HISTORY_DEPTH,
+  type PageBaseline,
+  type PageResultSummary,
   pageStatus,
-  type SkeletonDiff,
+  summarizeRun,
+  versionChangedAlert,
 } from "../_shared/lectio-canary-analyze.ts"
 import { canaryGrantId, isAutologinCookieName } from "../_shared/lectio-canary-guard.ts"
-import { type CanaryRunResult, runCanaryFetches } from "../_shared/lectio-canary-runner.ts"
+import { type CanaryRunResult, type RequestCounter, runCanaryFetches } from "../_shared/lectio-canary-runner.ts"
 import type { PageSkeleton } from "../_shared/lectio-skeleton.ts"
 import {
   cookieJarPayload,
@@ -44,6 +54,7 @@ import {
 } from "../_shared/lectio-session-crypto.ts"
 import { currentKeyVersion, masterKeyForVersion } from "../_shared/lectio-session-capture.ts"
 import {
+  alertRowsForRun,
   decideRadarPush,
   deliverRadarPush,
   type PriorAlert,
@@ -57,6 +68,8 @@ const RUN_BUDGET_MS = 100_000
 const REQUEST_TIMEOUT_MS = 15_000
 const GAP_MS = 2_000
 const MAX_RUNS_PER_DAY = 2
+/** A run still "running" after this long died with its worker (budget is 100 s, lease 300 s). */
+const ABANDONED_AFTER_MS = 15 * 60 * 1000
 
 interface Claim {
   status: string
@@ -102,7 +115,7 @@ async function loadPreviousRadarState(admin: SupabaseClient, runId: number): Pro
   const ids = (runs as PriorRun[]).map((r) => r.id)
   const { data: alerts, error: alertsError } = await admin
     .from("lectio_radar_alerts")
-    .select("run_id, severity, kind, title, pages")
+    .select("run_id, severity, kind, title, pages, webhook_status")
     .in("run_id", ids)
   if (alertsError) return null
   return previousRadarState(runs as PriorRun[], (alerts ?? []) as PriorAlert[])
@@ -111,29 +124,53 @@ async function loadPreviousRadarState(admin: SupabaseClient, runId: number): Pro
 /**
  * Store this run's alerts and push only on a state change (new problem or
  * recovery to green) to the configured channels (RADAR_WEBHOOK_URL Discord,
- * RADAR_NTFY_URL ntfy). Runs even with no alerts so a recovery can be sent.
+ * RADAR_NTFY_URL ntfy). Runs even with no alerts so a recovery can be sent,
+ * and records that recovery as an info row (radar_recovery). Each pushed row
+ * carries details.push = per-channel {status, http}.
  */
 async function recordAlerts(admin: SupabaseClient, runId: number, alerts: AlertRow[], runStatus: string) {
   const webhookUrl = Deno.env.get("RADAR_WEBHOOK_URL")
   const ntfyUrl = Deno.env.get("RADAR_NTFY_URL")
-  let pushStatus: "skipped" | "sent" | "failed" = "skipped"
-  if (webhookUrl || ntfyUrl) {
-    const previous = await loadPreviousRadarState(admin, runId)
-    const push = decideRadarPush(previous, alerts, runStatus)
-    pushStatus = await deliverRadarPush(push, runStatus, { webhookUrl, ntfyUrl, adminUrl: Deno.env.get("RADAR_ADMIN_URL") })
-    if (push) console.log("lectio-canary: radar push", { runId, type: push.type, status: pushStatus })
+  const previous = await loadPreviousRadarState(admin, runId)
+  const push = decideRadarPush(previous, alerts, runStatus)
+  const delivery = await deliverRadarPush(push, runStatus, { webhookUrl, ntfyUrl, adminUrl: Deno.env.get("RADAR_ADMIN_URL") })
+  if (push) {
+    // Channel + HTTP status only: the URLs are secrets.
+    console.log("lectio-canary: radar push", {
+      runId,
+      type: push.type,
+      status: delivery.status,
+      discord: delivery.channels.discord.status,
+      discord_http: delivery.channels.discord.http,
+      ntfy: delivery.channels.ntfy.status,
+      ntfy_http: delivery.channels.ntfy.http,
+    })
   }
-  if (!alerts.length) return
-  const { error } = await admin.from("lectio_radar_alerts").insert(alerts.map((a) => ({
+  const rows = alertRowsForRun(alerts, push, delivery)
+  if (!rows.length) return
+  const { error } = await admin.from("lectio_radar_alerts").insert(rows.map((a) => ({
     run_id: runId,
     severity: a.severity,
     kind: a.kind,
     title: a.title,
     pages: a.pages,
     details: a.details,
-    webhook_status: pushStatus,
+    webhook_status: a.webhook_status,
   })))
   if (error) console.error("lectio-canary: could not record alerts", { runId, message: error.message })
+}
+
+/** C8: a worker that died leaves its row "running" forever. Close such rows at the next start. */
+async function finalizeAbandonedRuns(admin: SupabaseClient) {
+  const cutoff = new Date(Date.now() - ABANDONED_AFTER_MS).toISOString()
+  const { data, error } = await admin
+    .from("lectio_canary_runs")
+    .update({ status: "error", skip_reason: "abandoned", finished_at: new Date().toISOString() })
+    .eq("status", "running")
+    .lt("started_at", cutoff)
+    .select("id")
+  if (error) console.error("lectio-canary: could not finalize abandoned runs", { message: error.message })
+  else if (data?.length) console.log("lectio-canary: finalized abandoned runs", { count: data.length })
 }
 
 /** Narrow write-back: stored jar with only the autologin key replaced, fenced by the claim token. */
@@ -171,32 +208,57 @@ async function persistUnexpectedAutologinKey(
   return Boolean(data)
 }
 
-interface PreviousPage {
+interface PreviousPageRow {
   skeleton_hash: string
   counts: Record<string, string> | null
 }
 
-async function previousPage(admin: SupabaseClient, page: string, runId: number): Promise<PreviousPage | null> {
-  const { data } = await admin
+interface LoadedBaseline extends PageBaseline {
+  previousCounts: Record<string, string> | null
+}
+
+/**
+ * Everything the diff needs about a page's past, loaded BEFORE today's
+ * skeleton is upserted: the last stored rows (latest hash + counts), whether
+ * today's hash is already known, and the last HISTORY_DEPTH distinct skeletons.
+ */
+async function loadBaseline(admin: SupabaseClient, page: string, runId: number, hash: string): Promise<LoadedBaseline> {
+  const { data: recent } = await admin
     .from("lectio_canary_pages")
     .select("skeleton_hash, counts")
     .eq("page", page)
     .lt("run_id", runId)
     .not("skeleton_hash", "is", null)
     .order("run_id", { ascending: false })
-    .limit(1)
-    .maybeSingle()
-  return (data as PreviousPage | null) ?? null
-}
-
-async function loadSkeleton(admin: SupabaseClient, page: string, hash: string): Promise<PageSkeleton | null> {
-  const { data } = await admin
+    .limit(HISTORY_DEPTH * 4)
+  const rows = (recent ?? []) as PreviousPageRow[]
+  const distinct: string[] = []
+  for (const row of rows) {
+    if (!distinct.includes(row.skeleton_hash)) distinct.push(row.skeleton_hash)
+    if (distinct.length >= HISTORY_DEPTH) break
+  }
+  const { data: seen } = await admin
     .from("lectio_canary_skeletons")
-    .select("skeleton")
+    .select("hash")
     .eq("page", page)
     .eq("hash", hash)
     .maybeSingle()
-  return (data?.skeleton as PageSkeleton | undefined) ?? null
+  let history: PageSkeleton[] = []
+  if (distinct.length && !seen && rows[0]?.skeleton_hash !== hash) {
+    const { data: skeletons } = await admin
+      .from("lectio_canary_skeletons")
+      .select("hash, skeleton")
+      .eq("page", page)
+      .in("hash", distinct)
+    const byHash = new Map(((skeletons ?? []) as Array<{ hash: string; skeleton: PageSkeleton }>).map((s) => [s.hash, s.skeleton]))
+    history = distinct.map((h) => byHash.get(h)).filter((s): s is PageSkeleton => !!s)
+  }
+  return {
+    lastHash: rows[0]?.skeleton_hash ?? null,
+    hashSeenBefore: Boolean(seen),
+    history,
+    previousCounts: rows[0]?.counts ?? null,
+  }
 }
 
 async function storeResults(admin: SupabaseClient, runId: number, run: CanaryRunResult): Promise<{
@@ -204,16 +266,12 @@ async function storeResults(admin: SupabaseClient, runId: number, run: CanaryRun
   status: string
   pagesOk: number
   version: string | null
+  knownVariants: string[]
 }> {
-  const alerts: AlertRow[] = []
-  const broken: string[] = []
-  const degraded: Array<{ page: string; codes: string[] }> = []
-  const majorChanges: Array<{ page: string; diff: SkeletonDiff }> = []
-  const minorChanges: string[] = []
-  const errored: Array<{ page: string; outcome: string; http_status: number | null }> = []
-  let pagesOk = 0
   let version: string | null = null
   const rows: Record<string, unknown>[] = []
+  const summaries: PageResultSummary[] = []
+  const knownVariants: string[] = []
   const nowIso = new Date().toISOString()
 
   for (const result of run.pages) {
@@ -227,19 +285,20 @@ async function storeResults(admin: SupabaseClient, runId: number, run: CanaryRun
     if (!result.analysis) {
       const status = result.outcome === "skipped" ? "skipped" : result.outcome === "session_dead" ? "session_dead" : "error"
       rows.push({ ...base, status, error_code: result.code ?? result.outcome })
-      // Lectio maintenance/503 gets its own info alert; don't page for it.
-      if (status === "error" && result.outcome !== "lectio_unavailable") errored.push({ page: result.page.key, outcome: result.outcome, http_status: result.httpStatus })
+      summaries.push({ page: result.page.key, status, outcome: result.outcome, httpStatus: result.httpStatus })
       continue
     }
     const a = result.analysis
     version ??= a.lectioVersion
-    const prev = await previousPage(admin, result.page.key, runId)
-    let diff: SkeletonDiff | null = null
-    if (prev && prev.skeleton_hash !== a.hash) {
-      const baseline = await loadSkeleton(admin, result.page.key, prev.skeleton_hash)
-      if (baseline) diff = diffSkeletons(baseline, a.skeleton)
+    let baseline: LoadedBaseline
+    try {
+      baseline = await loadBaseline(admin, result.page.key, runId, a.hash)
+    } catch {
+      baseline = { lastHash: null, hashSeenBefore: false, history: [], previousCounts: null }
     }
-    const failures: HealthFailure[] = [...a.failures, ...emptiedFailures(result.page.key, a.counts, prev?.counts ?? null)]
+    const { verdict, diff } = compareToBaseline(result.page.key, a.hash, a.skeleton, baseline)
+    if (verdict === "known") knownVariants.push(result.page.key)
+    const failures: HealthFailure[] = [...a.failures, ...emptiedFailures(result.page.key, a.counts, baseline.previousCounts)]
     const status = pageStatus(failures, diff)
 
     const { error: skeletonError } = await admin
@@ -251,7 +310,7 @@ async function storeResults(admin: SupabaseClient, runId: number, run: CanaryRun
       ...base,
       status,
       skeleton_hash: a.hash,
-      baseline_hash: prev?.skeleton_hash ?? null,
+      baseline_hash: baseline.lastHash,
       counts: a.counts,
       anchors: a.anchors,
       failures,
@@ -259,52 +318,15 @@ async function storeResults(admin: SupabaseClient, runId: number, run: CanaryRun
       lectio_version: a.lectioVersion,
       truncated: a.skeleton.truncated,
     })
-    if (status === "ok" || status === "changed") pagesOk++
-    if (status === "broken") broken.push(result.page.key)
-    if (status === "degraded") degraded.push({ page: result.page.key, codes: failures.map((f) => f.code) })
-    if (diff?.significance === "major") majorChanges.push({ page: result.page.key, diff })
-    else if (diff?.significance === "minor") minorChanges.push(result.page.key)
+    summaries.push({ page: result.page.key, status, failures, diff })
   }
 
   const { error: pagesError } = await admin.from("lectio_canary_pages").insert(rows)
   if (pagesError) console.error("lectio-canary: page insert failed", { runId, message: pagesError.message })
 
-  if (broken.length) {
-    alerts.push({
-      severity: "critical", kind: "health_failed", title: "Lectio-markup ser ud til at være brudt (anker-tabel mangler)",
-      pages: broken, details: { pages: broken },
-    })
-  }
-  if (degraded.length) {
-    alerts.push({
-      severity: "warn", kind: "health_degraded", title: "Sider mangler forventet indhold (tom/ankre)",
-      pages: degraded.map((d) => d.page), details: { pages: degraded },
-    })
-  }
-  if (majorChanges.length) {
-    alerts.push({
-      severity: "warn", kind: "markup_changed", title: "Lectio-markup ændret (ids/tabeller/kolonner)",
-      pages: majorChanges.map((m) => m.page),
-      details: {
-        pages: majorChanges.map((m) => ({
-          page: m.page, ids_removed: m.diff.ids.removed, tables_removed: m.diff.tables.removed, tables_changed: m.diff.tables.changed,
-        })),
-      },
-    })
-  }
-  if (minorChanges.length) {
-    alerts.push({ severity: "info", kind: "markup_drift", title: "Mindre markup-ændringer", pages: minorChanges, details: { pages: minorChanges } })
-  }
-  if (errored.length) {
-    alerts.push({ severity: "warn", kind: "canary_error", title: "Canary kunne ikke hente nogle sider", pages: errored.map((e) => e.page), details: { pages: errored } })
-  }
-
-  const statuses = rows.map((r) => String(r.status))
-  const status = statuses.includes("broken") ? "broken"
-    : statuses.includes("degraded") || statuses.includes("error") ? "degraded"
-    : statuses.includes("changed") ? "changed"
-    : "ok"
-  return { alerts, status, pagesOk, version }
+  const summary = summarizeRun(summaries)
+  const alerts: AlertRow[] = summary.alerts.map((alert) => ({ ...alert, details: alert.details ?? {} }))
+  return { alerts, status: summary.status, pagesOk: summary.pagesOk, version, knownVariants }
 }
 
 async function previousVersion(admin: SupabaseClient, runId: number): Promise<string | null> {
@@ -353,6 +375,8 @@ Deno.serve(async (req: Request) => {
     }
     return json({ ok: true, skipped: "config_missing" })
   }
+
+  await finalizeAbandonedRuns(admin)
 
   const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString()
   const { count, error: countError } = await admin
@@ -408,7 +432,10 @@ Deno.serve(async (req: Request) => {
   let storedJar: Map<string, string> | null = null
   let fatal: string | null = null
   let rotationPersisted: boolean | null = null
+  // Survives a throw inside runCanaryFetches: incremented before each request.
+  const counter: RequestCounter = { requests: 0 }
   // Count this run against the daily cap even if the worker dies mid-run.
+  // Later writes only ever raise this number (never back to 0).
   await admin.from("lectio_canary_runs").update({ lectio_requests: 1 }).eq("id", runId)
 
   try {
@@ -425,6 +452,7 @@ Deno.serve(async (req: Request) => {
       deadline: Date.now() + RUN_BUDGET_MS,
       gapMs: GAP_MS,
       timeoutMs: REQUEST_TIMEOUT_MS,
+      counter,
     })
     if (run.newAutologinKey) {
       rotationPersisted = await persistUnexpectedAutologinKey(
@@ -450,7 +478,13 @@ Deno.serve(async (req: Request) => {
   }
 
   if (!run) {
-    await finishRun(admin, runId, { status: "error", skip_reason: fatal, lectio_requests: 0 })
+    // Requests may already have been sent before the throw: keep them counted.
+    await finishRun(admin, runId, {
+      status: "error",
+      skip_reason: fatal,
+      ...(counter.requests > 0 ? { lectio_requests: counter.requests } : {}),
+      summary: { lectio_requests_before_failure: counter.requests },
+    })
     await recordAlerts(admin, runId, [{ severity: "warn", kind: "canary_error", title: `Canary fejlede: ${fatal}`, pages: [], details: { reason: fatal } }], "error")
     return json({ ok: false, runId, error: fatal }, 500)
   }
@@ -485,10 +519,10 @@ Deno.serve(async (req: Request) => {
     alerts.push({ severity: "warn", kind: "canary_blocked", title: "Guard blokerede et redirect; kørslen stoppet", pages: [], details: {} })
   }
   if (stored.version) {
-    const before = await previousVersion(admin, runId)
-    if (before && before !== stored.version) {
-      alerts.push({ severity: "info", kind: "version_changed", title: `Lectio version ${before} → ${stored.version}`, pages: [], details: { before, after: stored.version } })
-    }
+    // Admin-only info: Lectio bumps its version almost daily. It never pushes
+    // on its own; it only rides along as context in a push that fires anyway.
+    const versionAlert = versionChangedAlert(await previousVersion(admin, runId), stored.version)
+    if (versionAlert) alerts.push({ ...versionAlert, details: versionAlert.details ?? {} })
   }
 
   const status = sessionDead ? "session_dead" : run.newAutologinKey ? "error" : stored.status
@@ -499,8 +533,9 @@ Deno.serve(async (req: Request) => {
     lectio_version: stored.version,
     pages_total: run.pages.length,
     pages_ok: stored.pagesOk,
-    lectio_requests: run.requests,
+    ...(Math.max(run.requests, counter.requests) > 0 ? { lectio_requests: Math.max(run.requests, counter.requests) } : {}),
     summary: {
+      known_variants: stored.knownVariants,
       autologin_cookie: Boolean(run.newAutologinKey),
       autologin_persisted: rotationPersisted,
       autologin_cleared: run.autologinCleared,

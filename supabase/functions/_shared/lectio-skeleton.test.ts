@@ -9,6 +9,10 @@ import {
   hashSkeleton,
   headerLabels,
   headerToken,
+  isDataRowId,
+  isStateClass,
+  isStateId,
+  normalizeClasses,
   normalizeToken,
   parseHtml,
   type SkeletonNode,
@@ -129,4 +133,39 @@ Deno.test("dropped attributes never reach the skeleton", () => {
   assert(!dump.includes("Anna") && !dump.includes("123") && !dump.includes("S7272") && !dump.includes("style"))
   assert(dump.includes(`"lec-role":"treeviewnodecontainer"`))
   assert(dump.includes(`"data-lectiocontextcard":"1"`))
+})
+
+Deno.test("state classes are dropped (noise and donor privacy)", () => {
+  assertEquals(
+    normalizeClasses("s2skemabrik s2changed s2cancelled s2brik notification-dot unread exercisemissing noRecord norecord ls-icon"),
+    ["ls-icon", "s#brik", "s#skemabrik"],
+  )
+  for (const t of ["notification-dot", "unread", "s#changed", "s#cancelled", "exercisemissing", "norecord", "noRecord"]) {
+    assert(isStateClass(t), t)
+  }
+  assert(!isStateClass("s#skemabrik") && !isStateClass("lf-grid"))
+})
+
+Deno.test("state-only controls are dropped with their subtree; row-control ids are recognized", () => {
+  assert(isStateId("s_m_HeaderContent_MarkReadButtonMobile"))
+  assert(!isStateId("s_m_HeaderContent_MainTitle"))
+  const html = `<html><body><div id="s_m_HeaderContent_x"><a id="s_m_HeaderContent_MarkReadButtonMobile"><span class="x"></span></a></div></body></html>`
+  const json = JSON.stringify(buildSkeleton(parseHtml(html)))
+  assert(!json.includes("MarkRead") && !json.includes('"span"'), json)
+  assert(isDataRowId(normalizeToken("s_m_Content_Content_threadGV_ctl00_ctl04_link")))
+  assert(!isDataRowId(normalizeToken("s_m_Content_Content_threadGV_ctl00")), "the anchor grid itself is structure")
+})
+
+Deno.test("an emptied grid hides only its data: no noRecord token, no header row", () => {
+  const grid = (body: string) => `<html><body><table id="s_m_Content_Content_G"><tr><th>Uge</th></tr>${body}</table></body></html>`
+  const empty = buildSkeleton(parseHtml(`<html><body><table id="s_m_Content_Content_G"><tr><td colspan="6"><div class="noRecord">Ingen</div></td></tr></table></body></html>`))
+  assertEquals(empty.tables, [{ key: "s_m_Content_Content_G", headers: [], cols: 6 }])
+  assert(!JSON.stringify(empty).toLowerCase().includes("norecord"))
+  assertEquals(buildSkeleton(parseHtml(grid("<tr><td>1</td></tr>"))).tables[0].headers, ["uge"])
+})
+
+Deno.test("hash format is unchanged for skeletons without state tokens", () => {
+  const sk = buildSkeleton(parseHtml(`<html><body><table id="t"><tr><th>Hold</th></tr></table></body></html>`))
+  // The stored/hashed table shape stays exactly {key, headers, cols} (the radar-fixer leak check pins it).
+  assertEquals(JSON.parse(canonicalSkeleton(sk))[2], [{ key: "t", headers: ["hold"], cols: 1 }])
 })

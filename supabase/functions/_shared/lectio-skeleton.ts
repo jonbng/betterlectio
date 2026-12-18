@@ -307,12 +307,57 @@ export function normalizeToken(value: string): string {
   return SAFE_TOKEN_RE.test(replaced) ? replaced : "~"
 }
 
+/**
+ * Classes that describe the donor's data state, not Lectio's markup: an unread
+ * dot, an unread message row, a changed/cancelled lesson, a missing
+ * assignment, an empty grid. They come and go with the donor's data, so they
+ * are noise for the radar, and they reveal the donor's state (privacy). They
+ * are dropped before anything is stored or hashed. Compared after
+ * normalizeToken (digits -> "#") and lowercased.
+ */
+export const STATE_CLASSES: ReadonlySet<string> = new Set([
+  "notification-dot",
+  "unread",
+  "s#changed",
+  "s#cancelled",
+  "exercisemissing",
+  "norecord",
+])
+
+/**
+ * Ids of controls that only exist in some data states (the header's
+ * "mark all as read" button appears only with unread messages). An element
+ * with such an id is left out of the skeleton together with its subtree.
+ */
+const STATE_ID_SUFFIXES: readonly string[] = ["markreadbuttonmobile"]
+
+/** True for a normalized class token that only describes data state. */
+export function isStateClass(token: string): boolean {
+  return STATE_CLASSES.has(token.toLowerCase())
+}
+
+/** True for a normalized id that only exists in some data states. */
+export function isStateId(id: string): boolean {
+  const lower = id.toLowerCase()
+  return STATE_ID_SUFFIXES.some((suffix) => lower.endsWith(suffix))
+}
+
+/**
+ * Ids of ASP.NET row controls (`..._ctl#_...` after normalization) belong to
+ * a data row, not to the page structure: which of them exist depends on the
+ * rows the donor has. The anchor grids themselves end in `_ctl#` (no trailing
+ * underscore) and are not affected.
+ */
+export function isDataRowId(id: string): boolean {
+  return /_ctl#_/.test(id)
+}
+
 export function normalizeClasses(value: string | undefined): string[] {
   if (!value) return []
   const out = new Set<string>()
   for (const token of value.split(/\s+/)) {
     const t = normalizeToken(token)
-    if (t) out.add(t)
+    if (t && !isStateClass(t)) out.add(t)
   }
   return [...out].sort().slice(0, 12)
 }
@@ -391,6 +436,7 @@ interface BuildState {
 function buildNode(el: HtmlElement, depth: number, state: BuildState): { node: SkeletonNode; sig: string } | null {
   if (DROPPED_TAGS.has(el.tag)) return null
   if (el.tag === "input" && (el.attrs.type ?? "").toLowerCase() === "hidden") return null
+  if (el.attrs.id && isStateId(normalizeToken(el.attrs.id))) return null
   if (state.nodes >= MAX_NODES || depth > MAX_DEPTH) {
     state.truncated = true
     return null

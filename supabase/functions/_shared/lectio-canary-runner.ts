@@ -33,6 +33,7 @@ export type PageOutcome =
   | "too_large"
   | "lectio_unavailable"
   | "autologin_cookie"
+  | "analysis_error"
   | "skipped"
 
 export interface PageFetchResult {
@@ -69,6 +70,17 @@ export interface RunnerDeps {
   sleep: (ms: number) => Promise<void>
   now: () => number
   random: () => number
+  /** Page analysis (injectable so a parser exception can be tested). */
+  analyze?: (pageKey: string, html: string) => Promise<PageAnalysis>
+}
+
+/**
+ * Mutable request counter owned by the caller. It is incremented BEFORE each
+ * request is sent, so it is right even when the run throws halfway (the
+ * caller records it against the daily run cap).
+ */
+export interface RequestCounter {
+  requests: number
 }
 
 export interface RunnerOptions {
@@ -80,6 +92,7 @@ export interface RunnerOptions {
   gapMs: number
   timeoutMs: number
   pages?: readonly CanaryPage[]
+  counter?: RequestCounter
 }
 
 export const defaultRunnerDeps: RunnerDeps = {
@@ -87,6 +100,11 @@ export const defaultRunnerDeps: RunnerDeps = {
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now: () => Date.now(),
   random: () => Math.random(),
+  analyze: analyzePage,
+}
+
+function isAbort(error: unknown): boolean {
+  return error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError")
 }
 
 function storedAutologinKey(jar: Map<string, string>): string | null {
@@ -96,6 +114,8 @@ function storedAutologinKey(jar: Map<string, string>): string | null {
 
 export async function runCanaryFetches(opts: RunnerOptions, deps: RunnerDeps = defaultRunnerDeps): Promise<CanaryRunResult> {
   const pages = opts.pages ?? CANARY_PAGES
+  const counter = opts.counter ?? { requests: 0 }
+  const analyze = deps.analyze ?? analyzePage
   const storedK = storedAutologinKey(opts.jar)
   const jar = stripAutologin(opts.jar)
   const result: CanaryRunResult = {
@@ -141,6 +161,7 @@ export async function runCanaryFetches(opts: RunnerOptions, deps: RunnerDeps = d
       assertCanaryUrlAllowed(url, opts.schoolId)
       let response: Response
       try {
+        counter.requests++
         result.requests++
         response = await deps.fetch(url, {
           method: "GET",
@@ -154,8 +175,7 @@ export async function runCanaryFetches(opts: RunnerOptions, deps: RunnerDeps = d
           signal: AbortSignal.timeout(opts.timeoutMs),
         })
       } catch (error) {
-        const isTimeout = error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError")
-        done(isTimeout ? "timeout" : "network_error", null, null)
+        done(isAbort(error) ? "timeout" : "network_error", null, null)
         finished = true
         break
       }
@@ -216,7 +236,16 @@ export async function runCanaryFetches(opts: RunnerOptions, deps: RunnerDeps = d
         finished = true
         break
       }
-      const buffer = await response.arrayBuffer()
+      // The timeout signal also covers the body read: a slow body is a
+      // timeout for this page, never a crash of the whole run.
+      let buffer: ArrayBuffer
+      try {
+        buffer = await response.arrayBuffer()
+      } catch (error) {
+        done(isAbort(error) ? "timeout" : "network_error", 200, null)
+        finished = true
+        break
+      }
       if (buffer.byteLength > MAX_BODY_BYTES) {
         done("too_large", 200, null)
         finished = true
@@ -238,7 +267,16 @@ export async function runCanaryFetches(opts: RunnerOptions, deps: RunnerDeps = d
         finished = true
         break
       }
-      const analysis = await analyzePage(page.key, html)
+      let analysis: PageAnalysis
+      try {
+        analysis = await analyze(page.key, html)
+      } catch {
+        // A parser bug on one page must not discard the pages already fetched.
+        // Static code only: the error message could quote page content.
+        done("analysis_error", 200, null)
+        finished = true
+        break
+      }
       done("ok", 200, null, analysis)
       finished = true
     }
