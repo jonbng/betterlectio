@@ -30,11 +30,11 @@ import {
   type AbsenceChipLabels,
   type ScheduleAbsenceEntry,
 } from "@/lib/schedule-absence";
-import { BeskederPage, parseBeskederFromDOM } from "@/components/BeskederPage";
-import { clearLegacyComposeKeys, consumeComposeSource, trackComposeOpened } from "@/lib/beskeder-compose-nav";
+import { parseBeskederFromDOM } from "@/lib/beskeder-parser";
+import { BeskederApp } from "@/components/beskeder/BeskederApp";
+import { clearLegacyComposeKeys } from "@/lib/beskeder-compose-nav";
+import { consumeNativeOnce } from "@/lib/beskeder-route";
 import { readMessagesDomState, readPostbackMarker, shouldRedirectMessagesToNewest } from "@/lib/beskeder-navigation";
-import { BeskederThreadView } from "@/components/BeskederThreadView";
-import { BeskederComposePage, enhanceComposeForm } from "@/components/BeskederCompose";
 import {
   isThreadViewState,
   isComposeState,
@@ -1118,8 +1118,10 @@ function initLayoutUnsafe() {
   applyThemeForSchool(schoolId);
   installActivityModalClickInterceptor();
 
-  // Redirect messages page to "Nyeste" folder by default
-  if (shouldRedirectMessagesToNewest(
+  // Redirect messages page to "Nyeste" folder by default. The Beskeder app
+  // shows Nyeste client-side (replaceState, no reload); this page-load
+  // redirect is only for page-per-state mode (kill switch `beskeder-spa`).
+  if (isRemoteNative("beskeder-spa") && shouldRedirectMessagesToNewest(
     window.location.pathname,
     window.location.search,
     settings.behavior.messagesAutoRedirect ?? true,
@@ -1823,7 +1825,12 @@ function layoutAfterRender(
               : isComposeState()
                 ? "beskeder-compose"
                 : "beskeder";
-          safeInject(beskederKey, () => injectBeskederPage(schoolId));
+          // "Åbn i Lectio": the redesign is skipped for exactly this one load.
+          if (consumeNativeOnce(window.location.href)) {
+            fallBackToNative(beskederKey, "user", "user:open_in_lectio");
+          } else {
+            safeInject(beskederKey, () => injectBeskederPage(schoolId));
+          }
         }
 
         // Inject fravær page redesign
@@ -3702,103 +3709,51 @@ function injectMembersPage(schoolId: string) {
 }
 
 function injectBeskederPage(schoolId: string) {
-  trackFeatureUsed("beskeder_list", { school_id: schoolId });
   // Older versions handed compose over between pages through sessionStorage
   // and auto-posted Lectio's new-message/add-recipient postbacks on the list
   // page. Compose is a plain GET of ?type=nybesked[&sendids=] now: nothing is
   // ever posted on load, the old keys are only cleared.
   clearLegacyComposeKeys();
 
-  // Detect which beskeder state we're in
-  if (isThreadViewState()) {
-    injectBeskederThreadView(schoolId);
-    return;
+  const state = isThreadViewState() ? "thread" : isComposeState() ? "compose" : "list";
+  if (state === "thread") {
+    trackFeatureUsed("beskeder_thread", { school_id: schoolId });
+    const data = parseThreadFromDOM();
+    checkParsedPage("beskeder-thread", checkBeskederThread(document, data), data.messages.length);
+  } else if (state === "compose") {
+    trackFeatureUsed("beskeder_compose", { school_id: schoolId });
+    if (!parseComposeFromDOM()) {
+      // Lectio's compose form is not what we expect: show it natively.
+      throw new Error("beskeder_compose_unparsed");
+    }
+  } else {
+    trackFeatureUsed("beskeder_list", { school_id: schoolId });
+    const data = parseBeskederFromDOM();
+    checkParsedPage("beskeder", checkBeskeder(document, data), data.threads.length);
   }
-
-  if (isComposeState()) {
-    injectBeskederCompose(schoolId);
-    return;
-  }
-
-  // Default: thread list
-  const data = parseBeskederFromDOM();
-  checkParsedPage("beskeder", checkBeskeder(document, data), data.threads.length);
 
   const contentContainer = document.getElementById("il-lectio-content");
   if (!contentContainer) return;
-
-  const beskederContainer = document.createElement("div");
-  beskederContainer.id = "il-beskeder-page";
-  contentContainer.appendChild(beskederContainer);
-
-  document.body.classList.add("il-beskeder-page-active");
-
-  renderPage("beskeder", <BeskederPage data={data} schoolId={schoolId} />, beskederContainer);
-
-  console.log(
-    "[BetterLectio] Beskeder page injected with",
-    data.threads.length,
-    "threads,",
-    data.folders.length,
-    "folders",
-  );
-}
-
-function injectBeskederThreadView(schoolId: string) {
-  trackFeatureUsed("beskeder_thread", { school_id: schoolId });
-
-  const data = parseThreadFromDOM();
-  checkParsedPage("beskeder-thread", checkBeskederThread(document, data), data.messages.length);
-
-  const contentContainer = document.getElementById("il-lectio-content");
-  if (!contentContainer) return;
-
-  const threadContainer = document.createElement("div");
-  threadContainer.id = "il-beskeder-thread";
-  contentContainer.appendChild(threadContainer);
-
-  document.body.classList.add("il-beskeder-page-active");
-
-  renderPage(
-    "beskeder-thread",
-    <BeskederThreadView data={data} schoolId={schoolId} />,
-    threadContainer,
-  );
-
-  console.log(
-    "[BetterLectio] Thread view injected with",
-    data.messages.length,
-    "messages",
-  );
-}
-
-function injectBeskederCompose(schoolId: string) {
-  trackFeatureUsed("beskeder_compose", { school_id: schoolId });
-  const composeSource = consumeComposeSource(window.location.search);
-  if (composeSource) trackComposeOpened(composeSource);
-
-  document.body.classList.add("il-beskeder-page-active");
-  document.body.classList.add("bl-beskeder-compose-active");
-
-  const data = parseComposeFromDOM();
-  if (!data) {
-    // Fallback: show native form
-    enhanceComposeForm();
-    console.warn("[BetterLectio] Compose parser failed, using fallback");
-    return;
-  }
-
   const container = document.createElement("div");
-  container.id = "il-beskeder-compose";
-  // CRITICAL: Append inside the ASP.NET form so that moved native elements
-  // (autocomplete hidden inputs, attach fields, checkbox) remain form
-  // descendants and their values are included in __doPostBack submissions.
-  const form = document.getElementById("aspnetForm");
-  (form || document.getElementById("il-lectio-content"))?.appendChild(container);
+  container.id = "il-beskeder-app";
+  contentContainer.appendChild(container);
+  document.body.classList.add("il-beskeder-page-active");
 
-  renderPage("beskeder-compose", <BeskederComposePage data={data} schoolId={schoolId} />, container);
-
-  console.log("[BetterLectio] Compose page rendered");
+  // The app works on a detached copy of Lectio's page: our own UI never ends
+  // up in the document whose form we post, and the live form stays untouched.
+  const initialDoc = document.cloneNode(true) as Document;
+  const settings = getSettings();
+  renderPage(
+    state === "thread" ? "beskeder-thread" : state === "compose" ? "beskeder-compose" : "beskeder",
+    <BeskederApp
+      schoolId={schoolId}
+      initialDoc={initialDoc}
+      initialUrl={window.location.href}
+      spa={!isRemoteNative("beskeder-spa")}
+      autoRedirect={settings.behavior.messagesAutoRedirect ?? true}
+    />,
+    container,
+  );
 }
 
 function injectLektierPage(_schoolId: string) {

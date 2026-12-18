@@ -162,3 +162,72 @@ export function readThreadActions(doc: Document): ThreadActions {
     hasWritingRow: writingRows(doc).length === 1,
   };
 }
+
+/** "Holdet 2x Ma", "Gruppen Kor": the plain-text (non-person) recipients of a thread. */
+export function readThreadGroups(doc: Document): string[] {
+  const box = byIdSuffix(doc, 'MessageThreadCtrl_RecipientsReadMode');
+  if (!box) return [];
+  const clone = box.cloneNode(true) as Element;
+  clone.querySelectorAll('[data-lectioContextCard], [data-lectiocontextcard]').forEach((el) => el.remove());
+  return (clone.textContent ?? '')
+    .split(/[,;\n]+/)
+    .map((part) => part.replace(/\s+/g, ' ').replace(/^(til|modtagere)\s*:\s*/i, '').trim())
+    .filter((part) => /^(holdet|klassen|gruppen|hold|gruppe|klasse)\b/i.test(part));
+}
+
+// ── List doc controls ──────────────────────────────────────────────────
+
+const THREAD_ID_IN_SCRIPT = /(?:VIEWTHREAD_|\$LB2\$_MC_\$_|(?:UN)?FLAGMESSAGE_|(?:UN)?READMESSAGE_|(?:UN)?HIDEMESSAGE_)(\d+)/;
+
+/** threadId → the row's `_threadCB` checkbox name (bulk actions post the checked ones). */
+export function threadCheckboxNames(doc: Document): Map<string, string> {
+  const out = new Map<string, string>();
+  const table = doc.querySelector('[id$="_threadGV_ctl00"]') ?? doc.querySelector('[id$="threadGV"]');
+  if (!table) return out;
+  for (const row of Array.from(table.querySelectorAll('tr'))) {
+    const box = row.querySelector('input[type="checkbox"][id$="_threadCB"][name]');
+    if (!box) continue;
+    const html = (row.innerHTML || '').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+    const id = html.match(THREAD_ID_IN_SCRIPT)?.[1];
+    if (id && !out.has(id)) out.set(id, box.getAttribute('name') ?? '');
+  }
+  return out;
+}
+
+export interface ListControls {
+  markAllRead: Postback | null;
+  showDeleted: Postback | null;
+  search: { target: string; field: string } | null;
+  bulk: { target: string; field: string } | null;
+}
+
+function firstPostback(doc: Document, suffixes: string[]): Postback | null {
+  for (const suffix of suffixes) {
+    const el = byIdSuffix(doc, suffix);
+    const direct = postbackOf(el);
+    if (direct) return direct;
+    const inner = el ? Array.from(el.querySelectorAll('a')).map((a) => postbackOf(a)).find(Boolean) : null;
+    if (inner) return inner;
+  }
+  return null;
+}
+
+export function readListControls(doc: Document): ListControls {
+  const searchField = doc.querySelector('[name$="$SPSearchText$tb"]')?.getAttribute('name') ?? '';
+  const searchBtn = firstPostback(doc, ['_SPSearchBtn']);
+  const bulkSelect = doc.querySelector('select[name$="$MarkChkDD"]');
+  const bulkName = bulkSelect?.getAttribute('name') ?? '';
+  return {
+    markAllRead: firstPostback(doc, ['_MarkReadButton', '_MarkReadButtonMobile']),
+    showDeleted: firstPostback(doc, ['_ShowHiddenMessages', '_ShowHiddenMessagesMobile']),
+    search: searchField
+      ? { target: searchBtn?.target ?? searchField.replace(/\$SPSearchText\$tb$/, '$SPSearchBtn'), field: searchField }
+      : null,
+    bulk: bulkName ? { target: bulkName, field: bulkName } : null,
+  };
+}
+
+/** Lectio's folder label on a list doc ("Nyeste", "Sendte beskeder", …). */
+export function readFolderLabel(doc: Document): string {
+  return (doc.querySelector('[id$="_MessageFolderLabel"]')?.textContent ?? '').replace(/\s+/g, ' ').trim();
+}

@@ -463,3 +463,64 @@ export async function threadAction(ctx: WriteContext, loaded: LoadedDoc, postbac
     return stepError(err);
   }
 }
+
+// ── 6.16 Reactions and 6.8 edits (doc-based) ───────────────────────────
+
+/** A first reaction is a reply carrier through the open writing row (no outbox: it carries no user text). */
+export async function sendReactionCarrier(
+  ctx: WriteContext,
+  loaded: LoadedDoc,
+  input: { threadSubject: string; body: string; notify: { value: string } | null },
+): Promise<StepResult> {
+  const row = readWritingRow(loaded.doc);
+  if (!row) return { kind: 'unexpected', missing: ['writing_row'] };
+  const fields: Record<string, string | null> = { [row.bodyName]: input.body };
+  if (row.titleName) fields[row.titleName] = row.titleValue.trim() || `Re: ${input.threadSubject}`;
+  if (row.attachFieldName) fields[row.attachFieldName] = '';
+  if (input.notify && row.notifyName) fields[row.notifyName] = input.notify.value;
+  try {
+    const next = await ctx.session.act(loaded, row.send.target, row.send.arg, fields);
+    return isThreadDoc(next.doc) ? { kind: 'ok', doc: { ...next, url: loaded.url } } : { kind: 'failed', doc: next };
+  } catch (err) {
+    return stepError(err);
+  }
+}
+
+export interface EditSession {
+  doc: LoadedDoc;
+  titleName: string;
+  bodyName: string;
+  save: string;
+  currentTitle: string;
+  currentBody: string;
+}
+
+/** Open Lectio's per-message edit mode (EditModeToggleBtn) and read the row-scoped fields. */
+export async function beginEdit(ctx: WriteContext, loaded: LoadedDoc, editTarget: string): Promise<EditSession | StepResult> {
+  try {
+    const opened = await ctx.session.act(loaded, editTarget, '');
+    const { parseMessageEditSession } = await import('./beskeder-submit');
+    const session = parseMessageEditSession(opened.doc, editTarget, { tokens: {}, action: '' });
+    if (!session) return { kind: 'failed', doc: opened };
+    return {
+      doc: { ...opened, url: loaded.url },
+      titleName: session.titleFieldName,
+      bodyName: session.bodyFieldName,
+      save: session.savePostbackTarget,
+      currentTitle: session.currentTitle,
+      currentBody: session.currentBody,
+    };
+  } catch (err) {
+    return stepError(err);
+  }
+}
+
+export async function saveEdit(ctx: WriteContext, edit: EditSession, title: string, body: string): Promise<StepResult> {
+  try {
+    const next = await ctx.session.act(edit.doc, edit.save, '', { [edit.titleName]: title, [edit.bodyName]: body });
+    const stillEditing = !!next.doc.querySelector(`[name="${edit.bodyName.replace(/"/g, '\\"')}"]`);
+    return isThreadDoc(next.doc) && !stillEditing ? { kind: 'ok', doc: { ...next, url: edit.doc.url } } : { kind: 'failed', doc: next };
+  } catch (err) {
+    return stepError(err);
+  }
+}
