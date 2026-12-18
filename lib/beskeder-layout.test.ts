@@ -26,7 +26,7 @@ describe('chatPanes', () => {
     assert.deepEqual(chatPanes(1400, 'list'), { rail: true, list: true, main: true, folderMenu: false, backToList: false, listWidth: 372 });
   });
 
-  test('a 1000 px window with the 255 px app sidebar still shows the list next to a thread', () => {
+  test('1000 px window (255 px app sidebar): one pane with "← Beskeder"; 1280 px: list + conversation', () => {
     // 1000 − 255 sidebar − 32 gutters ≈ 713 px of shell: one pane, but the header says "← Beskeder".
     assert.equal(chatPanes(713, 'thread').backToList, true);
     // 1280 px window: ≈ 993 px shell → list + conversation.
