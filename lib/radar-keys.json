@@ -478,6 +478,16 @@
       "description": "Own-schedule extras (hide holds, gaps, workload, compare)"
     },
     {
+      "key": "scheduleHealth",
+      "kind": "step",
+      "sinceVersion": "0.0.51",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Schedule parser health telemetry (parser_run page skema), schedule page and forside panel"
+    },
+    {
       "key": "removeActivityTitleTooltip",
       "kind": "step",
       "sinceVersion": "0.0.50",

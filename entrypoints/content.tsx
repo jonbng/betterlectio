@@ -122,11 +122,12 @@ import { safeGetManifest, safeRuntimeUrl } from "@/lib/safe-runtime";
 import { isBypassActive, disableBypass, getBypassRemainingMs } from "@/lib/bypass-redesigns";
 import { mountBypassSurvey, takePendingSurvey } from "@/lib/bypass-survey";
 import { ALL_PAGES_KEY, LAYOUT_KEY, getRemoteLenient, getRemoteOverride, isRemoteNative, refreshRemoteConfigMirror, resolveLayoutOverride } from "@/lib/remote-config";
-import { checkBeskeder, checkBeskederThread, checkDokumenter, checkForside, checkFravaer, checkKarakterer, checkLektier, checkMembers, checkOpgaver, checkProfil, isPageHealthError } from "@/lib/page-health";
+import { checkBeskeder, checkBeskederThread, checkDokumenter, checkForside, checkFravaer, checkKarakterer, checkLektier, checkMembers, checkOpgaver, checkProfil, checkSchedule, isPageHealthError } from "@/lib/page-health";
+import { parseScheduleWeekFor } from "@/lib/schedule-week-parse";
 import { hasShowAnywayOverride, reportPageFallback, setShowAnywayOverride, showNativeFallbackPill, type FallbackSource } from "@/lib/native-fallback";
-import { assertParsedPage, clearParsedPages, takeParsedPage, type GuardOptions } from "@/lib/parser-health";
+import { assertParsedPage, clearParsedPages, parserGuardScope, takeParsedPage, viewedElevIdFromSearch, type GuardOptions } from "@/lib/parser-health";
 import { reportParserRun } from "@/lib/parser-telemetry";
-import { ParseRunTracker, fravaerSiblingDegraded, guardScopeFor } from "@/lib/parse-run";
+import { ParseRunTracker, fravaerSiblingDegraded, reportScheduleRun, scheduleOwnerFor } from "@/lib/parse-run";
 import { watchCKEditorDarkMode } from "@/lib/ckeditor-dark";
 import { markAdaptiveActivityText } from "@/lib/activity-detail";
 import { t as tLocale } from "@/lib/i18n/t";
@@ -882,6 +883,19 @@ const parseRuns = new ParseRunTracker({
   log: (message) => console.info(message),
 });
 
+/** One parser_run for page `skema` from a SkemaNy document (see reportScheduleRun). */
+function measureSchedule(doc: Document, owner: NonNullable<ReturnType<typeof scheduleOwnerFor>>, layout: string) {
+  return reportScheduleRun(doc, owner, layout, { parse: parseScheduleWeekFor, check: checkSchedule, report: reportParserRun });
+}
+
+/** Resolves when the main thread is idle (at most ~2 s later). */
+function whenIdle(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof requestIdleCallback === "function") requestIdleCallback(() => resolve(), { timeout: 2000 });
+    else setTimeout(resolve, 200);
+  });
+}
+
 /** Injectors call this instead of `assertParsedPage` (see ParseRunTracker.check). */
 function checkParsedPage(
   page: string,
@@ -956,8 +970,12 @@ function safeInject(page: string, fn: () => unknown): Promise<unknown> | void {
  */
 function parserGuard(key: string, schoolId: string): GuardOptions | undefined {
   try {
-    // Scoped by the *viewed* student too (elevid), see guardScopeFor.
-    const scope = guardScopeFor(schoolId, getCachedProfile()?.studentId, window.location.search);
+    // Scoped by the *viewed* student too (elevid), see parserGuardScope.
+    const scope = parserGuardScope({
+      schoolId,
+      viewerId: getCachedProfile()?.studentId,
+      viewedElevId: viewedElevIdFromSearch(window.location.search),
+    });
     return { key, scope, storage: localStorage, root: document };
   } catch {
     return undefined;
@@ -1515,6 +1533,18 @@ function initLayoutUnsafe() {
     isViewingOwnPage()
   ) {
     safeStep("offlineCopy", () => recordScheduleWeek(document, offlineCopyContext(schoolId, offlineStudentId)));
+  }
+
+  // Schedule parser health (parser_run page `skema`): snapshot the pristine
+  // week now (the brick transforms below rewrite it) and measure the shared
+  // week parser against Lectio's own bricks when the page is idle.
+  if (schoolId && /\/skemany\.aspx$/i.test(window.location.pathname)) {
+    safeStep("scheduleHealth", () => {
+      const owner = scheduleOwnerFor(window.location.search, cachedProfile?.studentId);
+      if (!owner || !document.querySelector("table.s2skema")) return;
+      const snapshot = document.cloneNode(true) as Document;
+      return whenIdle().then(() => measureSchedule(snapshot, owner, "skema:week"));
+    });
   }
 
   // Collect all original body children (as actual nodes, not innerHTML)
@@ -3314,8 +3344,13 @@ function enhanceForsideSchedule(schoolId: string) {
   panel.appendChild(inner);
   layoutShell.appendChild(panel);
 
-  // Fetch schedule from SkemaNy.aspx and render the panel
-  fetchScheduleWeek(schoolId).then((weekData) => {
+  // Fetch schedule from SkemaNy.aspx and render the panel. The fetched week
+  // also feeds the schedule parser health run (parser_run page `skema`).
+  const panelOwner = scheduleOwnerFor("", getCachedProfile()?.studentId);
+  const measurePanelWeek = panelOwner && !isRemoteNative("scheduleHealth")
+    ? (doc: Document) => { void whenIdle().then(() => measureSchedule(doc, panelOwner, "skema:forside")); }
+    : undefined;
+  fetchScheduleWeek(schoolId, undefined, { onDocument: measurePanelWeek }).then((weekData) => {
     if (!weekData || weekData.days.length === 0) return;
 
     const enhanceBricks = (container: HTMLElement) => {

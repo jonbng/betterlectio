@@ -8,21 +8,22 @@
 //   `contract_ignored`;
 // - which single `parser_run` a page view sends: ok, contract_ignored, error
 //   (rendered with incomplete data, e.g. a fravær sibling page), or fallback
-//   (contract, guard, exception or remote).
+//   (contract, guard, exception or remote);
+// - the fravær sibling state (partial data notice) and the schedule parser
+//   health run (page `skema`, telemetry only: outcome ok or error).
 //
 // Pure apart from the injected deps, so the whole path is unit tested.
 
-import { isPageHealthError } from './page-health';
+import { isPageHealthError, type PageHealth } from './page-health';
 import type { GuardOptions } from './parser-health';
 import type { LenientMatch } from './remote-config';
 import { classifyHealthFailure, splitReason, type ParserRunKind, type ParserRunReport, type ParserRunSource } from './parser-telemetry';
 import type { FallbackSource } from './native-fallback';
 
-type HealthResult = { ok: true } | { ok: false; reason: string };
 
 export interface ParseRunDeps {
   /** `assertParsedPage` from lib/parser-health. */
-  assert: (page: string, result: HealthResult, rows: number, guard?: GuardOptions) => void;
+  assert: (page: string, result: PageHealth, rows: number, guard?: GuardOptions) => void;
   /** Rows recorded by `assert` (consumed once): `takeParsedPage(page)?.rows`. */
   takeRows: (page: string) => number | undefined;
   /** Remote lenient lookup (`getRemoteLenient`). */
@@ -62,7 +63,7 @@ export class ParseRunTracker {
    * Injectors call this instead of `assertParsedPage`. Throws PageHealthError
    * on a failed check unless it is ignored (see the module comment).
    */
-  check(page: string, result: HealthResult, rows: number, guard?: GuardOptions, layout?: string): void {
+  check(page: string, result: PageHealth, rows: number, guard?: GuardOptions, layout?: string): void {
     if (layout) this.layouts.set(page, layout);
     const native = nativeRowsOf(result);
     if (native != null) this.nativeRows.set(page, native);
@@ -206,18 +207,95 @@ export function fravaerSiblingDegraded(data: unknown): Degraded | null {
   };
 }
 
-// ── Guard scope ─────────────────────────────────────────────────────────
+// ── Schedule (page `skema`) ─────────────────────────────────────────────
+
+/** Whose SkemaNy week a page shows, for the parser's identity guard. */
+export interface ScheduleRunOwner {
+  param: 'elevid' | 'laererid';
+  id: string;
+}
 
 /**
- * Local-only scope for the was-non-empty guard: school + logged-in user, plus
- * the *viewed* student (`elevid` in the URL) when it is someone else, so a
- * parent/teacher looking at several students never compares one student's
- * empty page with another's full one. Own pages keep `school:viewer`, so
- * memories written by older versions stay valid. Never sent anywhere.
+ * The owner of the SkemaNy page at `search`: an explicit `elevid`/`laererid`,
+ * or the logged-in student on their own page (no id in the URL). Class, room
+ * and hold schedules have no person owner: null (not measured).
  */
-export function guardScopeFor(schoolId: string, viewerId: string | null | undefined, search: string | null | undefined): string {
-  const viewer = (viewerId ?? '').trim();
-  const viewed = /[?&]elevid=(\d{1,20})(?:&|#|$)/i.exec(search || '')?.[1] ?? '';
-  const base = `${schoolId}:${viewer}`;
-  return viewed && viewed !== viewer ? `${base}:e${viewed}` : base;
+export function scheduleOwnerFor(
+  search: string | null | undefined,
+  ownStudentId: string | null | undefined,
+): ScheduleRunOwner | null {
+  const s = search || '';
+  const elev = /[?&]elevid=(\d{1,20})(?:&|#|$)/i.exec(s)?.[1];
+  if (elev) return { param: 'elevid', id: elev };
+  const laerer = /[?&]laererid=(\d{1,20})(?:&|#|$)/i.exec(s)?.[1];
+  if (laerer) return { param: 'laererid', id: laerer };
+  if (/[?&](klasseid|lokaleid|holdelementid|holdid|ressourceid|gruppeid)=/i.test(s)) return null;
+  const own = (ownStudentId ?? '').trim();
+  return /^\d{1,20}$/.test(own) ? { param: 'elevid', id: own } : null;
+}
+
+export interface ScheduleRunDeps {
+  /** `parseScheduleWeekFor` from lib/schedule-week-parse. */
+  parse: (doc: Document, owner: ScheduleRunOwner) => Promise<ReadonlyArray<{ lesson_date?: string | null }>>;
+  /** `checkSchedule` from lib/page-health. */
+  check: (doc: Document, parsed: ReadonlyArray<{ lesson_date?: string | null }>) => PageHealth;
+  report: (run: ParserRunReport) => void;
+}
+
+/** Parse errors that mean "not this owner's schedule", not "parser broken". */
+const SCHEDULE_CONTEXT_ERRORS = new Set(['schedule_identity_mismatch']);
+
+/**
+ * Measure the shared week parser on a SkemaNy document (the schedule page's
+ * pristine DOM, or the week the forside panel fetched) and send one
+ * `parser_run` for page `skema`. Telemetry only: the schedule is shown from
+ * Lectio's own bricks either way, so a failed contract is outcome `error`
+ * (never `fallback`), and a parse error is source `exception`, kind `threw`.
+ * Resolves to the report it sent (null when nothing was sent). Never throws.
+ */
+export async function reportScheduleRun(
+  doc: Document,
+  owner: ScheduleRunOwner,
+  layout: string,
+  deps: ScheduleRunDeps,
+): Promise<ParserRunReport | null> {
+  let run: ParserRunReport;
+  try {
+    let parsed: ReadonlyArray<{ lesson_date?: string | null }>;
+    try {
+      parsed = await deps.parse(doc, owner);
+    } catch (err) {
+      const code = (err as { code?: unknown } | null)?.code;
+      if (typeof code === 'string' && SCHEDULE_CONTEXT_ERRORS.has(code)) return null;
+      if (typeof code === 'string' && /^[a-z0-9_]{1,40}$/.test(code)) {
+        run = { page: 'skema', outcome: 'error', source: 'exception', reason: code, check: code, kind: 'threw', layout };
+      } else {
+        const name = err instanceof Error ? err.name : typeof err;
+        run = { page: 'skema', outcome: 'error', source: 'exception', reason: `exception:${name}`.slice(0, 60), kind: 'exception', layout };
+      }
+      deps.report(run);
+      return run;
+    }
+    const health = deps.check(doc, parsed);
+    if (health.ok) {
+      run = { page: 'skema', outcome: 'ok', layout, rows: parsed.length };
+    } else {
+      const failure = classifyHealthFailure(health);
+      run = {
+        page: 'skema',
+        outcome: 'error',
+        source: 'contract',
+        reason: failure.reason,
+        check: failure.check,
+        kind: failure.kind,
+        layout,
+        rows: parsed.length,
+        nativeRows: failure.nativeRows,
+      };
+    }
+    deps.report(run);
+    return run;
+  } catch {
+    return null;
+  }
 }

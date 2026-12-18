@@ -96,7 +96,16 @@ function parseDaysFromDoc(doc: Document): DayData[] {
   return days;
 }
 
-export async function fetchScheduleWeek(schoolId: string, weekParam?: string): Promise<WeekData | null> {
+export interface FetchScheduleWeekOptions {
+  /** Receives the fetched SkemaNy document (read-only use, e.g. parser health telemetry). */
+  onDocument?: (doc: Document) => void;
+}
+
+export async function fetchScheduleWeek(
+  schoolId: string,
+  weekParam?: string,
+  options: FetchScheduleWeekOptions = {},
+): Promise<WeekData | null> {
   const base = new URL(`/lectio/${schoolId}/SkemaNy.aspx`, window.location.origin);
   if (weekParam) base.searchParams.set('week', weekParam);
   const response = await lectioFetch(base.href, { credentials: 'include', lane: 'page' });
@@ -104,6 +113,11 @@ export async function fetchScheduleWeek(schoolId: string, weekParam?: string): P
 
   const html = await response.text();
   const doc = new DOMParser().parseFromString(html, 'text/html');
+  try {
+    options.onDocument?.(doc);
+  } catch {
+    // Observers never break the panel.
+  }
 
   const days = parseDaysFromDoc(doc);
   if (days.length === 0) return null;

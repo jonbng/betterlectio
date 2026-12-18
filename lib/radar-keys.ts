@@ -116,6 +116,7 @@ export const RADAR_KEYS: readonly RadarKey[] = [
   { key: 'highlightTodayInSchedule', kind: 'step', sinceVersion: V50, modes: KILL, description: 'Today highlight' },
   { key: 'injectCurrentTimeIndicator', kind: 'step', sinceVersion: V50, modes: KILL, description: 'Current-time line' },
   { key: 'scheduleExtras', kind: 'step', sinceVersion: V51, modes: KILL, description: 'Own-schedule extras (hide holds, gaps, workload, compare)' },
+  { key: 'scheduleHealth', kind: 'step', sinceVersion: V51, modes: KILL, description: 'Schedule parser health telemetry (parser_run page skema), schedule page and forside panel' },
   { key: 'removeActivityTitleTooltip', kind: 'step', sinceVersion: V50, modes: KILL, description: 'Remove native activity title tooltip' },
   { key: 'initCKEditorDarkMode', kind: 'step', sinceVersion: V50, modes: KILL, description: 'CKEditor dark mode' },
 
