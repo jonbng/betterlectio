@@ -1,8 +1,9 @@
 // The kill-switch key registry must list every key the code checks, so the
 // admin key picker (which vendors lib/radar-keys.json) never drifts.
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { CONTRACT_PAGES, RADAR_KEYS, radarKeySet, radarKeysJson } from './radar-keys';
 import { ALL_PAGES_KEY, LAYOUT_KEY, REMOTE_CAPABILITIES, isContractKey, parseRemoteConfig } from './remote-config';
 import { COMPARE_REMOTE_KEY } from './schedule-compare';
@@ -72,6 +73,23 @@ function scanContent(): { literals: Map<string, string>; dynamic: Set<string> } 
   return { literals, dynamic };
 }
 
+/** Non-test .ts/.tsx sources under lib/, components/ and entrypoints/ (content.tsx is scanned separately). */
+function otherSources(): { path: string; source: string }[] {
+  const out: { path: string; source: string }[] = [];
+  const walk = (dir: string) => {
+    for (const name of readdirSync(dir)) {
+      const full = join(dir, name);
+      if (statSync(full).isDirectory()) {
+        if (name !== 'node_modules' && name !== '__compat__') walk(full);
+      } else if (/\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) && !full.endsWith(join('entrypoints', 'content.tsx'))) {
+        out.push({ path: relative(ROOT, full), source: readFileSync(full, 'utf8') });
+      }
+    }
+  };
+  for (const dir of ['lib', 'components', 'entrypoints']) walk(join(ROOT, dir));
+  return out;
+}
+
 describe('radar key registry', () => {
   test('content.tsx uses only registered keys', () => {
     const { literals } = scanContent();
@@ -122,5 +140,38 @@ describe('radar key registry', () => {
     const json = readFileSync(join(import.meta.dir, 'radar-keys.json'), 'utf8');
     expect(json).toBe(radarKeysJson());
     expect(JSON.parse(json).protocol.capabilities).toEqual([...REMOTE_CAPABILITIES]);
+  });
+  test('kill-switch lookups outside content.tsx use only registered keys', () => {
+    const known = radarKeySet();
+    const missing: string[] = [];
+    let found = 0;
+    for (const { path, source } of otherSources()) {
+      for (const name of ['isRemoteNative', 'isRemoteFeatureOff', 'getRemoteOverride'] as const) {
+        for (const args of callArgs(source, name)) {
+          const first = firstArg(args);
+          if (!first.startsWith('"')) continue;
+          found++;
+          if (!known.has(first.slice(1, -1))) missing.push(`${path}: ${first}`);
+        }
+      }
+    }
+    expect(found).toBeGreaterThan(0); // e.g. lib/schedule-compare.ts
+    expect(missing).toEqual([]);
+  });
+
+  test('keys marked 0.0.50 really exist in v0.0.50 (when git has the tag)', () => {
+    let shipped: string;
+    try {
+      shipped = execFileSync('git', ['show', 'v0.0.50:entrypoints/content.tsx'], {
+        cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024,
+      });
+    } catch {
+      return; // Shallow clone without tags.
+    }
+    const claimed = RADAR_KEYS.filter((k) => k.sinceVersion === '0.0.50' && k.kind !== 'layout' && k.kind !== 'wildcard');
+    const absent = claimed.filter((k) => !shipped.includes(`"${k.key}"`) && !shipped.includes(`'${k.key}'`)).map((k) => k.key);
+    expect(absent).toEqual([]);
+    // Contract keys (mode lenient) are protocol v2: never claimed for 0.0.50.
+    for (const k of RADAR_KEYS.filter((k) => k.kind === 'contract')) expect(k.sinceVersion).not.toBe('0.0.50');
   });
 });

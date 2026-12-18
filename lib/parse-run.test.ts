@@ -10,7 +10,7 @@ import { parseFravaersaarsager } from './fravaer-parse';
 import { PageHealthError, checkFravaer, isPageHealthError } from './page-health';
 import { assertParsedPage, clearParsedPages, takeParsedPage, type GuardOptions } from './parser-health';
 import { parseRemoteConfig, resolveLenient, type RemoteConfig } from './remote-config';
-import { ParseRunTracker } from './parse-run';
+import { ParseRunTracker, fravaerSiblingDegraded, guardScopeFor } from './parse-run';
 import type { ParserRunReport } from './parser-telemetry';
 
 const FIXTURE = join(import.meta.dir, '..', 'test-corpus', 'fixtures', 'fravaer-aarsager', '24.092-real.html');
@@ -195,6 +195,82 @@ describe('ParseRunTracker outcomes', () => {
     tracker.check('lektier', { ok: true }, 3, undefined, 'lektier');
     tracker.reset();
     expect(tracker.layoutOf('lektier')).toBeNull();
+    clearParsedPages();
+  });
+});
+
+describe('fravær sibling → degraded render', () => {
+  test('object form (status + reason) from the combined data', () => {
+    expect(fravaerSiblingDegraded({ sibling: { status: 'ok', reason: null, partial: false } })).toBeNull();
+    expect(fravaerSiblingDegraded({ sibling: { status: 'missing', reason: 'fravaer_sibling_missing', partial: true } })).toEqual({
+      check: 'fravaer', kind: 'sibling_missing', reason: 'fravaer_sibling_missing',
+    });
+    expect(fravaerSiblingDegraded({ sibling: { status: 'unhealthy', reason: 'sibling_fravaer_records_partial', partial: true } })).toEqual({
+      check: 'sibling_fravaer_records', kind: 'partial', reason: 'sibling_fravaer_records_partial',
+    });
+  });
+
+  test('bare status string, and defaults when the reason is absent or unsafe', () => {
+    expect(fravaerSiblingDegraded({ sibling: 'missing' })).toMatchObject({ kind: 'sibling_missing', reason: 'fravaer_sibling_missing' });
+    expect(fravaerSiblingDegraded({ sibling: 'unhealthy', siblingReason: 'Navn Efternavn <b>' })).toMatchObject({
+      reason: 'sibling_fravaer_partial', kind: 'partial',
+    });
+    expect(fravaerSiblingDegraded({ sibling: { status: 'unhealthy' } })).toMatchObject({ reason: 'sibling_fravaer_partial' });
+  });
+
+  test('current-page-only data, ok siblings and junk are not degraded', () => {
+    for (const data of [{}, null, undefined, { sibling: 'ok' }, { sibling: 42 }, { sibling: { status: 'weird' } }, 'x']) {
+      expect(fravaerSiblingDegraded(data)).toBeNull();
+    }
+  });
+
+  test('a missing sibling renders and sends one parser_run error with the sibling check/kind', () => {
+    clearParsedPages();
+    const { tracker, reports } = setup(null);
+    const r = inject(tracker, 'fravaer', () => {
+      tracker.check('fravaer', { ok: true }, 4, undefined, 'fravaer:oversigt');
+      const degraded = fravaerSiblingDegraded({ sibling: { status: 'missing', reason: 'fravaer_sibling_missing' } });
+      if (degraded) tracker.markDegraded('fravaer', degraded);
+    });
+    expect(r.rendered).toBe(true);
+    expect(reports).toEqual([expect.objectContaining({
+      outcome: 'error', source: 'contract', check: 'fravaer', kind: 'sibling_missing', reason: 'fravaer_sibling_missing', layout: 'fravaer:oversigt',
+    })]);
+  });
+});
+
+describe('guard scope (viewed student)', () => {
+  test('own pages keep the old school:viewer scope', () => {
+    expect(guardScopeFor('94', '123', '')).toBe('94:123');
+    expect(guardScopeFor('94', '123', '?elevid=123&prevurl=x')).toBe('94:123');
+    expect(guardScopeFor('94', '123', null)).toBe('94:123');
+  });
+
+  test("another student's page gets its own scope", () => {
+    expect(guardScopeFor('94', '123', '?elevid=456')).toBe('94:123:e456');
+    expect(guardScopeFor('94', '123', '?type=x&ElevId=456#top')).toBe('94:123:e456');
+    expect(guardScopeFor('94', null, '?elevid=456')).toBe('94::e456');
+  });
+
+  test('non-numeric or partial elevid values are ignored', () => {
+    expect(guardScopeFor('94', '123', '?elevid=45a6')).toBe('94:123');
+    expect(guardScopeFor('94', '123', '?xelevid=456')).toBe('94:123');
+    expect(guardScopeFor('94', '123', '?elevid=')).toBe('94:123');
+  });
+
+  test("a viewed student's empty page is never compared with the viewer's full one", () => {
+    const store = new Map<string, string>();
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
+    const rowsHtml = Array.from({ length: 6 }, (_, i) => `<tr><td>r${i}</td><td>x</td><td>y</td></tr>`).join('');
+    const { document } = parseHTML(`<html><body><div id="masterContent"><table><tr><th>a</th><th>b</th><th>c</th></tr>${rowsHtml}</table></div></body></html>`);
+    const guard = (search: string): GuardOptions => ({ key: 'opgaver', scope: guardScopeFor('94', '123', search), storage, root: document as unknown as Document });
+    clearParsedPages();
+    assertParsedPage('opgaver', { ok: true }, 25, guard(''));
+    assertParsedPage('opgaver', { ok: true }, 25, guard(''));
+    // Same viewer, other student with 0 rows: a different scope, so no was_nonempty.
+    expect(() => assertParsedPage('opgaver', { ok: true }, 0, guard('?elevid=456'))).not.toThrow();
+    // Control: the viewer's own scope does fire on the same page.
+    expect(() => assertParsedPage('opgaver', { ok: true }, 0, guard(''))).toThrow(PageHealthError);
     clearParsedPages();
   });
 });

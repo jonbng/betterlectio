@@ -1,5 +1,5 @@
 // Verbatim copy of lib/remote-config.ts as shipped in v0.0.50 (`git show v0.0.50:lib/remote-config.ts`),
-// below this header. Used only by remote-config-compat.test.ts to prove new payload fields never
+// below this header. Used only by remote-config-v2.test.ts to prove new payload fields never
 // widen what a 0.0.50 client does. Never edit the code below; never import it from app code.
 // Remote kill switch: a tiny, public, data-only config that lets us flip a
 // BetterLectio page (or the whole redesign) back to native Lectio without a
