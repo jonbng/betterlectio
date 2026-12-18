@@ -17,9 +17,15 @@ const DEBUG_IFRAME_POST = false;
  * page intact (no reload). Cookie/origin behavior is preserved because the
  * form submission originates from the same domain.
  */
+export type PostFields = Record<string, string> | ReadonlyArray<readonly [string, string]>;
+
+function fieldEntries(fields: PostFields): Array<readonly [string, string]> {
+  return Array.isArray(fields) ? [...fields] : Object.entries(fields as Record<string, string>);
+}
+
 export async function postFormViaHiddenIframe(
   action: string,
-  fields: Record<string, string>,
+  fields: PostFields,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   lane: LectioLane = 'user',
 ): Promise<Document> {
@@ -28,7 +34,7 @@ export async function postFormViaHiddenIframe(
   return lectioExclusive(() => postViaIframe(action, fields, timeoutMs), { lane });
 }
 
-function postViaIframe(action: string, fields: Record<string, string>, timeoutMs: number): Promise<Document> {
+function postViaIframe(action: string, fields: PostFields, timeoutMs: number): Promise<Document> {
   return new Promise((resolve, reject) => {
     const iframeName = `il-iframe-post-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const iframe = document.createElement('iframe');
@@ -44,7 +50,8 @@ function postViaIframe(action: string, fields: Record<string, string>, timeoutMs
     form.target = iframeName;
     form.style.display = 'none';
 
-    for (const [name, value] of Object.entries(fields)) {
+    // Entries keep duplicate names (a full-form serialization), records do not.
+    for (const [name, value] of fieldEntries(fields)) {
       const input = document.createElement('input');
       input.type = 'hidden';
       input.name = name;
@@ -66,7 +73,7 @@ function postViaIframe(action: string, fields: Record<string, string>, timeoutMs
         source: 'iframe-post',
         iframe_action: action,
         iframe_timeout_ms: timeoutMs,
-        iframe_fields: Object.keys(fields).join(','),
+        iframe_fields: fieldEntries(fields).map(([name]) => name).join(','),
       });
       reject(err);
     }, timeoutMs);
@@ -103,7 +110,7 @@ function postViaIframe(action: string, fields: Record<string, string>, timeoutMs
           captureException(new Error('Iframe POST returned session-expired login page'), getContentDistinctId(), {
             source: 'iframe-post',
             iframe_action: action,
-            iframe_fields: Object.keys(fields).join(','),
+            iframe_fields: fieldEntries(fields).map(([name]) => name).join(','),
             session_expired: true,
           });
         }
@@ -117,7 +124,7 @@ function postViaIframe(action: string, fields: Record<string, string>, timeoutMs
         captureException(err, getContentDistinctId(), {
           source: 'iframe-post',
           iframe_action: action,
-          iframe_fields: Object.keys(fields).join(','),
+          iframe_fields: fieldEntries(fields).map(([name]) => name).join(','),
           iframe_document_accessible: responseDocumentAccessible,
         });
         // A cross-origin document is the browser's own error page (connection
