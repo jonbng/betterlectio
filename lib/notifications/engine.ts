@@ -172,6 +172,8 @@ export interface AbsenceCache {
 export interface EngineDeps {
   kv: KeyValueStore;
   absenceCache?: AbsenceCache;
+  /** Threads the student muted in Beskeder: never notified [4d0a7c4c]. */
+  mutedThreads?: (schoolId: string, elevId: string) => ReadonlySet<string>;
   fetchPage: FetchPage;
   now: () => number;
   sleep: (ms: number) => Promise<void>;
@@ -408,7 +410,13 @@ export async function runCycle(deps: EngineDeps, opts: { force?: boolean } = {})
       const items = doc ? record(extractMessages(doc)) : null;
       if (items) {
         const section = { takenAt: now, items };
-        changes.push(...diffMessages(previous.messages, section, now));
+        let muted: ReadonlySet<string> = new Set();
+        try {
+          muted = deps.mutedThreads?.(context.schoolId, context.elevId) ?? muted;
+        } catch {
+          // A broken mute list never stops notifications.
+        }
+        changes.push(...diffMessages(previous.messages, section, now).filter((change) => !muted.has(change.message.id)));
         next.messages = section;
         succeedSource('messages');
       } else {
