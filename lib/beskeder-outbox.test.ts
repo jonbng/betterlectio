@@ -54,8 +54,24 @@ describe('state machine', () => {
     settleSend(store, KEY, entry.id, 'sent', 2000);
     const after = loadOutbox(store, KEY, 3000);
     expect(after[0].state).toBe('sent');
-    expect(decideBeforeSend(after, NEW).action).toBe('already_sent');
     expect(loadOutbox(store, KEY, 2000 + SENT_KEEP_MS + 1)).toEqual([]);
+  });
+
+  test('a confirmed send never blocks a deliberate repeat of the same text', () => {
+    const store = memoryStore();
+    const first = beginSend(store, KEY, NEW, 1000);
+    settleSend(store, KEY, first.id, 'sent', 2000);
+    // Same "Jeg er syg i dag" to another teacher a minute later.
+    expect(decideBeforeSend(loadOutbox(store, KEY, 62_000), NEW).action).toBe('send');
+    const reply = beginSend(store, KEY, REPLY, 3000);
+    settleSend(store, KEY, reply.id, 'sent', 4000);
+    // A second "Tak" in the same thread.
+    expect(decideBeforeSend(loadOutbox(store, KEY, 5000), REPLY).action).toBe('send');
+    // The new attempt is tracked on its own; the confirmed entry stays as it was.
+    const again = beginSend(store, KEY, REPLY, 6000);
+    const entries = loadOutbox(store, KEY, 6500);
+    expect(entries.filter((e) => e.kind === 'reply').map((e) => e.state)).toEqual(['sent', 'sending']);
+    expect(decideBeforeSend(entries, REPLY)).toEqual({ action: 'verify', entry: again });
   });
 
   test('confirmed failure removes the entry', () => {
