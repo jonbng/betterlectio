@@ -551,7 +551,18 @@ function BrugForDigBody({
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col gap-px">
                     <span className="truncate text-sm font-medium leading-[1.3] text-foreground">{view.title}</span>
-                    {view.meta && <span className="truncate text-xs leading-[1.4] text-muted-foreground">{view.meta}</span>}
+                    {(view.meta || view.hold) && (
+                      <span className="truncate text-xs leading-[1.4] text-muted-foreground">
+                        {/* The hold pill only fits from 26rem; below that the subject leads the meta line instead. */}
+                        {view.hold && (
+                          <span className="font-medium text-foreground/75 @[26rem]:hidden" data-bl-brug-for-dig-hold>
+                            {getHoldDisplayName(view.hold)}
+                            {view.meta ? ' · ' : ''}
+                          </span>
+                        )}
+                        {view.meta}
+                      </span>
+                    )}
                     {/* Very narrow card: the chip moves under the text instead of squeezing it. */}
                     <span className={cn('mt-1 inline-block w-fit max-w-full truncate rounded-full px-2 py-0.5 text-xs font-semibold leading-[1.5] whitespace-nowrap @[18rem]:hidden', GROUP_CHIP[item.group])}>
                       {groupLabel}
