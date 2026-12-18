@@ -90,6 +90,12 @@ export const RADAR_KEYS: readonly RadarKey[] = [
   { key: 'calendarFeed', kind: 'feature', sinceVersion: V50, modes: KILL, exactOnly: true, description: 'Calendar feed week sync (own Lectio traffic)' },
   { key: 'scheduleCompare', kind: 'feature', sinceVersion: V51, modes: KILL, description: 'Schedule compare (exact key or schedule)' },
   { key: 'fravaer-multi', kind: 'feature', sinceVersion: V51, modes: KILL, description: 'Fravær: one cause for several registrations (hides the checkboxes)' },
+  { key: 'beskeder-send', kind: 'feature', sinceVersion: V51, modes: KILL, description: 'Beskeder: hide Send in compose, show "Skriv i Lectio"' },
+  { key: 'beskeder-reply', kind: 'feature', sinceVersion: V51, modes: KILL, description: 'Beskeder: reply composer becomes "Svar i Lectio"' },
+  { key: 'beskeder-attach', kind: 'feature', sinceVersion: V51, modes: KILL, description: 'Beskeder: hide attachments in compose and reply' },
+  { key: 'beskeder-edit', kind: 'feature', sinceVersion: V51, modes: KILL, description: 'Beskeder: hide editing of own messages' },
+  { key: 'beskeder-reactions', kind: 'feature', sinceVersion: V51, modes: KILL, description: 'Beskeder: hide sending reactions (rendering stays)' },
+  { key: 'beskeder-spa', kind: 'feature', sinceVersion: V51, modes: KILL, description: 'Beskeder: one Lectio page load per state instead of the one-page app' },
 
   // Steps (safeStep names; also features where noted in content.tsx)
   { key: 'offlineCopy', kind: 'step', sinceVersion: V50, modes: KILL, description: 'Last good copy (exact key stops the feature, * only the step)' },
