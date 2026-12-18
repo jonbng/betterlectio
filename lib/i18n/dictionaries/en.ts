@@ -796,6 +796,8 @@ export const en = {
         today: 'Today',
         tomorrow: 'Tomorrow',
         thisWeek: 'This week',
+        nextWeek: 'Next week',
+        later: 'Later',
       },
       empty: 'You\'re all caught up – no hand-ins, homework or missing absence reasons right now.',
       showAll: 'Show all ({n})',

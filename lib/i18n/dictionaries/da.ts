@@ -794,6 +794,8 @@ export const da = {
         today: 'I dag',
         tomorrow: 'I morgen',
         thisWeek: 'Denne uge',
+        nextWeek: 'Næste uge',
+        later: 'Senere',
       },
       empty: 'Du er helt med – ingen afleveringer, lektier eller manglende fraværsårsager lige nu.',
       showAll: 'Vis alle ({n})',

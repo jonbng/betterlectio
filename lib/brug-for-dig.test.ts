@@ -12,9 +12,12 @@ import {
   buildDeadlineItems,
   buildHomeworkItems,
   deadlineGroup,
+  homeworkGroup,
   rankBrugForDig,
   readAbsenceIsland,
   resolveMissingAbsence,
+  showsDate,
+  upcomingGroup,
   type AbsenceLesson,
   type AbsenceSource,
   type BrugForDigItem,
@@ -68,8 +71,8 @@ const keys = (items: BrugForDigItem[]) => items.map((i) => i.key);
 const groups = (items: BrugForDigItem[]) => items.map((i) => i.group);
 
 describe('group order', () => {
-  test('Mangler årsag → Overskredet → I dag → I morgen → Denne uge', () => {
-    expect([...BRUG_FOR_DIG_GROUPS]).toEqual(['missingReason', 'overdue', 'today', 'tomorrow', 'thisWeek']);
+  test('Mangler årsag → Overskredet → I dag → I morgen → Denne uge → Næste uge → Senere', () => {
+    expect([...BRUG_FOR_DIG_GROUPS]).toEqual(['missingReason', 'overdue', 'today', 'tomorrow', 'thisWeek', 'nextWeek', 'later']);
 
     const items = buildBrugForDig({
       now: TUESDAY,
@@ -116,8 +119,32 @@ describe('deadlines', () => {
     expect(deadlineGroup(at(2026, 12, 15, 9, 59), TUESDAY)).toBe('overdue');
     expect(deadlineGroup(at(2026, 12, 15, 23, 59), TUESDAY)).toBe('today');
     expect(deadlineGroup(at(2026, 12, 16, 0, 1), TUESDAY)).toBe('tomorrow');
-    expect(deadlineGroup(at(2026, 12, 22, 23, 59), TUESDAY)).toBe('thisWeek');
+    expect(deadlineGroup(at(2026, 12, 18, 16, 0), TUESDAY)).toBe('thisWeek');
+    expect(deadlineGroup(at(2026, 12, 20, 23, 59), TUESDAY)).toBe('thisWeek');
+    // Next Monday/Tuesday belong to next week, never "Denne uge".
+    expect(deadlineGroup(at(2026, 12, 21, 8, 0), TUESDAY)).toBe('nextWeek');
+    expect(deadlineGroup(at(2026, 12, 22, 23, 59), TUESDAY)).toBe('nextWeek');
     expect(deadlineGroup(at(2026, 12, 23, 8, 0), TUESDAY)).toBeNull();
+  });
+
+  test('Friday 18/12: next Friday is next week, not "Denne uge"', () => {
+    const friday = at(2026, 12, 18, 18, 0);
+    expect(deadlineGroup(at(2026, 12, 19, 12, 0), friday)).toBe('tomorrow');
+    expect(deadlineGroup(at(2026, 12, 20, 23, 59), friday)).toBe('thisWeek');
+    expect(deadlineGroup(at(2026, 12, 21, 10, 5), friday)).toBe('nextWeek');
+    expect(deadlineGroup(at(2026, 12, 25, 16, 0), friday)).toBe('nextWeek');
+    expect(deadlineGroup(at(2026, 12, 26, 9, 0), friday)).toBeNull();
+  });
+
+  test('weekend: nothing after Sunday is "Denne uge"', () => {
+    const saturday = at(2026, 12, 19, 11, 0);
+    expect(deadlineGroup(at(2026, 12, 20, 12, 0), saturday)).toBe('tomorrow');
+    expect(deadlineGroup(at(2026, 12, 21, 12, 0), saturday)).toBe('nextWeek');
+    const sunday = at(2026, 12, 20, 11, 0);
+    expect(deadlineGroup(at(2026, 12, 20, 23, 59), sunday)).toBe('today');
+    expect(deadlineGroup(at(2026, 12, 21, 12, 0), sunday)).toBe('tomorrow');
+    expect(deadlineGroup(at(2026, 12, 22, 12, 0), sunday)).toBe('nextWeek');
+    expect(deadlineGroup(at(2026, 12, 27, 12, 0), sunday)).toBe('nextWeek');
   });
 
   test('handed-in work is dropped from every source; mangler anywhere marks it missing', () => {
@@ -165,7 +192,8 @@ describe('homework for the next school day', () => {
       homework('fri', at(2026, 12, 11, 8, 15)),
     ], { now: FRIDAY_EVENING, nextSchoolDay: next });
     expect(keys(items)).toEqual(['homework:mon']);
-    expect(items[0].group).toBe('thisWeek');
+    // Monday is next week: the chip must not say "Denne uge".
+    expect(items[0].group).toBe('nextWeek');
   });
 
   test('a weekday evening targets tomorrow; ticked homework is left out', () => {
@@ -196,6 +224,31 @@ describe('homework for the next school day', () => {
     ], { now: wednesday, nextSchoolDay: next });
     expect(keys(items)).toEqual(['homework:fri']);
     expect(items[0].group).toBe('thisWeek');
+  });
+
+  test('after a holiday the next school day can be weeks away: "Senere"', () => {
+    const lastDay = at(2026, 12, 18, 18, 0);
+    expect(homeworkGroup(at(2027, 1, 4, 8, 15), lastDay)).toBe('later');
+  });
+});
+
+describe('week buckets', () => {
+  test('Denne uge ends on the coming Sunday, whatever weekday it is', () => {
+    // Monday 14/12 … Sunday 20/12 2026.
+    for (let d = 14; d <= 20; d += 1) {
+      const now = at(2026, 12, d, 12, 0);
+      expect(upcomingGroup(at(2026, 12, 20, 23, 0), now)).not.toBe('nextWeek');
+      expect(upcomingGroup(at(2026, 12, 21, 8, 0), now)).not.toBe('thisWeek');
+      expect(upcomingGroup(at(2026, 12, 27, 23, 0), now)).not.toBe('later');
+      expect(upcomingGroup(at(2026, 12, 28, 8, 0), now)).not.toBe('nextWeek');
+    }
+  });
+
+  test('only next-week and later rows spell out the date', () => {
+    expect(showsDate('thisWeek')).toBe(false);
+    expect(showsDate('tomorrow')).toBe(false);
+    expect(showsDate('nextWeek')).toBe(true);
+    expect(showsDate('later')).toBe(true);
   });
 });
 

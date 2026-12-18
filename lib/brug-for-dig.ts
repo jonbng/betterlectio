@@ -7,7 +7,8 @@
 // fravær cache, the opgaver deadline cache and the synced homework done-state.
 // Nothing here talks to Lectio.
 //
-// Ranking: group (Mangler årsag → Overskredet → I dag → I morgen → Denne uge),
+// Ranking: group (Mangler årsag → Overskredet → I dag → I morgen → Denne uge
+// → Næste uge → Senere),
 // then the due time (oldest/soonest first), then absence → assignment →
 // homework, then the title. The same vocabulary is used on iOS and Android.
 
@@ -15,7 +16,7 @@ import { getExerciseIdFromUrl } from '@/lib/opgaver-ignored';
 import { calendarDaysBetween, isOnDay } from '@/lib/tonight/dates';
 import { assignmentKey } from '@/lib/tonight/model';
 
-export const BRUG_FOR_DIG_GROUPS = ['missingReason', 'overdue', 'today', 'tomorrow', 'thisWeek'] as const;
+export const BRUG_FOR_DIG_GROUPS = ['missingReason', 'overdue', 'today', 'tomorrow', 'thisWeek', 'nextWeek', 'later'] as const;
 export type BrugForDigGroup = (typeof BRUG_FOR_DIG_GROUPS)[number];
 
 /** Rows shown before "Vis alle (n)". */
@@ -273,13 +274,36 @@ function parseStudentHours(raw: string | undefined): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-export function deadlineGroup(deadline: Date, now: Date): BrugForDigGroup | null {
-  if (deadline.getTime() <= now.getTime()) return 'overdue';
-  const days = calendarDaysBetween(now, deadline);
+/** Calendar days from `now` to the coming Sunday (0 on a Sunday): Danish weeks run Monday–Sunday. */
+function daysLeftInWeek(now: Date): number {
+  return (7 - now.getDay()) % 7;
+}
+
+/**
+ * Group for something due on a later calendar day than `now` (or today):
+ * I dag, I morgen, then "Denne uge" only up to and including the coming
+ * Sunday, "Næste uge" for the Monday–Sunday after that, "Senere" beyond.
+ * From Friday evening, Monday is next week, not "Denne uge".
+ */
+export function upcomingGroup(at: Date, now: Date): BrugForDigGroup {
+  const days = calendarDaysBetween(now, at);
   if (days <= 0) return 'today';
   if (days === 1) return 'tomorrow';
-  if (days <= DEADLINE_LOOKAHEAD_DAYS) return 'thisWeek';
-  return null;
+  const weekLeft = daysLeftInWeek(now);
+  if (days <= weekLeft) return 'thisWeek';
+  if (days <= weekLeft + 7) return 'nextWeek';
+  return 'later';
+}
+
+/** Groups whose rows name the date ("Fre 25/12"), not just the weekday. */
+export function showsDate(group: BrugForDigGroup): boolean {
+  return group === 'nextWeek' || group === 'later';
+}
+
+export function deadlineGroup(deadline: Date, now: Date): BrugForDigGroup | null {
+  if (deadline.getTime() <= now.getTime()) return 'overdue';
+  if (calendarDaysBetween(now, deadline) > DEADLINE_LOOKAHEAD_DAYS) return null;
+  return upcomingGroup(deadline, now);
 }
 
 /**
@@ -349,10 +373,7 @@ export interface HomeworkCandidate {
 }
 
 export function homeworkGroup(lessonAt: Date, now: Date): BrugForDigGroup {
-  const days = calendarDaysBetween(now, lessonAt);
-  if (days <= 0) return 'today';
-  if (days === 1) return 'tomorrow';
-  return 'thisWeek';
+  return upcomingGroup(lessonAt, now);
 }
 
 /** Unticked homework for `nextSchoolDay` only (Friday evening → Monday). */

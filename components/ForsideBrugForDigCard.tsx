@@ -30,6 +30,7 @@ import {
   isUrgentGroup,
   lessonAt,
   readAbsenceIsland,
+  showsDate,
   type AbsenceIslandState,
   type AbsenceSource,
   type BrugForDigGroup,
@@ -150,8 +151,15 @@ function dayLabel(date: Date): string {
   return `${formatWeekdayCapitalized(date)} ${date.getDate()}/${date.getMonth() + 1}`;
 }
 
+/** "Fre 25/12": short weekday without Intl's trailing dot, plus the date. */
+function shortDayDate(date: Date): string {
+  return `${formatWeekdayCapitalized(date, 'short').replace(/\.$/, '')} ${date.getDate()}/${date.getMonth() + 1}`;
+}
+
 function dueLabel(item: { group: BrugForDigGroup; at: Date | null }, t: TFunction): string {
   if (!item.at) return '';
+  // Past the coming Sunday the weekday alone is ambiguous (next Friday reads as today).
+  if (showsDate(item.group)) return t('forside.brugForDig.dueDayAt', { day: shortDayDate(item.at), time: time(item.at) });
   if (item.group === 'thisWeek') return t('forside.brugForDig.dueDayAt', { day: formatWeekdayCapitalized(item.at), time: time(item.at) });
   return t('forside.brugForDig.dueTodayAt', { time: time(item.at) });
 }
@@ -234,6 +242,8 @@ const GROUP_CHIP: Record<BrugForDigGroup, string> = {
   today: 'bg-[oklch(0.94_0.045_50)] text-[oklch(0.48_0.16_50)] dark:bg-[oklch(0.25_0.05_50)] dark:text-[oklch(0.78_0.13_50)]',
   tomorrow: 'bg-[oklch(0.95_0.04_80)] text-[oklch(0.47_0.1_80)] dark:bg-[oklch(0.25_0.04_80)] dark:text-[oklch(0.8_0.1_80)]',
   thisWeek: 'bg-muted text-muted-foreground',
+  nextWeek: 'bg-muted text-muted-foreground',
+  later: 'bg-muted text-muted-foreground',
 };
 
 const GROUP_ICON: Record<BrugForDigGroup, string> = {
@@ -242,6 +252,8 @@ const GROUP_ICON: Record<BrugForDigGroup, string> = {
   today: 'bg-[oklch(0.93_0.04_50)] text-[oklch(0.52_0.18_50)] dark:bg-[oklch(0.22_0.04_50)] dark:text-[oklch(0.72_0.15_50)]',
   tomorrow: 'bg-[oklch(0.95_0.03_80)] text-[oklch(0.55_0.12_80)] dark:bg-[oklch(0.22_0.03_80)] dark:text-[oklch(0.72_0.1_80)]',
   thisWeek: 'bg-muted text-muted-foreground',
+  nextWeek: 'bg-muted text-muted-foreground',
+  later: 'bg-muted text-muted-foreground',
 };
 
 function isPlainLeftClick(e: MouseEvent): boolean {
