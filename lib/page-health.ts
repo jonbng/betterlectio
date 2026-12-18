@@ -307,8 +307,17 @@ export function checkFravaer(
     ids: ['s_m_Content_Content_FatabMissingAarsagerGV'],
     minFilledCells: 3,
   });
+  // Lectio repeats every missing-reason row in the full registrations table,
+  // but the parser keeps each registration once: rows without a reason go to
+  // `missingReasons` only and are removed from `records` (see
+  // parseFravaersaarsager). So `records` covers the native registration rows
+  // minus the missing-reason rows. Comparing it with the full native count
+  // sent every student whose missing reasons were over half of their
+  // registrations back to native Lectio. If a missing row is ever absent from
+  // the full table, this count is only lower, so the check only gets milder.
+  const nativeRecordsOnly = Math.max(0, native - nativeMissing);
   return firstFailure(
-    coverage('fravaer_records', data.records.length, native),
+    coverage('fravaer_records', data.records.length, nativeRecordsOnly),
     coverage('fravaer_missing_reasons', data.missingReasons.length, nativeMissing),
   );
 }
