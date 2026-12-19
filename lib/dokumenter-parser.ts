@@ -67,6 +67,27 @@ export interface DokumenterPageData {
   moveTargets: { value: string; label: string }[];
   /** Whether the current folder supports checkboxes (editable folder) */
   hasCheckboxes: boolean;
+  /**
+   * Whether Lectio lets this user add a file to the current folder (its own
+   * "Ny fil" button is present and enabled). True for an empty folder too,
+   * which has no grid and therefore no checkbox column.
+   */
+  canCreateDocument: boolean;
+  /** Whether Lectio lets this user add a subfolder here ("Ny mappe"). */
+  canCreateFolder: boolean;
+  /** Lectio's search box state, echoed back on a search result page. */
+  search: DocSearchState;
+}
+
+export interface DocSearchState {
+  /** Text in Lectio's own search box (non-empty only after a search). */
+  query: string;
+  /**
+   * "Søg kun i denne mappe", only taken from the page after a search: Lectio
+   * renders the box ticked on a fresh page, while BetterLectio's default is
+   * all folders.
+   */
+  justThisFolder: boolean;
 }
 
 // ── Icon classification helpers ─────────────────────────────────────────
@@ -481,6 +502,57 @@ export function parseMoveTargets(
   }));
 }
 
+// ── Create permissions ──────────────────────────────────────────────────
+
+/** State of one of Lectio's own toolbar buttons. */
+export type NativeButtonState = 'enabled' | 'disabled' | 'missing';
+
+/**
+ * Lectio renders "Ny fil" / "Ny mappe" for every folder, but as
+ * `disabled='disabled'` with `onclick='return false;'` where the user may not
+ * add anything (e.g. "Nyeste dokumenter"). Only a live postback counts.
+ */
+export function nativeButtonState(doc: Document, id: string): NativeButtonState {
+  const btn = doc.getElementById(id);
+  if (!btn) return 'missing';
+  if (btn.hasAttribute('disabled') || btn.getAttribute('aria-disabled') === 'true') return 'disabled';
+  const command = `${btn.getAttribute('onclick') ?? ''} ${btn.getAttribute('href') ?? ''}`;
+  return /__doPostBack|WebForm_DoPostBackWithOptions/.test(command) ? 'enabled' : 'disabled';
+}
+
+export const CREATE_DOCUMENT_BUTTON_ID = 's_m_Content_Content_CreateNewDocumentBtn';
+export const CREATE_FOLDER_BUTTON_ID = 's_m_Content_Content_CreateNewFolderBtn';
+
+/**
+ * What the user may add to the current folder, read from Lectio's own buttons
+ * so an empty folder (no grid, no checkbox column) still offers Upload and
+ * Ny mappe. Only if Lectio stops rendering the buttons at all (markup change)
+ * do we fall back to the grid's checkbox column, the old signal.
+ */
+export function parseCreatePermissions(
+  doc: Document = document,
+  hasCheckboxes = parseDocumentGrid(doc).hasCheckboxes,
+): { canCreateDocument: boolean; canCreateFolder: boolean } {
+  const resolve = (state: NativeButtonState) =>
+    state === 'enabled' || (state === 'missing' && hasCheckboxes);
+  return {
+    canCreateDocument: resolve(nativeButtonState(doc, CREATE_DOCUMENT_BUTTON_ID)),
+    canCreateFolder: resolve(nativeButtonState(doc, CREATE_FOLDER_BUTTON_ID)),
+  };
+}
+
+// ── Search state ────────────────────────────────────────────────────────
+
+export const SEARCH_JUST_THIS_FOLDER_FIELD = 's$m$Content$Content$searchJustThisFolderCb';
+
+export function parseSearchState(doc: Document = document): DocSearchState {
+  const input = doc.getElementById('s_m_Content_Content_SearchTb_tb') as HTMLInputElement | null;
+  const query = (input?.getAttribute('value') ?? '').trim();
+  if (!query) return { query: '', justThisFolder: false };
+  const box = doc.getElementById('s_m_Content_Content_searchJustThisFolderCb');
+  return { query, justThisFolder: !!box?.hasAttribute('checked') };
+}
+
 // ── Full page parser ────────────────────────────────────────────────────
 
 export function parseDokumenterPage(
@@ -491,6 +563,7 @@ export function parseDokumenterPage(
   const currentFolder = parseCurrentFolder(doc);
   const selectedFolderId = getSelectedFolderId(doc);
   const moveTargets = parseMoveTargets(doc);
+  const { canCreateDocument, canCreateFolder } = parseCreatePermissions(doc, hasCheckboxes);
 
   return {
     folders,
@@ -499,6 +572,9 @@ export function parseDokumenterPage(
     selectedFolderId,
     moveTargets,
     hasCheckboxes,
+    canCreateDocument,
+    canCreateFolder,
+    search: parseSearchState(doc),
   };
 }
 

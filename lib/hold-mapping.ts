@@ -1426,6 +1426,33 @@ export function setHoldColorHue(id: string, _kind: HoldMappingRow['kind'], hue: 
   saveStore(store);
 }
 
+/**
+ * A picked hue only shows in the schedule while Fagfarver
+ * (`schedule.subjectColors`) is on; with it off every brick is painted by
+ * status (blue/green/red). True when a hue choice should switch it on.
+ * Resetting to the default colour (`null`) never does.
+ */
+export function shouldEnableSubjectColors(hue: number | null, subjectColorsEnabled: boolean): boolean {
+  return hue !== null && !subjectColorsEnabled;
+}
+
+/**
+ * Save a subject's hue and, when Fagfarver is off, switch it on through
+ * `enableSubjectColors` (the caller's settings update path) so the colour
+ * the student just picked is actually visible. Returns whether it did.
+ */
+export function pickHoldColorHue(
+  id: string,
+  kind: HoldMappingRow['kind'],
+  hue: number | null,
+  options: { subjectColorsEnabled: boolean; enableSubjectColors: () => void },
+): { enabledSubjectColors: boolean } {
+  setHoldColorHue(id, kind, hue);
+  if (!shouldEnableSubjectColors(hue, options.subjectColorsEnabled)) return { enabledSubjectColors: false };
+  options.enableSubjectColors();
+  return { enabledSubjectColors: true };
+}
+
 export function resetAllMappings(): void {
   const store = loadStore();
 
