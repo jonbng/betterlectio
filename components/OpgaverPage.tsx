@@ -15,8 +15,21 @@ import {
   MessageSquareText,
   FileText,
   Loader2,
+  List,
+  CalendarDays,
+  ChevronDown,
 } from 'lucide-react';
 import { OpgaveDetailSheet } from '@/components/OpgaveDetailSheet';
+import { OpgaverCalendar, type CalendarTone } from '@/components/OpgaverCalendar';
+import {
+  countdownApplies,
+  formatDeadlineCountdown,
+  getDeadlineCountdown,
+  minuteTicker,
+  COUNTDOWN_WINDOW_MS,
+  type DeadlineCountdown,
+} from '@/lib/deadline-countdown';
+import { normalizeString } from '@/lib/fuzzy-search';
 import { PinCountdownButton, canPinAssignment, useAssignmentPins } from '@/components/PinCountdownButton';
 import { isMeaningfulAssignmentGrade } from '@/lib/opgave-detail';
 import { getSettings, updateSetting } from '@/lib/settings-storage';
@@ -154,11 +167,33 @@ function parseAbsencePercent(absence: string): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function hasAssignmentFravaer(entry: Pick<OpgaveEntry, 'status' | 'absence' | 'statusText'>): boolean {
-  if (entry.status !== 'mangler') return false;
+/**
+ * Lectio reports opgavefravær for this assignment. Any status counts: a late
+ * hand-in is "afleveret" and can still carry fravær (e.g. "50 %"), and the
+ * student needs to see that. "0 %" and an empty cell mean none.
+ */
+export function hasAssignmentFravaer(entry: Pick<OpgaveEntry, 'status' | 'absence' | 'statusText'>): boolean {
   const absencePercent = parseAbsencePercent(entry.absence);
   if (absencePercent !== null && absencePercent > 0) return true;
   return /frav[æa]r/i.test(entry.statusText);
+}
+
+/** Calendar pill colour for an assignment (see OpgaverCalendar). */
+export function getCalendarTone(
+  entry: Pick<OpgaveEntry, 'status' | 'awaiting' | 'grade' | 'teacherReturn'>,
+  ignoredMissing = false,
+): CalendarTone {
+  if (entry.status === 'mangler') return ignoredMissing ? 'muted' : 'danger';
+  if (entry.status === 'venter') return 'accent';
+  if (isAwaitingReply(entry)) return 'neutral';
+  return 'muted';
+}
+
+/** Mac shows ⌘K, everything else Ctrl K (navigator.userAgentData first). */
+export function searchShortcutLabel(nav: { platform?: string; userAgent?: string; userAgentData?: { platform?: string } } | undefined
+  = typeof navigator === 'undefined' ? undefined : navigator as any): string {
+  const platform = nav?.userAgentData?.platform || nav?.platform || nav?.userAgent || '';
+  return /mac|iphone|ipad|ipod/i.test(platform) ? '⌘K' : 'Ctrl K';
 }
 
 // Permanent teacher-return state comes from explicit grade/note evidence or
@@ -382,6 +417,70 @@ interface OpgaverPageProps {
 /** `svar` = handed in, waiting on the teacher (see isAwaitingReply). */
 type StatusFilter = 'venter' | 'mangler' | 'afleveret' | 'svar';
 
+// ── View mode (Liste / Kalender) ──────────────────────────────────────
+
+export type OpgaverViewMode = 'list' | 'calendar';
+const VIEW_MODE_KEY = 'bl-opgaver-view';
+
+function loadViewMode(): OpgaverViewMode {
+  try {
+    return localStorage.getItem(VIEW_MODE_KEY) === 'calendar' ? 'calendar' : 'list';
+  } catch {
+    return 'list';
+  }
+}
+
+function saveViewMode(mode: OpgaverViewMode): void {
+  try {
+    localStorage.setItem(VIEW_MODE_KEY, mode);
+  } catch { /* private mode / blocked storage: the choice just isn't remembered */ }
+}
+
+/** With more subjects than this, the pills collapse into a searchable picker. */
+export const SUBJECT_PICKER_THRESHOLD = 8;
+
+interface SubjectOption {
+  key: string;
+  representativeHold: string;
+  label: string;
+  /** Every raw Lectio hold grouped under this subject (search matches them too). */
+  holds: string[];
+}
+
+/** Picker search: Danish-folded, every word must match the name or a raw hold code. */
+export function filterSubjectOptions<T extends { label: string; holds: string[] }>(options: T[], query: string): T[] {
+  const terms = normalizeString(query).split(' ').filter(Boolean);
+  if (terms.length === 0) return options;
+  return options.filter(option => {
+    const text = [option.label, ...option.holds].join(' ');
+    // Both "oe" and "o" spellings of ø (æ, å likewise) find the subject.
+    const haystack = `${normalizeString(text)} ${normalizeString(text.replace(/[øØ]/g, 'o').replace(/[æÆåÅ]/g, 'a'))}`;
+    return terms.every(term => haystack.includes(term));
+  });
+}
+
+// ── Live countdown (shared minute ticker) ─────────────────────────────
+
+/**
+ * Countdown state for a row, re-rendered by the page-wide minute ticker.
+ * Only rows that are not handed in and are within ~2 days of their deadline
+ * subscribe, so a long list adds no timers and almost no re-renders.
+ */
+function useLiveCountdown(deadline: Date, applies: boolean): DeadlineCountdown | null {
+  const [now, setNow] = useState(() => Date.now());
+  const due = deadline.getTime();
+  const watch = applies
+    && Number.isFinite(due)
+    && due - now <= 2 * COUNTDOWN_WINDOW_MS
+    && now - due <= COUNTDOWN_WINDOW_MS + 60_000;
+  useEffect(() => {
+    if (!watch) return;
+    setNow(Date.now());
+    return minuteTicker.subscribe(setNow);
+  }, [watch, due]);
+  return applies ? getDeadlineCountdown(deadline, new Date(now)) : null;
+}
+
 export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: OpgaverPageProps) {
   const { t } = useTranslation();
   const { isPinned, togglePin } = useAssignmentPins(schoolId);
@@ -395,6 +494,11 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
     () => new Set(getSettings().assignments.hiddenSubjectKeys),
   );
   const [statusFilter, setStatusFilter] = useState<StatusFilter | null>(null);
+  const [viewMode, setViewMode] = useState<OpgaverViewMode>(loadViewMode);
+  const changeViewMode = (mode: OpgaverViewMode) => {
+    setViewMode(mode);
+    saveViewMode(mode);
+  };
   const [teacherReturnOnly, setTeacherReturnOnly] = useState(false);
   const [enrichedReturns, setEnrichedReturns] = useState<Record<string, TeacherReturnSummary>>({});
   const [selectedEntry, setSelectedEntry] = useState<OpgaveEntry | null>(null);
@@ -493,13 +597,13 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
   // (Mangler first) instead of the current week.
   useLayoutEffect(() => {
     if (!scrollRef.current || entries.length === 0) return;
-    if (focusRef.current?.dataset.hasMissing === 'true') {
+    if (viewMode === 'calendar' || focusRef.current?.dataset.hasMissing === 'true') {
       scrollRef.current.scrollTop = 0;
       return;
     }
     if (!currentWeekRef.current) return;
     scrollRef.current.scrollTop = currentWeekRef.current.offsetTop - 32;
-  }, [entries.length]);
+  }, [entries.length, viewMode]);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -512,10 +616,13 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
     return () => keyEventRoot().removeEventListener('keydown', handler);
   }, []);
 
-  const openDetail = (e: MouseEvent, entry: OpgaveEntry) => {
-    e.preventDefault();
+  const openEntry = (entry: OpgaveEntry) => {
     setSelectedEntry(entry);
     setSheetOpen(true);
+  };
+  const openDetail = (e: MouseEvent, entry: OpgaveEntry) => {
+    e.preventDefault();
+    openEntry(entry);
   };
 
   const toggleIgnoreMissing = (entry: OpgaveEntry) => {
@@ -590,18 +697,23 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
       .filter(key => hiddenSubjectKeys.has(key)),
   ).size;
 
-  const subjectOptions = [...entriesForSelectedYear.reduce((options, entry) => {
+  const subjectOptions: SubjectOption[] = [...entriesForSelectedYear.reduce((options, entry) => {
     const key = getSubjectIdentityKey(entry.hold);
-    if (!options.has(key)) {
+    const existing = options.get(key);
+    if (!existing) {
       options.set(key, {
         key,
         representativeHold: entry.hold,
         label: getHoldDisplayName(entry.hold),
+        holds: [entry.hold],
       });
+    } else if (!existing.holds.includes(entry.hold)) {
+      existing.holds.push(entry.hold);
     }
     return options;
-  }, new Map<string, { key: string; representativeHold: string; label: string }>()).values()]
+  }, new Map<string, SubjectOption>()).values()]
     .sort((a, b) => a.label.localeCompare(b.label, 'da'));
+  const useSubjectPicker = subjectOptions.length > SUBJECT_PICKER_THRESHOLD;
 
   // Keep the active filter visible in the collapsed two-row view.
   const displayedSubjectOptions = selectedSubjectKey
@@ -647,11 +759,11 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
     const observer = new ResizeObserver(measure);
     observer.observe(container);
     return () => observer.disconnect();
-  }, [displayedSubjectOptions.length, selectedSchoolYear, selectedSubjectKey]);
+  }, [displayedSubjectOptions.length, selectedSchoolYear, selectedSubjectKey, useSubjectPicker]);
 
-  const matchesNonStatusFilters = (entry: OpgaveEntry) => {
+  const matchesNonStatusFilters = (entry: OpgaveEntry, ignoreSubject = false) => {
     if (hiddenSubjectKeys.has(getSubjectIdentityKey(entry.hold))) return false;
-    if (selectedSubjectKey && getSubjectIdentityKey(entry.hold) !== selectedSubjectKey) return false;
+    if (!ignoreSubject && selectedSubjectKey && getSubjectIdentityKey(entry.hold) !== selectedSubjectKey) return false;
     if (selectedSchoolYear !== null && getSchoolYear(entry.deadline) !== selectedSchoolYear) return false;
     if (queryLower && !entry.title.toLowerCase().includes(queryLower) &&
         !entry.hold.toLowerCase().includes(queryLower) &&
@@ -659,8 +771,7 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
     return true;
   };
 
-  const filtered = visibleEntries.filter(e => {
-    if (!matchesNonStatusFilters(e)) return false;
+  const matchesStatusFilters = (e: OpgaveEntry) => {
     if (teacherReturnOnly && !hasTeacherReturn(e)) return false;
     if (statusFilter === 'svar') {
       if (!isAwaitingReply(e)) return false;
@@ -673,7 +784,22 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
       }
     }
     return true;
-  });
+  };
+  const filtered = visibleEntries.filter(e => matchesNonStatusFilters(e) && matchesStatusFilters(e));
+
+  // Per-subject counts for the current tab: every filter except the subject
+  // itself, so "Matematik 3" says what you get when you click it.
+  const subjectCounts = new Map<string, number>();
+  let subjectCountTotal = 0;
+  for (const entry of visibleEntries) {
+    if (!matchesNonStatusFilters(entry, true) || !matchesStatusFilters(entry)) continue;
+    const key = getSubjectIdentityKey(entry.hold);
+    subjectCounts.set(key, (subjectCounts.get(key) ?? 0) + 1);
+    subjectCountTotal++;
+  }
+  const selectedSubjectOption = selectedSubjectKey
+    ? subjectOptions.find(option => option.key === selectedSubjectKey) ?? null
+    : null;
 
   const sorted = [...filtered].sort((a, b) => a.deadline.getTime() - b.deadline.getTime());
   const weekLabels = {
@@ -698,7 +824,7 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
   // a new student with no assignments yet or an alumnus viewing old history.
   const schoolYears = [...new Set([currentSchoolYear, ...entries.map(e => getSchoolYear(e.deadline))])]
     .sort((a, b) => b - a);
-  const countScope = visibleEntries.filter(matchesNonStatusFilters);
+  const countScope = visibleEntries.filter(entry => matchesNonStatusFilters(entry));
 
   const missingCount = countScope.filter(e => {
     if (e.status !== 'mangler') return false;
@@ -825,14 +951,16 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
                 )}
               </div>
             </div>
-            <button
-              type="button"
-              className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-xl border border-border bg-card px-4 text-sm font-medium text-muted-foreground transition-[background-color,transform] duration-150 hover:bg-accent hover:text-foreground active:scale-[0.97]"
-              onClick={scrollToCurrentWeek}
-            >
-              <ChevronUp size={16} className="rotate-180" />
-              {t('opgaverPage.jumpToCurrentWeek')}
-            </button>
+            {viewMode === 'list' && filtered.length > 0 && (
+              <button
+                type="button"
+                className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-xl border border-border bg-card px-4 text-sm font-medium text-muted-foreground transition-[background-color,transform] duration-150 hover:bg-accent hover:text-foreground active:scale-[0.97]"
+                onClick={scrollToCurrentWeek}
+              >
+                <ChevronUp size={16} className="rotate-180" />
+                {t('opgaverPage.jumpToCurrentWeek')}
+              </button>
+            )}
           </div>
 
           {/* Search + filters */}
@@ -844,7 +972,7 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
                 ref={searchRef}
                 data-bl-cmdk-local=""
                 type="text"
-                className="h-10 w-full rounded-xl border border-border bg-card pl-11 pr-20 text-base text-foreground outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground/50 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25"
+                className="h-10 w-full rounded-xl border border-border bg-card pl-11 pr-28 text-base text-foreground outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground/50 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25"
                 placeholder={t('opgaverPage.searchPlaceholder')}
                 value={searchQuery}
                 onInput={(e) => setSearchQuery((e.target as HTMLInputElement).value)}
@@ -852,13 +980,13 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
               {searchQuery && (
                 <button
                   type="button"
-                  className="absolute right-14 top-1/2 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition-colors duration-150 hover:text-foreground"
+                  className="absolute right-[4.25rem] top-1/2 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition-colors duration-150 hover:text-foreground"
                   onClick={() => setSearchQuery('')}
                 >
                   <X size={16} />
                 </button>
               )}
-              <kbd className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 rounded-md border border-border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">⌘K</kbd>
+              <kbd className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 rounded-md border border-border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">{searchShortcutLabel()}</kbd>
               </div>
 
               {(schoolYears.length > 1 || lectioFilter) && (
@@ -927,9 +1055,41 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
                   )}
                 </div>
               )}
+              <ViewModeToggle value={viewMode} onChange={changeViewMode} />
             </div>
 
             {(subjectOptions.length > 1 || selectedSubjectKey !== null) && (
+              useSubjectPicker ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    className={cn(
+                      'inline-flex items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1.5 text-sm font-medium transition-[background-color,transform] duration-150 active:scale-[0.97]',
+                      selectedSubjectKey === null
+                        ? 'border-primary/30 bg-primary/10 text-foreground'
+                        : 'border-border text-muted-foreground hover:bg-accent hover:text-foreground',
+                    )}
+                    onClick={() => setSelectedSubjectKey(null)}
+                  >
+                    {t('opgaverPage.allSubjects')}
+                    <SubjectCount n={subjectCountTotal} />
+                  </button>
+                  {selectedSubjectOption && (
+                    <SubjectPill
+                      option={selectedSubjectOption}
+                      count={subjectCounts.get(selectedSubjectOption.key) ?? 0}
+                      active
+                      onClick={() => setSelectedSubjectKey(null)}
+                    />
+                  )}
+                  <SubjectPicker
+                    options={subjectOptions}
+                    counts={subjectCounts}
+                    selectedKey={selectedSubjectKey}
+                    onSelect={setSelectedSubjectKey}
+                  />
+                </div>
+              ) : (
               <div>
                 <div
                   ref={subjectPillsRef}
@@ -950,33 +1110,18 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
                     onClick={() => setSelectedSubjectKey(null)}
                   >
                     {t('opgaverPage.allSubjects')}
+                    <SubjectCount n={subjectCountTotal} />
                   </button>
                   {displayedSubjectOptions.map(option => {
-                    const hue = getHoldHue(option.representativeHold);
                     const active = selectedSubjectKey === option.key;
                     return (
-                      <button
+                      <SubjectPill
                         key={option.key}
-                        type="button"
-                        className={cn(
-                          'inline-flex items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1.5 text-sm font-medium transition-[background-color,transform] duration-150 active:scale-[0.97]',
-                          active
-                            ? 'border-transparent'
-                            : 'border-border text-muted-foreground hover:bg-accent hover:text-foreground',
-                        )}
-                        style={active ? {
-                          background: `oklch(0.94 0.05 ${hue})`,
-                          color: `oklch(0.38 0.12 ${hue})`,
-                          borderColor: `oklch(0.85 0.08 ${hue})`,
-                        } : undefined}
+                        option={option}
+                        count={subjectCounts.get(option.key) ?? 0}
+                        active={active}
                         onClick={() => setSelectedSubjectKey(active ? null : option.key)}
-                      >
-                        <span
-                          className="inline-block size-3 rounded-full"
-                          style={{ background: `oklch(0.58 0.18 ${hue})` }}
-                        />
-                        {option.label}
-                      </button>
+                      />
                     );
                   })}
                 </div>
@@ -993,6 +1138,7 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
                   </button>
                 )}
               </div>
+              )
             )}
 
             {hiddenSubjectsInSelectedYear > 0 && (
@@ -1013,8 +1159,10 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
 
       {/* ── Scrollable timeline viewport ───────── */}
       <div className="relative min-h-0 flex-1">
-        {/* Top fade — hints at past content above */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-16 bg-gradient-to-b from-background via-background/40 to-transparent" />
+        {/* Top fade — hints at past content above (list only: the calendar starts at its month header) */}
+        {viewMode === 'list' && (
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-16 bg-gradient-to-b from-background via-background/40 to-transparent" />
+        )}
 
         {/* Bottom fade */}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-20 bg-gradient-to-t from-background via-background/40 to-transparent" />
@@ -1023,7 +1171,7 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
           ref={scrollRef}
           className="h-full overflow-y-auto px-10"
         >
-          <div className="mx-auto max-w-7xl pb-12 pt-10">
+          <div className={cn('mx-auto max-w-7xl pb-12', viewMode === 'list' ? 'pt-10' : 'pt-2')}>
             {/* ── Empty state ──────────────────── */}
             {filtered.length === 0 ? (
               <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-card px-8 py-20 text-center">
@@ -1048,6 +1196,29 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
                   </>
                 )}
               </div>
+            ) : viewMode === 'calendar' ? (
+              <OpgaverCalendar
+                entries={sorted}
+                toneOf={(entry) => {
+                  const eid = getExerciseIdFromUrl(entry.url);
+                  return getCalendarTone(entry, !!eid && ignoredMissingIds.has(eid));
+                }}
+                onOpen={openEntry}
+                loading={lectioFilter?.loading}
+                filtered={hasActiveFilters}
+                renderRow={(entry, i) => (
+                  <AssignmentRow
+                    key={`day-${entry.url || i}`}
+                    entry={entry}
+                    ignoredIds={ignoredMissingIds}
+                    onToggleIgnore={toggleIgnoreMissing}
+                    onClick={openDetail}
+                    index={i}
+                    pinned={isPinned(entry)}
+                    onTogglePin={togglePin}
+                  />
+                )}
+              />
             ) : (
               /* ── Week groups ──────────────── */
               <div className="space-y-10">
@@ -1304,14 +1475,26 @@ function AssignmentRow({
 }) {
   const exerciseId = getExerciseIdFromUrl(entry.url);
   const isIgnored = exerciseId ? ignoredIds.has(exerciseId) : false;
+  const { t } = useTranslation();
   const isMissing = entry.status === 'mangler' && !isIgnored;
+  // The badge shows whenever Lectio reports opgavefravær (late hand-ins too);
+  // the red row treatment stays reserved for work that is still missing.
   const hasFravaer = hasAssignmentFravaer(entry) && !isIgnored;
+  const fravaerAlarm = hasFravaer && entry.status !== 'afleveret';
   const deadline = getDeadlineInfo(entry.deadline);
+  const countdown = useLiveCountdown(entry.deadline, countdownApplies(entry.status) && !isIgnored);
+  const countdownText = countdown ? formatDeadlineCountdown(countdown, {
+    hoursMinutes: t('opgaverPage.countdownHoursMinutes'),
+    hoursOnly: t('opgaverPage.countdownHoursOnly'),
+    minutesOnly: t('opgaverPage.countdownMinutesOnly'),
+    overdue: t('opgaverPage.countdownOverdue'),
+  }) : null;
+  const countdownUrgent = countdown?.state === 'overdue' || (countdown?.state === 'upcoming' && countdown.urgent);
   const hue = getHoldHue(entry.hold);
   const hasHours = entry.studentTime && parseStudentTimeHours(entry.studentTime) > 0;
 
   const bgClass =
-    hasFravaer
+    fravaerAlarm
       ? 'bg-[oklch(0.99_0.008_25)] dark:bg-[oklch(0.14_0.01_25)]'
       : isMissing
         ? 'bg-[oklch(0.995_0.004_50)] dark:bg-[oklch(0.14_0.006_50)]'
@@ -1333,7 +1516,7 @@ function AssignmentRow({
     >
       {/* Status icon */}
       <div className="mt-0.5 flex size-6 shrink-0 items-center justify-center">
-        {hasFravaer ? (
+        {fravaerAlarm ? (
           <AlertTriangle size={18} className="text-[oklch(0.55_0.20_25)] dark:text-[oklch(0.72_0.18_25)]" />
         ) : isMissing ? (
           <XCircle size={18} className="text-[oklch(0.58_0.16_50)] dark:text-[oklch(0.72_0.14_50)]" />
@@ -1375,7 +1558,11 @@ function AssignmentRow({
 
           {/* Fravær badge */}
           {hasFravaer && (
-            <span className="inline-flex items-center gap-1 rounded-md bg-[oklch(0.95_0.03_25)] px-2 py-0.5 text-sm font-semibold text-[oklch(0.45_0.18_25)] dark:bg-[oklch(0.22_0.03_25)] dark:text-[oklch(0.75_0.14_25)]">
+            <span
+              className="inline-flex items-center gap-1 rounded-md bg-[oklch(0.95_0.03_25)] px-2 py-0.5 text-sm font-semibold text-[oklch(0.45_0.18_25)] dark:bg-[oklch(0.22_0.03_25)] dark:text-[oklch(0.75_0.14_25)]"
+              title={entry.status === 'afleveret' ? t('opgaverPage.fravaerHandedInHint') : undefined}
+              data-bl-opgave-fravaer=""
+            >
               <AlertTriangle size={12} />
               <AbsenceBadgeLabel entry={entry} />
             </span>
@@ -1426,18 +1613,39 @@ function AssignmentRow({
 
       {/* Right side: deadline + actions */}
       <div className="flex shrink-0 flex-col items-end gap-0.5 pt-0.5">
-        <span className={cn(
-          'text-base font-semibold tabular-nums',
-          deadline.urgency === 'overdue' && isMissing && 'text-[oklch(0.50_0.18_25)] dark:text-[oklch(0.72_0.16_25)]',
-          deadline.urgency === 'imminent' && 'text-[oklch(0.50_0.15_50)] dark:text-[oklch(0.72_0.14_50)]',
-          deadline.urgency === 'soon' && 'text-[oklch(0.48_0.12_80)] dark:text-[oklch(0.70_0.10_80)]',
-          deadline.urgency === 'normal' && 'text-muted-foreground',
-        )}>
-          {deadline.primary}
-        </span>
-        <span className="text-xs tabular-nums text-muted-foreground/50">
-          {deadline.secondary}
-        </span>
+        {countdownText ? (
+          <>
+            <span
+              className={cn(
+                'text-base font-semibold tabular-nums',
+                countdownUrgent
+                  ? 'text-[oklch(0.50_0.20_25)] dark:text-[oklch(0.72_0.17_25)]'
+                  : 'text-[oklch(0.50_0.15_50)] dark:text-[oklch(0.72_0.14_50)]',
+              )}
+              data-bl-countdown={countdown?.state}
+            >
+              {countdownText}
+            </span>
+            <span className="text-xs tabular-nums text-muted-foreground/60">
+              {countdown?.state === 'overdue' ? deadline.secondary : `${deadline.primary} ${deadline.secondary}`}
+            </span>
+          </>
+        ) : (
+          <>
+            <span className={cn(
+              'text-base font-semibold tabular-nums',
+              deadline.urgency === 'overdue' && isMissing && 'text-[oklch(0.50_0.18_25)] dark:text-[oklch(0.72_0.16_25)]',
+              deadline.urgency === 'imminent' && 'text-[oklch(0.50_0.15_50)] dark:text-[oklch(0.72_0.14_50)]',
+              deadline.urgency === 'soon' && 'text-[oklch(0.48_0.12_80)] dark:text-[oklch(0.70_0.10_80)]',
+              deadline.urgency === 'normal' && 'text-muted-foreground',
+            )}>
+              {deadline.primary}
+            </span>
+            <span className="text-xs tabular-nums text-muted-foreground/50">
+              {deadline.secondary}
+            </span>
+          </>
+        )}
 
         {/* Ignore toggle (hover-visible) */}
         {entry.status === 'mangler' && (
@@ -1560,6 +1768,296 @@ function StatusPill({
         />
       )}
     </button>
+  );
+}
+
+// ── View mode toggle ───────────────────────────────────────────────────
+
+function ViewModeToggle({ value, onChange }: { value: OpgaverViewMode; onChange: (mode: OpgaverViewMode) => void }) {
+  const { t } = useTranslation();
+  const options: Array<{ mode: OpgaverViewMode; label: string; Icon: typeof List }> = [
+    { mode: 'list', label: t('opgaverPage.viewList'), Icon: List },
+    { mode: 'calendar', label: t('opgaverPage.viewCalendar'), Icon: CalendarDays },
+  ];
+  return (
+    <div role="group" aria-label={t('opgaverPage.viewLabel')} className="inline-flex min-h-10 items-center gap-0.5 rounded-xl border border-border bg-muted/50 p-0.5">
+      {options.map(({ mode, label, Icon }) => {
+        const active = value === mode;
+        return (
+          <button
+            key={mode}
+            type="button"
+            aria-pressed={active}
+            data-bl-opgaver-view={mode}
+            className={cn(
+              'inline-flex h-9 items-center gap-1.5 rounded-[0.6rem] px-3 text-sm font-medium transition-[background-color,color,box-shadow,transform] duration-150 active:scale-[0.97]',
+              active
+                ? 'bg-card text-foreground shadow-[0_1px_2px_oklch(0_0_0/0.08),0_0_0_1px_var(--border)]'
+                : 'text-muted-foreground hover:text-foreground',
+            )}
+            onClick={() => onChange(mode)}
+          >
+            <Icon size={15} aria-hidden />
+            {label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// ── Subject pills, counts and picker ───────────────────────────────────
+
+function SubjectCount({ n }: { n: number }) {
+  return <span className="tabular-nums text-xs font-semibold opacity-60">{n}</span>;
+}
+
+function SubjectPill({
+  option,
+  count,
+  active,
+  onClick,
+}: {
+  option: SubjectOption;
+  count: number;
+  active: boolean;
+  onClick: () => void;
+}) {
+  const { t } = useTranslation();
+  const hue = getHoldHue(option.representativeHold);
+  const countText = count === 1
+    ? t('opgaverPage.assignmentCountSingular', { n: String(count) })
+    : t('opgaverPage.assignmentCountPlural', { n: String(count) });
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      aria-label={t('opgaverPage.subjectCountLabel', { name: option.label, count: countText })}
+      className={cn(
+        'inline-flex items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1.5 text-sm font-medium transition-[background-color,transform,opacity] duration-150 active:scale-[0.97]',
+        active
+          ? 'border-transparent'
+          : 'border-border text-muted-foreground hover:bg-accent hover:text-foreground',
+        !active && count === 0 && 'opacity-50',
+      )}
+      style={active ? {
+        background: `oklch(0.94 0.05 ${hue})`,
+        color: `oklch(0.38 0.12 ${hue})`,
+        borderColor: `oklch(0.85 0.08 ${hue})`,
+      } : undefined}
+      onClick={onClick}
+    >
+      <span
+        className="inline-block size-3 rounded-full"
+        style={{ background: `oklch(0.58 0.18 ${hue})` }}
+        aria-hidden
+      />
+      {option.label}
+      <SubjectCount n={count} />
+      {active && <X size={12} strokeWidth={2.75} className="-mr-0.5 opacity-70" aria-hidden />}
+    </button>
+  );
+}
+
+const SUBJECT_PICKER_LIST_ID = 'bl-opgaver-hold-picker-list';
+
+/** Raw Lectio hold codes worth showing next to the name (not when they just repeat it). */
+function holdCodesLabel(option: SubjectOption): string {
+  const label = normalizeString(option.label);
+  return option.holds.filter(hold => normalizeString(hold) !== label).join(', ');
+}
+
+function SubjectPicker({
+  options,
+  counts,
+  selectedKey,
+  onSelect,
+}: {
+  options: SubjectOption[];
+  counts: Map<string, number>;
+  selectedKey: string | null;
+  onSelect: (key: string | null) => void;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [activeIndex, setActiveIndex] = useState(0);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const results = filterSubjectOptions(options, query);
+
+  useEffect(() => {
+    if (!open) return;
+    setQuery('');
+    const selectedIndex = options.findIndex(option => option.key === selectedKey);
+    setActiveIndex(Math.max(0, selectedIndex));
+    const frame = requestAnimationFrame(() => inputRef.current?.focus());
+    const onPointerDown = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener('pointerdown', onPointerDown, true);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    listRef.current
+      ?.querySelector<HTMLElement>(`[data-index="${activeIndex}"]`)
+      ?.scrollIntoView({ block: 'nearest' });
+  }, [activeIndex, open]);
+
+  const close = (returnFocus: boolean) => {
+    setOpen(false);
+    if (returnFocus) buttonRef.current?.focus();
+  };
+  const choose = (option: SubjectOption) => {
+    onSelect(option.key === selectedKey ? null : option.key);
+    close(true);
+  };
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    switch (event.key) {
+      case 'ArrowDown':
+        event.preventDefault();
+        setActiveIndex(index => Math.min(results.length - 1, index + 1));
+        break;
+      case 'ArrowUp':
+        event.preventDefault();
+        setActiveIndex(index => Math.max(0, index - 1));
+        break;
+      case 'Home':
+        event.preventDefault();
+        setActiveIndex(0);
+        break;
+      case 'End':
+        event.preventDefault();
+        setActiveIndex(Math.max(0, results.length - 1));
+        break;
+      case 'Enter': {
+        event.preventDefault();
+        const option = results[activeIndex];
+        if (option) choose(option);
+        break;
+      }
+      case 'Escape':
+        event.preventDefault();
+        event.stopPropagation();
+        close(true);
+        break;
+      case 'Tab':
+        close(false);
+        break;
+    }
+  };
+
+  const activeOption = results[activeIndex];
+
+  return (
+    <div ref={rootRef} className="relative">
+      <button
+        ref={buttonRef}
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className={cn(
+          'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-border px-3 py-1.5 text-sm font-medium text-muted-foreground transition-[background-color,transform] duration-150 hover:bg-accent hover:text-foreground active:scale-[0.97]',
+          open && 'bg-accent text-foreground',
+        )}
+        onClick={() => setOpen(value => !value)}
+      >
+        <Search size={14} aria-hidden />
+        {t('opgaverPage.pickHold')}
+        <span className="tabular-nums text-xs font-semibold opacity-60">{options.length}</span>
+        <ChevronDown size={14} className={cn('transition-transform duration-150', open && 'rotate-180')} aria-hidden />
+      </button>
+
+      {open && (
+        <div
+          className="absolute left-0 top-full z-30 mt-2 w-[min(20rem,calc(100vw-3rem))] overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-xl animate-[bl-fade-in_140ms_var(--ease-out)_both]"
+          data-bl-shortcut-block=""
+        >
+          <div className="relative border-b border-border">
+            <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground/60" aria-hidden />
+            <input
+              ref={inputRef}
+              type="text"
+              role="combobox"
+              aria-expanded="true"
+              aria-controls={SUBJECT_PICKER_LIST_ID}
+              aria-autocomplete="list"
+              aria-activedescendant={activeOption ? `${SUBJECT_PICKER_LIST_ID}-${activeOption.key}` : undefined}
+              aria-label={t('opgaverPage.pickHoldSearch')}
+              placeholder={t('opgaverPage.pickHoldSearch')}
+              className="h-10 w-full bg-transparent pl-9 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground/60"
+              value={query}
+              onInput={(event) => {
+                setQuery((event.target as HTMLInputElement).value);
+                setActiveIndex(0);
+              }}
+              onKeyDown={onKeyDown}
+            />
+          </div>
+          {results.length === 0 ? (
+            <p className="px-3 py-4 text-center text-sm text-muted-foreground">{t('opgaverPage.pickHoldEmpty')}</p>
+          ) : (
+            <ul
+              ref={listRef}
+              id={SUBJECT_PICKER_LIST_ID}
+              role="listbox"
+              aria-label={t('opgaverPage.pickHold')}
+              className="max-h-72 overflow-y-auto overscroll-contain p-1"
+            >
+              {results.map((option, index) => {
+                const hue = getHoldHue(option.representativeHold);
+                const selected = option.key === selectedKey;
+                const count = counts.get(option.key) ?? 0;
+                return (
+                  <li
+                    key={option.key}
+                    id={`${SUBJECT_PICKER_LIST_ID}-${option.key}`}
+                    role="option"
+                    aria-selected={selected}
+                    data-index={index}
+                    className={cn(
+                      'flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm',
+                      index === activeIndex ? 'bg-accent text-foreground' : 'text-foreground/90',
+                      count === 0 && !selected && 'opacity-55',
+                    )}
+                    onPointerMove={() => setActiveIndex(index)}
+                    onClick={() => choose(option)}
+                  >
+                    <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: `oklch(0.58 0.18 ${hue})` }} aria-hidden />
+                    <span className="min-w-0 flex-1 truncate font-medium">{option.label}</span>
+                    {holdCodesLabel(option) && (
+                      <span className="max-w-[6rem] truncate text-xs text-muted-foreground">{holdCodesLabel(option)}</span>
+                    )}
+                    <span className="w-6 text-right text-xs font-semibold tabular-nums text-muted-foreground">{count}</span>
+                    {selected ? <Check size={14} className="shrink-0 text-primary" aria-hidden /> : <span className="w-3.5 shrink-0" aria-hidden />}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {selectedKey && (
+            <div className="border-t border-border p-1">
+              <button
+                type="button"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-sm font-medium text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground"
+                onClick={() => { onSelect(null); close(true); }}
+              >
+                <X size={14} aria-hidden />
+                {t('opgaverPage.pickHoldClear')}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 

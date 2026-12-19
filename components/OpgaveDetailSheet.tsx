@@ -47,6 +47,7 @@ import { cn } from '@/lib/utils';
 import { LectioUploadError } from '@/lib/lectio-file-upload';
 import { getDisplayNameFromLookupId, getPictureUrlFromLookupId, useSchoolStudents, type StudentsMap } from '@/lib/supabase/student-lookup';
 import { useTranslation, type TFunction } from '@/lib/i18n';
+import { countdownApplies, formatDeadlineCountdown, getDeadlineCountdown, minuteTicker } from '@/lib/deadline-countdown';
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -100,8 +101,9 @@ function parseAbsencePercent(absence: string): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+// Same rule as the list (OpgaverPage#hasAssignmentFravaer): any status, so a
+// late hand-in that Lectio still charges opgavefravær for shows it too.
 function hasAssignmentFravaer(entry: Pick<OpgaveEntry, 'status' | 'absence' | 'statusText'>): boolean {
-  if (entry.status !== 'mangler') return false;
   const absencePercent = parseAbsencePercent(entry.absence);
   if (absencePercent !== null && absencePercent > 0) return true;
   return /frav[æa]r/i.test(entry.statusText);
@@ -412,12 +414,29 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
   const [nowTick, setNowTick] = useState(() => Date.now());
   useEffect(() => {
     if (!open) return;
-    const id = window.setInterval(() => setNowTick(Date.now()), 60_000);
-    return () => window.clearInterval(id);
+    setNowTick(Date.now());
+    // The page-wide minute ticker (shared with the Opgaver rows' countdowns).
+    return minuteTicker.subscribe(setNowTick);
   }, [open]);
+
+  // Last 24 h before the deadline of work not handed in: a live countdown
+  // ("om 5 t 12 min", red under 2 h), then "Fristen er overskredet".
+  const deadlineCountdown = entry?.deadline && countdownApplies(entry.status)
+    ? getDeadlineCountdown(entry.deadline, new Date(nowTick))
+    : null;
+  const countdownUrgent = deadlineCountdown?.state === 'overdue'
+    || (deadlineCountdown?.state === 'upcoming' && deadlineCountdown.urgent);
 
   const relativeDeadline = useMemo(() => {
     if (!entry?.deadline) return null;
+    if (deadlineCountdown) {
+      return formatDeadlineCountdown(deadlineCountdown, {
+        hoursMinutes: t('opgaverPage.countdownHoursMinutes'),
+        hoursOnly: t('opgaverPage.countdownHoursOnly'),
+        minutesOnly: t('opgaverPage.countdownMinutesOnly'),
+        overdue: t('opgaverPage.countdownOverdue'),
+      });
+    }
     return formatRelativeDeadline(entry.deadline, new Date(nowTick), entry.status === 'mangler', t);
   }, [entry?.deadline, entry?.status, nowTick, t]);
 
@@ -806,7 +825,7 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
                 {relativeDeadline && (
                   <span className="inline-flex items-center gap-1.5 text-base text-foreground">
                     <Clock size={15} className="text-muted-foreground" />
-                    <span className="font-medium">{relativeDeadline}</span>
+                    <span className={cn('font-medium', countdownUrgent && 'text-[oklch(0.50_0.20_25)] dark:text-[oklch(0.72_0.17_25)]')} data-bl-countdown={deadlineCountdown?.state}>{relativeDeadline}</span>
                     {(entry.status === 'mangler' || entry.deadline.getTime() >= nowTick) && (
                       <span className="text-muted-foreground">· {entry.deadlineText}</span>
                     )}
@@ -829,7 +848,7 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
                   </span>
                 )}
                 {hasFravaer && (
-                  <span className="inline-flex items-center gap-1.5 rounded-md border border-[oklch(0.72_0.14_25/0.5)] bg-[oklch(0.95_0.03_25)] px-2.5 py-1 text-sm font-semibold text-[oklch(0.42_0.16_25)] dark:border-[oklch(0.58_0.18_25/0.35)] dark:bg-[oklch(0.28_0.03_25/0.75)] dark:text-[oklch(0.79_0.12_25)]">
+                  <span className="inline-flex items-center gap-1.5 rounded-md border border-[oklch(0.72_0.14_25/0.5)] bg-[oklch(0.95_0.03_25)] px-2.5 py-1 text-sm font-semibold text-[oklch(0.42_0.16_25)] dark:border-[oklch(0.58_0.18_25/0.35)] dark:bg-[oklch(0.28_0.03_25/0.75)] dark:text-[oklch(0.79_0.12_25)]" title={entry?.status === 'afleveret' ? t('opgaverPage.fravaerHandedInHint') : undefined}>
                     <AlertTriangle size={14} />
                     {fravaerLabel}
                   </span>
@@ -1137,7 +1156,7 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
                     </span>
                   )}
                   {hasFravaer && (
-                    <span className="inline-flex items-center gap-1.5 rounded-md border border-[oklch(0.72_0.14_25/0.5)] bg-[oklch(0.95_0.03_25)] px-2.5 py-1 text-sm font-semibold text-[oklch(0.42_0.16_25)] dark:border-[oklch(0.58_0.18_25/0.35)] dark:bg-[oklch(0.28_0.03_25/0.75)] dark:text-[oklch(0.79_0.12_25)]">
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-[oklch(0.72_0.14_25/0.5)] bg-[oklch(0.95_0.03_25)] px-2.5 py-1 text-sm font-semibold text-[oklch(0.42_0.16_25)] dark:border-[oklch(0.58_0.18_25/0.35)] dark:bg-[oklch(0.28_0.03_25/0.75)] dark:text-[oklch(0.79_0.12_25)]" title={entry?.status === 'afleveret' ? t('opgaverPage.fravaerHandedInHint') : undefined}>
                       <AlertTriangle size={14} />
                       {fravaerLabel}
                     </span>
@@ -1174,7 +1193,7 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
                 {relativeDeadline && (
                   <span className="inline-flex items-center gap-2">
                     <Clock size={16} className="opacity-70" />
-                    <span className="font-medium text-foreground/85">{relativeDeadline}</span>
+                    <span className={cn('font-medium', countdownUrgent ? 'text-[oklch(0.50_0.20_25)] dark:text-[oklch(0.72_0.17_25)]' : 'text-foreground/85')} data-bl-countdown={deadlineCountdown?.state}>{relativeDeadline}</span>
                     {entry && (entry.status === 'mangler' || entry.deadline.getTime() >= nowTick) && (
                       <span className="text-muted-foreground">· {entry.deadlineText}</span>
                     )}
