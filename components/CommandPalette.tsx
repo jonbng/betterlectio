@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
-  BookOpen, CalendarDays, ClipboardList, CornerDownLeft, DoorOpen, LayoutGrid, MessageSquare, Search, Users, UsersRound,
+  Bell, BookOpen, CalendarDays, ClipboardList, CornerDownLeft, DoorOpen, History, IdCard, LayoutGrid, LifeBuoy, Mail,
+  MessageCircle, MessageSquare, Search, Settings, SquarePen, Users, UsersRound, Zap,
 } from 'lucide-react';
 import { browser } from 'wxt/browser';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -10,12 +11,18 @@ import { threadUrl } from '@/lib/beskeder-chat';
 import { startNewMessage } from '@/lib/beskeder-compose-nav';
 import { pinsKey, readPins } from '@/lib/beskeder-pins';
 import {
+  EXTRA_PAGES,
+  MAIN_PAGES,
+  bareKeyShortcutsEnabled,
   findSkemaEntries,
   isPageShortcut,
   isPaletteShortcut,
   makeEntry,
   pageForDigit,
+  pageIdForLocation,
+  pushRecentPage,
   rankEntries,
+  sanitizeRecentPages,
   threadEntries,
   visibleMainPages,
   type PaletteEntry,
@@ -29,10 +36,13 @@ import { keyEventRoot } from '@/lib/key-events';
 import { STORAGE_KEYS, type Snapshot } from '@/lib/notifications/types';
 import { getCachedOpgaver } from '@/lib/opgaver-deadlines-cache';
 import { getCachedProfile, getLoggedInUserId } from '@/lib/profile-cache';
+import { formatShortcut } from '@/lib/platform-keys';
 import { getSettings } from '@/lib/settings-storage';
 import { cn } from '@/lib/utils';
 
 const GROUP_ICONS: Record<PaletteGroup, typeof Search> = {
+  actions: Zap,
+  recent: History,
   pages: LayoutGrid,
   assignments: ClipboardList,
   threads: MessageSquare,
@@ -41,6 +51,40 @@ const GROUP_ICONS: Record<PaletteGroup, typeof Search> = {
   rooms: DoorOpen,
   classes: BookOpen,
 };
+
+/** Per-entry icons for actions (the model stays icon-free). */
+const ENTRY_ICONS: Record<string, typeof Search> = {
+  'action:compose': SquarePen,
+  'action:settings': Settings,
+  'action:settings-notifications': Bell,
+  'action:studiekort': IdCard,
+  'action:hjaelp': LifeBuoy,
+  'action:kontakt': Mail,
+  'action:feedback': MessageCircle,
+};
+
+const RECENT_KEY_PREFIX = 'bl-cmdk-recent-v1:';
+/** Recent rows shown when nothing is typed (the current page is left out). */
+const RECENT_SHOWN = 4;
+
+function readRecentPages(schoolId: string): string[] {
+  try {
+    return sanitizeRecentPages(JSON.parse(localStorage.getItem(RECENT_KEY_PREFIX + schoolId) ?? '[]'));
+  } catch {
+    return [];
+  }
+}
+
+/** Remember the page this tab is on (known menu/user-menu pages only). */
+function recordCurrentPage(schoolId: string) {
+  const id = pageIdForLocation(window.location.pathname, window.location.search);
+  if (!id || !schoolId) return;
+  try {
+    localStorage.setItem(RECENT_KEY_PREFIX + schoolId, JSON.stringify(pushRecentPage(readRecentPages(schoolId), id)));
+  } catch {
+    /* private mode / quota: recent pages are a convenience */
+  }
+}
 
 /** Pages that bind ⌘K to their own search box mark it with this attribute. */
 const LOCAL_SEARCH_SELECTOR = '[data-bl-cmdk-local]';
@@ -89,24 +133,54 @@ export function CommandPalette() {
     if (!schoolId) return;
     const studentId = currentStudentId();
     const base = `/lectio/${schoolId}`;
-    const pages = visibleMainPages(getSettings().sidebar);
-    const out: PaletteEntry[] = pages.map((page, index) => makeEntry({
+    const settings = getSettings();
+    const digits = bareKeyShortcutsEnabled(settings.behavior);
+    const pages = visibleMainPages(settings.sidebar);
+    const extraTitles: Record<string, string> = {
+      studiekort: t('navShell.studiekort'),
+      hjaelp: t('navShell.help'),
+      kontakt: t('navShell.contactLectio'),
+    };
+    const extraPage = (id: string) => EXTRA_PAGES.find((page) => page.id === id)!;
+    const out: PaletteEntry[] = [
+      makeEntry({ key: 'action:compose', group: 'actions', title: t('commandPalette.newMessage'), keywords: 'new message ny besked skriv compose', action: 'compose', suggested: true }),
+      makeEntry({ key: 'action:settings', group: 'actions', title: t('commandPalette.settings'), keywords: 'settings indstillinger tastaturgenveje keyboard shortcuts', action: 'settings', suggested: true }),
+      makeEntry({ key: 'action:studiekort', group: 'actions', title: extraTitles.studiekort, keywords: extraPage('studiekort').keywords, href: `${base}/${extraPage('studiekort').path}`, suggested: true }),
+      makeEntry({
+        key: 'action:settings-notifications', group: 'actions', title: t('commandPalette.notificationSettings'),
+        keywords: 'notifications notifikationer klokke bell', action: 'settings', payload: 'notifications',
+      }),
+      makeEntry({ key: 'action:feedback', group: 'actions', title: t('navShell.helpFeedback'), keywords: 'feedback hjælp help fejl bug idé idea betterlectio support', action: 'feedback' }),
+      makeEntry({ key: 'action:hjaelp', group: 'actions', title: extraTitles.hjaelp, keywords: extraPage('hjaelp').keywords, href: `${base}/${extraPage('hjaelp').path}` }),
+      makeEntry({ key: 'action:kontakt', group: 'actions', title: extraTitles.kontakt, keywords: extraPage('kontakt').keywords, href: `${base}/${extraPage('kontakt').path}` }),
+    ];
+
+    // Recently visited (not the page we are on), only while nothing is typed.
+    const here = pageIdForLocation(window.location.pathname, window.location.search);
+    const recentIds = readRecentPages(schoolId).filter((id) => id !== here).slice(0, RECENT_SHOWN);
+    for (const id of recentIds) {
+      const main = MAIN_PAGES.find((page) => page.id === id);
+      const path = main?.path ?? EXTRA_PAGES.find((page) => page.id === id)?.path;
+      if (!path) continue;
+      out.push(makeEntry({
+        key: `recent:${id}`,
+        group: 'recent',
+        title: main ? t(main.labelKey as Parameters<typeof t>[0]) : extraTitles[id] ?? id,
+        href: `${base}/${path}`,
+        suggested: true,
+        emptyOnly: true,
+      }));
+    }
+
+    out.push(...pages.map((page, index) => makeEntry({
       key: `page:${page.id}`,
       group: 'pages',
       title: t(page.labelKey as Parameters<typeof t>[0]),
       keywords: page.keywords,
       href: `${base}/${page.path}`,
-      hint: index < 9 ? String(index + 1) : undefined,
+      hint: digits && index < 9 ? String(index + 1) : undefined,
       suggested: true,
-    }));
-    out.push(
-      makeEntry({ key: 'action:compose', group: 'pages', title: t('commandPalette.newMessage'), keywords: 'new message ny besked skriv', action: 'compose' }),
-      makeEntry({ key: 'action:settings', group: 'pages', title: t('commandPalette.settings'), keywords: 'settings indstillinger', action: 'settings' }),
-      makeEntry({
-        key: 'action:settings-notifications', group: 'pages', title: t('commandPalette.notificationSettings'),
-        keywords: 'notifications notifikationer klokke bell', action: 'settings', payload: 'notifications',
-      }),
-    );
+    })));
 
     // Assignments (the cached OpgaverElev list).
     const now = Date.now();
@@ -194,7 +268,8 @@ export function CommandPalette() {
       if (open || !isPageShortcut(event, document.activeElement as HTMLElement | null)) return;
       if (document.querySelector('[role="dialog"][data-state="open"], [aria-modal="true"]')) return;
       if (document.querySelector('[data-bl-type-to-search]')) return;
-      const page = pageForDigit(event.key, getSettings().sidebar);
+      const settings = getSettings();
+      const page = pageForDigit(event.key, settings.sidebar, settings.behavior);
       const schoolId = currentSchoolId();
       if (!page || !schoolId) return;
       event.preventDefault();
@@ -205,7 +280,16 @@ export function CommandPalette() {
     return () => root.removeEventListener('keydown', onKey);
   }, [open]);
 
-  // Other UI (e.g. a search button) can open the palette.
+  // Remember known pages for the "Senest besøgt" group (instant navigation
+  // swaps pages without a reload, so follow it too).
+  useEffect(() => {
+    const record = () => recordCurrentPage(currentSchoolId());
+    record();
+    window.addEventListener('betterlectio:navigated', record);
+    return () => window.removeEventListener('betterlectio:navigated', record);
+  }, []);
+
+  // The search buttons in the sidebar and the top bar open the palette.
   useEffect(() => {
     const onOpen = () => openPalette();
     window.addEventListener('betterlectio:openCommandPalette', onOpen);
@@ -235,6 +319,10 @@ export function CommandPalette() {
       startNewMessage(currentSchoolId());
       return;
     }
+    if (entry.action === 'feedback') {
+      window.dispatchEvent(new CustomEvent('betterlectio:openFeedback'));
+      return;
+    }
     if (entry.href) {
       if (newTab) window.open(entry.href, '_blank', 'noopener');
       else window.location.assign(entry.href);
@@ -254,6 +342,13 @@ export function CommandPalette() {
       run(flat[active], event.metaKey || event.ctrlKey);
     }
   };
+
+  const groupLabel = (group: PaletteGroup) => {
+    if (group === 'actions') return t('navShell.palette.actions');
+    if (group === 'recent') return t('navShell.palette.recent');
+    return t(`commandPalette.groups.${group}` as Parameters<typeof t>[0]);
+  };
+  const digitsOn = open && bareKeyShortcutsEnabled(getSettings().behavior);
 
   let index = -1;
   return (
@@ -284,25 +379,26 @@ export function CommandPalette() {
             aria-activedescendant={flat[active] ? `bl-cmdk-${active}` : undefined}
             className="h-13 min-w-0 flex-1 bg-transparent text-lg text-foreground outline-none placeholder:text-muted-foreground"
           />
-          <kbd className="hidden rounded border border-border bg-muted px-1.5 text-xs text-muted-foreground sm:inline">Esc</kbd>
+          <kbd className="rounded border border-border bg-muted px-1.5 text-xs text-muted-foreground max-sm:hidden">Esc</kbd>
         </div>
         <div ref={listRef} id="bl-command-palette-list" role="listbox" className="max-h-[min(60vh,28rem)] overflow-y-auto p-1.5">
           {flat.length === 0 ? (
-            <div className="px-4 py-10 text-center">
+            <div className="px-4 py-10 text-center" role="status">
               <p className="text-base font-medium text-foreground">{t('commandPalette.empty')}</p>
               <p className="mt-1 text-sm text-muted-foreground">{t('commandPalette.hint')}</p>
             </div>
           ) : groups.map((group) => {
             const Icon = GROUP_ICONS[group.group];
             return (
-              <div key={group.group} role="group" aria-label={t(`commandPalette.groups.${group.group}` as Parameters<typeof t>[0])} className="pb-1">
-                <div className="px-2.5 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  {t(`commandPalette.groups.${group.group}` as Parameters<typeof t>[0])}
+              <div key={group.group} role="group" aria-label={groupLabel(group.group)} className="pb-1">
+                <div className="px-2.5 pb-1 pt-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  {groupLabel(group.group)}
                 </div>
                 {group.entries.map((entry) => {
                   index += 1;
                   const current = index;
                   const selected = current === active;
+                  const EntryIcon = ENTRY_ICONS[entry.key] ?? (entry.group === 'assignments' && entry.suggested ? CalendarDays : Icon);
                   return (
                     <div
                       key={entry.key}
@@ -313,12 +409,12 @@ export function CommandPalette() {
                       onMouseMove={() => { if (!selected) setActive(current); }}
                       onClick={(event) => run(entry, event.metaKey || event.ctrlKey)}
                       className={cn(
-                        'flex cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2',
+                        'flex cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 text-left',
                         selected ? 'bg-accent text-accent-foreground' : 'text-foreground',
                       )}
                     >
                       <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                        {entry.group === 'assignments' && entry.suggested ? <CalendarDays size={14} /> : <Icon size={14} />}
+                        <EntryIcon size={14} />
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-base">{entry.title}</span>
@@ -339,7 +435,9 @@ export function CommandPalette() {
         </div>
         <div className="flex items-center justify-between gap-3 border-t border-border bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
           <span className="truncate">{t('commandPalette.navigateHint')}</span>
-          <span className="hidden shrink-0 sm:inline">{t('commandPalette.numberHint')}</span>
+          <span className="shrink-0 max-sm:hidden">
+            {digitsOn ? t('commandPalette.numberHint') : t('navShell.palette.openHint', { shortcut: formatShortcut(['mod', 'K']) })}
+          </span>
         </div>
       </DialogContent>
     </Dialog>

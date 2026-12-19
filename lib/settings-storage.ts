@@ -64,6 +64,17 @@ const BehaviorSettingsSchema = z.object({
    * is down or the student is offline (lib/offline-copy).
    */
   offlineCopy: z.boolean().default(true),
+  /**
+   * Bare-key shortcuts (WCAG 2.1.4): 1–9 jump between menu pages and ←/→/T
+   * move through the schedule. Other packages read `behavior.keyboardShortcuts`
+   * as a contract. ⌘K / Ctrl+K (a modified key) always works.
+   */
+  keyboardShortcuts: z.boolean().default(true),
+  /**
+   * The floating "Hjælp & Feedback" button. Off hides only the button;
+   * feedback stays reachable from the user menu and the command palette.
+   */
+  showFeedbackButton: z.boolean().default(true),
 });
 
 /**
@@ -424,6 +435,11 @@ export function applySettingsSideEffects(
   if ((prev.behavior?.offlineCopy ?? true) !== (next.behavior?.offlineCopy ?? true)) {
     changed = true;
     window.dispatchEvent(new CustomEvent('betterlectio:offlineCopyToggled'));
+  }
+
+  if ((prev.behavior?.showFeedbackButton ?? true) !== (next.behavior?.showFeedbackButton ?? true)) {
+    changed = true;
+    window.dispatchEvent(new CustomEvent('betterlectio:feedbackButtonToggled'));
   }
 
   if (prev.behavior?.analyticsOptOut !== next.behavior?.analyticsOptOut) {

@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  EXTRA_PAGES,
+  bareKeyShortcutsEnabled,
   findSkemaEntries,
+  knownPagePath,
+  pageIdForLocation,
+  pushRecentPage,
+  sanitizeRecentPages,
   isPageShortcut,
   isPaletteShortcut,
   isTypingTarget,
@@ -113,5 +119,80 @@ describe('sources', () => {
       ['Studievejledning', 'Fastgjort · Vejleder', 40, true],
       ['Ekskursion', undefined, 10, false],
     ]);
+  });
+});
+
+describe('Tastaturgenveje switch (behavior.keyboardShortcuts)', () => {
+  test('off: digits do nothing; on or missing: they work', () => {
+    expect(pageForDigit('1', {}, { keyboardShortcuts: false })).toBeNull();
+    expect(pageForDigit('9', {}, { keyboardShortcuts: false })).toBeNull();
+    expect(pageForDigit('1', {}, { keyboardShortcuts: true })?.id).toBe('forside');
+    expect(pageForDigit('1', {}, {})?.id).toBe('forside');
+    expect(pageForDigit('1', {}, undefined)?.id).toBe('forside');
+    expect(bareKeyShortcutsEnabled(undefined)).toBe(true);
+    expect(bareKeyShortcutsEnabled({ keyboardShortcuts: false })).toBe(false);
+  });
+
+  test('⌘K / Ctrl+K does not depend on the switch', () => {
+    // isPaletteShortcut takes no settings at all: it always opens the palette.
+    expect(isPaletteShortcut(key('k', { ctrlKey: true }))).toBe(true);
+  });
+});
+
+describe('extra pages and recent pages', () => {
+  test('Studiekort, Hjælp and Kontakt Lectio point at Lectio\'s own pages', () => {
+    expect(EXTRA_PAGES.map((page) => [page.id, page.path])).toEqual([
+      ['studiekort', 'digitaltStudiekort.aspx'],
+      ['hjaelp', 'help/mainhelp.aspx'],
+      ['kontakt', 'default.aspx?menu=kontakt'],
+    ]);
+    // They never take a number: digits stay the menu's pages.
+    expect([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => pageForDigit(String(n), {})?.id))
+      .not.toContain('studiekort');
+  });
+
+  test('locations map to page ids, query pages need their query', () => {
+    expect(pageIdForLocation('/lectio/94/forside.aspx')).toBe('forside');
+    expect(pageIdForLocation('/lectio/94/Forside.aspx', '?bl=lokaler')).toBe('lokaler');
+    expect(pageIdForLocation('/lectio/94/forside.aspx', '?bl=modulregnskaber')).toBe('modulregnskaber');
+    expect(pageIdForLocation('/lectio/94/forside.aspx', '?bl=noget-nyt')).toBeNull();
+    expect(pageIdForLocation('/lectio/94/SkemaNy.aspx', '?week=012027')).toBe('skema');
+    expect(pageIdForLocation('/lectio/681/subnav/fravaerelev_fravaersaarsager.aspx')).toBe('fravaer');
+    expect(pageIdForLocation('/lectio/94/digitaltStudiekort.aspx')).toBe('studiekort');
+    expect(pageIdForLocation('/lectio/94/help/mainhelp.aspx')).toBe('hjaelp');
+    expect(pageIdForLocation('/lectio/94/default.aspx', '?menu=kontakt')).toBe('kontakt');
+    expect(pageIdForLocation('/lectio/94/default.aspx', '?menu=hovedmenu')).toBeNull();
+    expect(pageIdForLocation('/lectio/94/aktivitet/aktivitetforside2.aspx')).toBeNull();
+    expect(pageIdForLocation('/somewhere/else')).toBeNull();
+  });
+
+  test('recent list: newest first, unique, bounded, unknown ids dropped', () => {
+    let list: string[] = [];
+    for (const id of ['skema', 'opgaver', 'skema', 'studiekort', 'nope', 'beskeder', 'lektier', 'fravaer']) {
+      list = pushRecentPage(list, id);
+    }
+    expect(list).toEqual(['fravaer', 'lektier', 'beskeder', 'studiekort', 'skema']);
+    expect(sanitizeRecentPages(['skema', 'skema', 3, null, 'x', 'opgaver'])).toEqual(['skema', 'opgaver']);
+    expect(sanitizeRecentPages('garbage')).toEqual([]);
+    expect(knownPagePath('kontakt')).toBe('default.aspx?menu=kontakt');
+    expect(knownPagePath('nope')).toBeNull();
+  });
+
+  test('empty query: actions first, then recent, then pages; recent rows never match a query', () => {
+    const entries = [
+      makeEntry({ key: 'page:skema', group: 'pages', title: 'Skema', suggested: true }),
+      makeEntry({ key: 'action:compose', group: 'actions', title: 'Ny besked', suggested: true }),
+      makeEntry({ key: 'action:settings', group: 'actions', title: 'Indstillinger', suggested: true }),
+      makeEntry({ key: 'action:studiekort', group: 'actions', title: 'Studiekort', suggested: true }),
+      makeEntry({ key: 'action:hjaelp', group: 'actions', title: 'Hjælp' }),
+      makeEntry({ key: 'recent:skema', group: 'recent', title: 'Skema', suggested: true, emptyOnly: true }),
+    ];
+    expect(rankEntries(entries, '').map((g) => [g.group, g.entries.map((e) => e.key)])).toEqual([
+      ['actions', ['action:compose', 'action:settings', 'action:studiekort']],
+      ['recent', ['recent:skema']],
+      ['pages', ['page:skema']],
+    ]);
+    expect(rankEntries(entries, 'skema').flatMap((g) => g.entries.map((e) => e.key))).toEqual(['page:skema']);
+    expect(rankEntries(entries, 'hjælp').flatMap((g) => g.entries.map((e) => e.key))).toEqual(['action:hjaelp']);
   });
 });

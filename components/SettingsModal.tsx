@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { FeatureToggle } from "@/components/settings/FeatureToggle";
+import { formatShortcut } from "@/lib/platform-keys";
 import { SettingsSection } from "@/components/settings/SettingsSection";
 import { HoldMappingEditor } from "@/components/settings/HoldMappingEditor";
 import { CalendarFeedCard } from "@/components/settings/CalendarFeedCard";
@@ -941,6 +942,20 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
                   })}
                 </div>
               </div>
+              <FeatureToggle
+                id="behavior-keyboard-shortcuts"
+                label={t('navShell.settingsRows.keyboardShortcutsLabel')}
+                description={t('navShell.settingsRows.keyboardShortcutsDescription', { shortcut: formatShortcut(['mod', 'K']) })}
+                enabled={settings.behavior?.keyboardShortcuts ?? true}
+                onChange={(v) => handleSettingChange('behavior', 'keyboardShortcuts', v)}
+              />
+              <FeatureToggle
+                id="behavior-feedback-button"
+                label={t('navShell.settingsRows.showFeedbackButtonLabel')}
+                description={t('navShell.settingsRows.showFeedbackButtonDescription')}
+                enabled={settings.behavior?.showFeedbackButton ?? true}
+                onChange={(v) => handleSettingChange('behavior', 'showFeedbackButton', v)}
+              />
               <FeatureToggle
                 id="behavior-lastschool"
                 label={t('settings.advanced.lastSchoolLabel')}

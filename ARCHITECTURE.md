@@ -40,7 +40,7 @@ betterlectio/
 │   ├── hide-flash.content.ts # FOUC prevention + CSS layer wrapping
 │   ├── elevfeedback-frame.content.ts # document_start chrome strip for Elevfeedback editor iframe
 │   ├── session-renew.content.ts # Session dialogs + renewal; draft-aware expiry reload
-│   ├── redirect-forside.content.ts # Redirects default.aspx to forside.aspx
+│   ├── redirect-forside.content.ts # Redirects bare default.aspx to forside.aspx (query-bearing Hovedmenu/Kontakt stay; lib/forside-redirect.ts)
 │   └── background.ts         # Background service worker
 ├── components/               # UI components (AppSidebar, FindSkemaPage, etc.)
 │   └── ui/                   # shadcn/ui components (20+)
@@ -123,7 +123,7 @@ Legacy: `verify-lectio-auth` (extension QR, camelCase response) and `token-for-a
 
 Lectio session-loss tracking is deliberately conservative: only a real `login.aspx` navigation/document or the explicit logout flow is definitive. The absence of `.ls-master-header` is never sufficient because print, embedded, error, and alternate Lectio pages can omit it while the session remains valid.
 
-**Absence metrics:** `lib/fravaer-parse.ts` treats Lectio's `Periode`, `Opgjort`, and `For året` values as distinct metrics for both ordinary and written absence. It supports compact and expanded tables by semantic headers/group colspans and reads the tooltip when a metric is not visible; the visible summary island overrides the assessed headline. Registration and missing-reason rows are merged by stable registration ID so the missing subset is never counted twice. `FravaerPage.tsx` labels all three time scopes explicitly and uses `Opgjort` as the primary value.
+**Absence metrics:** `lib/fravaer-parse.ts` treats Lectio's `Periode`, `Opgjort`, and `For året` values as distinct metrics for both ordinary and written absence. It supports compact and expanded tables by semantic headers/group colspans and reads the tooltip when a metric is not visible; the visible summary island overrides the assessed headline. Registration and missing-reason rows are merged by stable registration ID so the missing subset is never counted twice. `FravaerPage.tsx` labels all three time scopes explicitly and uses `Opgjort` as the primary value. Lectio's own Oversigt view options (Vis detaljer, Kun dette skoleår, Vis alle uger) and the week dot overview are offered through the same Oversigt postback as the period picker. Giving one cause to several registrations is a strictly sequential loop over the single-registration save (`lib/fravaer-batch.ts`), stopping at the first unknown outcome; remote key `fravaer-multi` hides it.
 
 **Storage bucket** `profile-pictures`: public and reserved for approved, normalized custom portraits under immutable `custom/{schoolId}/{studentId}/{submissionId}.jpg` paths. Ordinary Lectio portraits are never copied here.
 Public object URLs work through the bucket's public setting; `storage.objects` has no broad public CRUD/listing policy. Profile-picture writes are service-role-only.

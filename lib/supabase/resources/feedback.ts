@@ -1,6 +1,7 @@
 import { sendRpc, sendStorageUpload } from '../client';
 import { getDistinctId } from '@/lib/posthog';
 import { safeGetManifest } from '@/lib/safe-runtime';
+import { FEEDBACK_MAX_IMAGE_COUNT } from '@/lib/feedback-image';
 
 export type FeedbackCategory = 'bug' | 'idea' | 'other';
 
@@ -11,18 +12,33 @@ export type FeedbackSubmitInput = {
   message: string;
   browserInfo?: string;
   lectioVersion?: string;
-  screenshot?: {
-    /** Base64 without data: prefix */
-    base64: string;
-    mimeType: string;
-    byteSize: number;
-    width?: number;
-    height?: number;
-  } | null;
+  /** Single image (older callers). Merged in front of `images`. */
+  screenshot?: FeedbackImageUpload | null;
+  /** Up to FEEDBACK_MAX_IMAGES images; each becomes its own feedback_attachments row. */
+  images?: FeedbackImageUpload[];
 };
 
+export type FeedbackImageUpload = {
+  /** Base64 without data: prefix */
+  base64: string;
+  mimeType: string;
+  byteSize: number;
+  width?: number;
+  height?: number;
+};
+
+/** Images per ticket from the extension (the database caps a ticket at 5 rows). */
+export const FEEDBACK_MAX_IMAGES = FEEDBACK_MAX_IMAGE_COUNT;
+
 export type FeedbackSubmitResult =
-  | { ok: true; feedbackId: string; attachmentError?: string }
+  | {
+      ok: true;
+      feedbackId: string;
+      /** First failure, when at least one image did not attach. */
+      attachmentError?: string;
+      attachedCount?: number;
+      failedCount?: number;
+    }
   | { ok: false; error: string };
 
 export type MyFeedbackItem = {
@@ -125,56 +141,95 @@ export async function submitFeedback(
     return { ok: false, error: 'No feedback id returned' };
   }
 
-  const shot = input.screenshot;
-  if (shot?.base64) {
-    const mime = shot.mimeType || 'image/jpeg';
-    const ext = mime.includes('png')
-      ? 'png'
-      : mime.includes('webp')
-        ? 'webp'
-        : 'jpg';
-    // Normalize content-type — some browsers report image/jpg
-    const contentType =
-      mime === 'image/jpg' || (!mime.startsWith('image/') && ext === 'jpg')
-        ? 'image/jpeg'
-        : mime;
-    const path = `${input.schoolId}/${input.studentId}/${feedbackId}/${crypto.randomUUID()}.${ext}`;
-    const upload = await sendStorageUpload({
-      bucket: 'feedback-attachments',
-      path,
-      dataBase64: shot.base64,
-      contentType,
-    });
-    if (!upload.ok) {
-      console.warn('[feedback] screenshot upload failed:', upload.error);
-      return {
-        ok: true,
-        feedbackId,
-        attachmentError: upload.error || 'Screenshot upload failed',
-      };
-    }
+  const images = [input.screenshot, ...(input.images ?? [])]
+    .filter((image): image is FeedbackImageUpload => Boolean(image?.base64));
+  if (images.length === 0) return { ok: true, feedbackId };
 
-    const reg = await sendRpc('register_feedback_attachment', {
-      p_feedback_id: feedbackId,
-      p_kind: 'screenshot',
-      p_storage_path: path,
-      p_mime_type: contentType,
-      p_byte_size: shot.byteSize,
-      p_width: shot.width ?? null,
-      p_height: shot.height ?? null,
-    });
-    if (!reg.ok) {
-      console.warn(
-        '[feedback] register_feedback_attachment failed:',
-        reg.error,
-      );
-      return {
-        ok: true,
-        feedbackId,
-        attachmentError: reg.error || 'Could not register screenshot',
-      };
-    }
+  const attached = await attachFeedbackImages(
+    { schoolId: input.schoolId, studentId: input.studentId, feedbackId },
+    images,
+  );
+  return attached.failedCount
+    ? { ok: true, feedbackId, attachmentError: attached.firstError, attachedCount: attached.attachedCount, failedCount: attached.failedCount }
+    : { ok: true, feedbackId, attachedCount: attached.attachedCount, failedCount: 0 };
+}
+
+export type FeedbackAttachDeps = {
+  upload: typeof sendStorageUpload;
+  rpc: typeof sendRpc;
+  newId: () => string;
+};
+
+const defaultAttachDeps: FeedbackAttachDeps = {
+  upload: sendStorageUpload,
+  rpc: sendRpc,
+  newId: () => crypto.randomUUID(),
+};
+
+/**
+ * Upload each image and register it as its own `feedback_attachments` row
+ * (`register_feedback_attachment`, which already allows several rows per
+ * ticket), one after the other, at most FEEDBACK_MAX_IMAGES. A failed image
+ * never undoes the ticket or the other images.
+ */
+export async function attachFeedbackImages(
+  target: { schoolId: number; studentId: string; feedbackId: string },
+  images: readonly FeedbackImageUpload[],
+  deps: FeedbackAttachDeps = defaultAttachDeps,
+): Promise<{ attachedCount: number; failedCount: number; firstError?: string }> {
+  let attachedCount = 0;
+  let firstError: string | undefined;
+  const list = images.filter((image) => Boolean(image?.base64)).slice(0, FEEDBACK_MAX_IMAGES);
+  for (const image of list) {
+    const error = await attachOne(target, image, deps);
+    if (error) firstError ??= error;
+    else attachedCount += 1;
+  }
+  return { attachedCount, failedCount: list.length - attachedCount, firstError };
+}
+
+/** Upload one image and register it; returns an error message or null. */
+async function attachOne(
+  target: { schoolId: number; studentId: string; feedbackId: string },
+  shot: FeedbackImageUpload,
+  deps: FeedbackAttachDeps,
+): Promise<string | null> {
+  const mime = shot.mimeType || 'image/jpeg';
+  const ext = mime.includes('png')
+    ? 'png'
+    : mime.includes('webp')
+      ? 'webp'
+      : 'jpg';
+  // Normalize content-type — some browsers report image/jpg
+  const contentType =
+    mime === 'image/jpg' || (!mime.startsWith('image/') && ext === 'jpg')
+      ? 'image/jpeg'
+      : mime;
+  // The RPC requires the {school}/{student}/{feedback}/ prefix.
+  const path = `${target.schoolId}/${target.studentId}/${target.feedbackId}/${deps.newId()}.${ext}`;
+  const upload = await deps.upload({
+    bucket: 'feedback-attachments',
+    path,
+    dataBase64: shot.base64,
+    contentType,
+  });
+  if (!upload.ok) {
+    console.warn('[feedback] screenshot upload failed:', upload.error);
+    return upload.error || 'Screenshot upload failed';
   }
 
-  return { ok: true, feedbackId };
+  const reg = await deps.rpc('register_feedback_attachment', {
+    p_feedback_id: target.feedbackId,
+    p_kind: 'screenshot',
+    p_storage_path: path,
+    p_mime_type: contentType,
+    p_byte_size: shot.byteSize,
+    p_width: shot.width ?? null,
+    p_height: shot.height ?? null,
+  });
+  if (!reg.ok) {
+    console.warn('[feedback] register_feedback_attachment failed:', reg.error);
+    return reg.error || 'Could not register screenshot';
+  }
+  return null;
 }
