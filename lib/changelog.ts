@@ -37,65 +37,131 @@ export interface ChangelogEntry {
 export const CHANGELOG: ChangelogEntry[] = [
   {
     version: '0.0.51',
-    date: '2026-12-14',
+    date: '2026-12-19',
     da: {
-      title: 'Skema, beskeder og genveje',
+      title: 'Nye Beskeder og meget mere',
       groups: [
+        {
+          title: 'Beskeder',
+          items: [
+            'Beskeder er bygget om: skriv nye beskeder, svar, vedhæft filer og skift mappe uden at forlade siden',
+            'Det, du skriver, gemmes automatisk, og med "Gem kladde" kan du finde beskeden igen under Kladder',
+            'Slå lyd fra på tråde, og fastgør de vigtige øverst',
+            'Søg efter lærere på initialer, og find dine favoritter og seneste modtagere hurtigt',
+            'Skabeloner: gem tekster, du skriver tit, og indsæt dem med ét klik',
+          ],
+        },
         {
           title: 'Skema',
           items: [
+            'Klik på ugenummeret for at hoppe til en hvilken som helst uge, eller skift uge med ← og → (T går til i dag)',
+            'I timens popup kan du markere lektien som lavet, åbne spørgeskemaer og se videoer, billeder og filer',
             'Sammenlign dit skema med en vens eller en lærers og se, hvornår I begge har fri',
-            'Mellemtimer vises direkte i skemaet',
-            'Skjul hold, du ikke går på, så skemaet kun viser dine egne timer',
-            'Arbejdsbyrde: en bjælke over hver dag viser, hvor meget elevtid der skal afleveres',
-            'Se hvornår du starter og slutter næste skoledag, i skemaet og på forsiden',
+            'Mellemtimer vises i skemaet, og du kan skjule hold, du ikke går på',
+            'En bjælke over hver dag viser, hvor meget elevtid der skal afleveres',
           ],
         },
         {
-          title: 'Notifikationer og beskeder',
+          title: 'Opgaver',
           items: [
+            'Ny kalendervisning, så du kan se dine afleveringer måned for måned',
+            'Lige efter dem, der mangler, kommer denne uge og de næste uger. Ældre uger ligger under "Tidligere uger"',
+            'Se hvor mange opgaver hvert fag har, og få en nedtælling det sidste døgn før fristen',
+            'Opgavefravær vises nu også på afleverede opgaver, fx hvis du har afleveret for sent',
+            'Skjul afleverede opgaver på forsidens Opgaver-kort',
+          ],
+        },
+        {
+          title: 'Fravær',
+          items: [
+            'Giv den samme årsag til flere fravær på én gang',
+            'Brug Lectios egne valg: Vis detaljer, Kun dette skoleår og Vis alle uger, og se dit fravær uge for uge',
+            'Når du vælger en periode, viser tallene nu faktisk den periode',
+            'Modulregnskaber viser de rigtige tal i stedet for 100 % afvigelse på alle fag',
+          ],
+        },
+        {
+          title: 'Forside og menu',
+          items: [
+            'Nyt kort på forsiden, "Brug for dig": manglende fraværsårsager, afleveringer og lektier samlet ét sted',
+            'Søg…-knappen i menuen finder sider, opgaver, beskeder, personer, hold og lokaler (Ctrl K / ⌘K)',
+            'Hjælp, Studiekort og Kontakt Lectio ligger i menuen, og du kan sende feedback med op til 3 billeder',
+            'Knappen i browserens værktøjslinje viser din næste time og åbner den Lectio-fane, du allerede har åben (Chrome og Edge)',
             'Nye notifikationer: lektier til i morgen, nyt fravær og timer, der kommer tilbage på skemaet',
-            'Skabeloner til beskeder: gem tekster, du skriver tit, og indsæt dem med ét klik',
-            'Fastgør vigtige beskedtråde øverst på listen',
           ],
         },
         {
-          title: 'Hurtigere rundt',
+          title: 'Også nyt og rettet',
           items: [
-            'Tryk ⌘K / Ctrl+K for at søge efter sider, opgaver, beskeder, personer, hold og lokaler',
-            'Indstillinger er delt op i kategorier og kan søges i',
-            'En kort rundvisning for nye brugere, som du kan starte igen fra Indstillinger',
+            'Dokumenter: upload filer og lav mapper, også i en tom mappe, og søg kun i den mappe, du står i',
+            'Vælger du en farve til et fag, slås Fagfarver til, så farven faktisk vises i skemaet',
+            'Lokaler viser, hvor længe hvert lokale er ledigt, og personkort viser, hvor personen er lige nu',
+            'Find Skema viser nu også grundforløbsklasser (fx 1g3), og holdsider har Lectios faner som Aktiviteter og Studieplan',
+            'Bedre kontrast i Beskeder, også i mørkt tema',
           ],
         },
       ],
     },
     en: {
-      title: 'Timetable, messages and shortcuts',
+      title: 'New Messages and much more',
       groups: [
+        {
+          title: 'Messages',
+          items: [
+            'Messages are rebuilt: write new messages, reply, attach files and switch folders without leaving the page',
+            'What you type is saved automatically, and with "Save draft" you can find the message again under Drafts',
+            'Mute threads, and pin the important ones to the top',
+            'Search for teachers by their initials, and quickly find your favourites and recent recipients',
+            'Templates: save texts you write often and insert them with one click',
+          ],
+        },
         {
           title: 'Timetable',
           items: [
+            'Click the week number to jump to any week, or switch weeks with ← and → (T goes to today)',
+            'In the lesson popup you can mark the homework as done, open questionnaires and see videos, images and files',
             "Compare your timetable with a friend's or a teacher's and see when you are both free",
-            'Free periods are shown right in the timetable',
-            "Hide classes you don't attend, so the timetable only shows your own lessons",
-            'Workload: a bar above each day shows how much student time is due',
-            'See when you start and finish the next school day, in the timetable and on the front page',
+            "Free periods are shown in the timetable, and you can hide classes you don't attend",
+            'A bar above each day shows how much student time is due',
           ],
         },
         {
-          title: 'Notifications and messages',
+          title: 'Assignments',
           items: [
+            'New calendar view, so you can see your hand-ins month by month',
+            'Right after the missing ones come this week and the next weeks. Older weeks are under "Earlier weeks"',
+            'See how many assignments each subject has, and get a countdown in the last 24 hours before the deadline',
+            'Assignment absence now also shows on handed-in assignments, for example when you handed in late',
+            "Hide handed-in assignments on the front page's Assignments card",
+          ],
+        },
+        {
+          title: 'Absence',
+          items: [
+            'Give the same reason for several absences at once',
+            "Use Lectio's own options: Show details, This school year only and Show all weeks, and see your absence week by week",
+            'When you pick a period, the numbers now actually show that period',
+            'Module accounts show the right numbers instead of 100 % deviation for every subject',
+          ],
+        },
+        {
+          title: 'Front page and menu',
+          items: [
+            'New card on the front page, "Needs you": missing absence reasons, hand-ins and homework in one place',
+            'The Search… button in the menu finds pages, assignments, messages, people, classes and rooms (Ctrl K / ⌘K)',
+            'Help, Student card and Contact Lectio are in the menu, and you can send feedback with up to 3 images',
+            "The button in your browser's toolbar shows your next lesson and opens the Lectio tab you already have open (Chrome and Edge)",
             'New notifications: homework for tomorrow, new absence and lessons that are back on the timetable',
-            'Message templates: save texts you write often and insert them with one click',
-            'Pin important message threads to the top of the list',
           ],
         },
         {
-          title: 'Get around faster',
+          title: 'Also new and fixed',
           items: [
-            'Press ⌘K / Ctrl+K to search pages, assignments, messages, people, classes and rooms',
-            'Settings are split into categories and can be searched',
-            'A short tour for new users, which you can restart from Settings',
+            'Documents: upload files and create folders, even in an empty folder, and search only the folder you are in',
+            'Picking a colour for a subject turns on Subject colors, so the colour actually shows in the timetable',
+            'Rooms shows how long each room is free, and person cards show where the person is right now',
+            "Find Schedule now also lists foundation-course classes (e.g. 1g3), and class pages have Lectio's tabs like Activities and Study plan",
+            'Better contrast in Messages, also in dark mode',
           ],
         },
       ],
