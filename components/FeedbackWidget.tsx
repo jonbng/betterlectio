@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "preact/compat";
 import {
   Bug,
@@ -138,6 +138,7 @@ export function FeedbackWidget({
   const [unreadCount, setUnreadCount] = useState(0);
   const { health } = useExtensionHealth();
 
+  const host = useFeedbackHost();
   const rootRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -408,7 +409,9 @@ export function FeedbackWidget({
   const widget = (
     <div
       ref={rootRef}
-      data-bl-feedback-root
+      // Beskeder leaves room for the floating button when this is present.
+      data-bl-feedback-root={showButton ? "" : undefined}
+      data-bl-feedback-widget
       className="pointer-events-none fixed bottom-5 right-5 z-[2147483000] flex flex-col items-end gap-3"
       onPaste={onPaste as any}
       onKeyDown={(e: any) => {
@@ -782,7 +785,27 @@ export function FeedbackWidget({
     </div>
   );
 
-  // Portal into #il-root so Tailwind/token styles apply
-  const portalTarget = document.getElementById("il-root") || document.body;
-  return createPortal(widget, portalTarget);
+  if (!host) return null;
+  return createPortal(widget, host);
+}
+
+/**
+ * The widget's own element at the END of #il-root (inside it so Tailwind and
+ * the theme tokens apply). Portalling straight into #il-root put the floating
+ * button before the navigation in the DOM, so it, not "Spring til indhold",
+ * was the first thing Tab reached.
+ */
+function useFeedbackHost(): HTMLElement | null {
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const parent = document.getElementById("il-root") || document.body;
+    const el = document.createElement("div");
+    el.setAttribute("data-bl-feedback-host", "");
+    parent.appendChild(el);
+    setHost(el);
+    return () => {
+      el.remove();
+    };
+  }, []);
+  return host;
 }

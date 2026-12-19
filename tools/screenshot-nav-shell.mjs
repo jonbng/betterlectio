@@ -266,8 +266,8 @@ try {
   check('Rail keeps navigation visible', navVisible);
   await tab.locator('[data-slot="sidebar-container"] a[href$="/skemany.aspx" i]').hover();
   await tab.waitForTimeout(300);
-  const tip = await tab.locator('[data-slot="tooltip-content"]').first().innerText({ timeout: 2000 }).catch(() => '');
-  const tipState = await tab.locator('[data-slot="sidebar-container"] a[href$="/skemany.aspx" i]').evaluate((el) => `trigger ${el.getAttribute('data-state')}, ${document.querySelectorAll('[data-slot="tooltip-content"]').length} tooltip(s)`);
+  const tip = await tab.locator('[data-slot="sidebar-rail-tooltip"]').first().innerText({ timeout: 2000 }).catch(() => '');
+  const tipState = await tab.locator('[data-slot="sidebar-container"] a[href$="/skemany.aspx" i]').evaluate((el) => `${document.querySelectorAll('[data-slot="sidebar-rail-tooltip"]').length} tooltip(s)`);
   check('Rail icons have tooltips with page names', tip.includes('Skema'), `${tip || '(none)'}; ${tipState}`);
   await shot(tab, 'rail-800-tooltip.png');
   await tab.locator('button[aria-label="Fold menuen ud"]').click();
