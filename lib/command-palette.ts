@@ -5,9 +5,12 @@
 import { fuzzyMatch, normalizeString } from '@/lib/fuzzy-search';
 import { getFindSkemaTypeKeyFromId } from '@/lib/findskema-types';
 
-export type PaletteGroup = 'pages' | 'assignments' | 'threads' | 'holds' | 'people' | 'rooms' | 'classes';
+export type PaletteGroup = 'actions' | 'recent' | 'pages' | 'assignments' | 'threads' | 'holds' | 'people' | 'rooms' | 'classes';
 
-export const GROUP_ORDER: readonly PaletteGroup[] = ['pages', 'assignments', 'threads', 'holds', 'people', 'rooms', 'classes'];
+export const GROUP_ORDER: readonly PaletteGroup[] = ['actions', 'recent', 'pages', 'assignments', 'threads', 'holds', 'people', 'rooms', 'classes'];
+
+/** Groups that keep their given order while nothing is typed. */
+const ORDERED_WHEN_EMPTY: ReadonlySet<PaletteGroup> = new Set(['actions', 'recent', 'pages']);
 
 export interface PaletteEntry {
   /** Unique across the palette, e.g. `page:skema`, `person:S123`. */
@@ -26,6 +29,8 @@ export interface PaletteEntry {
   hint?: string;
   /** Shown when the query is empty. */
   suggested?: boolean;
+  /** Only shown while nothing is typed (e.g. "recent" rows duplicating a page). */
+  emptyOnly?: boolean;
   /** Higher sorts first among equal matches (pinned, soon due…). */
   boost?: number;
   /** Normalized title + subtitle + keywords. */
@@ -75,12 +80,95 @@ export function visibleMainPages(sidebar: Partial<Record<SidebarSettingKey, bool
   return MAIN_PAGES.filter((page) => sidebar?.[page.settingKey] !== false);
 }
 
+/**
+ * Bare-key shortcuts (1–9 here, ←/→/T in the schedule) follow
+ * `behavior.keyboardShortcuts` (WCAG 2.1.4). Missing = on. ⌘K / Ctrl+K is a
+ * modified key and is never affected.
+ */
+export function bareKeyShortcutsEnabled(behavior: { keyboardShortcuts?: boolean } | undefined): boolean {
+  return behavior?.keyboardShortcuts !== false;
+}
+
 export function pageForDigit(
   digit: string,
   sidebar: Partial<Record<SidebarSettingKey, boolean>> | undefined,
+  behavior?: { keyboardShortcuts?: boolean },
 ): MainPage | null {
+  if (!bareKeyShortcutsEnabled(behavior)) return null;
   if (!/^[1-9]$/.test(digit)) return null;
   return visibleMainPages(sidebar)[Number(digit) - 1] ?? null;
+}
+
+// ── Extra pages (user menu, not numbered) ──────────────────────────────
+
+export interface ExtraPage {
+  id: 'studiekort' | 'hjaelp' | 'kontakt';
+  /** Path after /lectio/<school>/ */
+  path: string;
+  keywords: string;
+}
+
+/** Lectio pages from the user menu: in the palette and in "recent", never in 1–9. */
+export const EXTRA_PAGES: readonly ExtraPage[] = [
+  { id: 'studiekort', path: 'digitaltStudiekort.aspx', keywords: 'student card studiekort id kort qr rabat legitimation' },
+  { id: 'hjaelp', path: 'help/mainhelp.aspx', keywords: 'help hjælp vejledning manual lectio' },
+  { id: 'kontakt', path: 'default.aspx?menu=kontakt', keywords: 'contact kontakt lectio fejlmelding support hovedmenu' },
+];
+
+// ── Recent pages ───────────────────────────────────────────────────────
+
+export const RECENT_PAGES_LIMIT = 5;
+
+type KnownPage = { id: string; path: string };
+
+function knownPages(): KnownPage[] {
+  return [...MAIN_PAGES, ...EXTRA_PAGES];
+}
+
+/**
+ * Which known page a URL is, by path after /lectio/<school>/ (case-insensitive)
+ * and, for pages whose path carries a query (`forside.aspx?bl=lokaler`,
+ * `default.aspx?menu=kontakt`), the same query values. `forside.aspx` with a
+ * `bl` overlay is that overlay, never Forside.
+ */
+export function pageIdForLocation(pathname: string, search = ''): string | null {
+  const rest = pathname.match(/^\/lectio\/\d+\/(.+)$/i)?.[1]?.toLowerCase();
+  if (!rest) return null;
+  const params = new URLSearchParams(search);
+  for (const page of knownPages()) {
+    const [pagePath, pageQuery = ''] = page.path.toLowerCase().split('?');
+    if (pagePath !== rest) continue;
+    const wanted = new URLSearchParams(pageQuery);
+    if (!pageQuery) {
+      if (pagePath === 'forside.aspx' && params.get('bl')) continue;
+      if (pagePath === 'default.aspx' && params.get('menu')) continue;
+      return page.id;
+    }
+    if ([...wanted].every(([key, value]) => (params.get(key) ?? '').toLowerCase() === value)) return page.id;
+  }
+  return null;
+}
+
+/** Most recent first, no duplicates, unknown ids dropped. */
+export function pushRecentPage(list: readonly unknown[], id: string, limit = RECENT_PAGES_LIMIT): string[] {
+  const valid = new Set(knownPages().map((page) => page.id));
+  if (!valid.has(id)) return sanitizeRecentPages(list, limit);
+  return [id, ...sanitizeRecentPages(list, limit).filter((entry) => entry !== id)].slice(0, limit);
+}
+
+export function sanitizeRecentPages(list: unknown, limit = RECENT_PAGES_LIMIT): string[] {
+  if (!Array.isArray(list)) return [];
+  const valid = new Set(knownPages().map((page) => page.id));
+  const out: string[] = [];
+  for (const entry of list) {
+    if (typeof entry === 'string' && valid.has(entry) && !out.includes(entry)) out.push(entry);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+export function knownPagePath(id: string): string | null {
+  return knownPages().find((page) => page.id === id)?.path ?? null;
 }
 
 // ── Keyboard guard for bare-key shortcuts ──────────────────────────────
@@ -134,6 +222,7 @@ const TOTAL_LIMIT = 40;
 export function scoreEntry(entry: PaletteEntry, query: string): number | null {
   const normalized = normalizeString(query);
   if (!normalized) return entry.suggested ? 100 + (entry.boost ?? 0) : null;
+  if (entry.emptyOnly) return null;
   const terms = normalized.split(' ');
   const text = entry.searchText;
   const boost = entry.boost ?? 0;
@@ -172,8 +261,9 @@ export function rankEntries(entries: readonly PaletteEntry[], query: string): Ra
   for (const group of GROUP_ORDER) {
     const list = scored.get(group);
     if (!list?.length || total >= TOTAL_LIMIT) continue;
-    // Pages keep menu order when nothing is typed (that is what the digits use).
-    const sorted = !query.trim() && group === 'pages' ? list : [...list].sort((a, b) => b.score - a.score);
+    // Actions, recent and pages keep their order when nothing is typed (the
+    // digits follow the menu order).
+    const sorted = !query.trim() && ORDERED_WHEN_EMPTY.has(group) ? list : [...list].sort((a, b) => b.score - a.score);
     const take = sorted.slice(0, Math.min(group === 'pages' && !query.trim() ? 9 : GROUP_LIMIT, TOTAL_LIMIT - total));
     total += take.length;
     out.push({ group, entries: take.map((item) => item.entry) });
