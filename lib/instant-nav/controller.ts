@@ -47,13 +47,17 @@ import {
   type PageSnapshot,
 } from './snapshot-cache';
 import { isUnavailableFetch, type OfflineReason } from '@/lib/offline-copy/policy';
+import { isLectioLoggedOut, sessionProbeOutcome, type SessionProbeOutcome } from '@/lib/lectio-fetch';
 
 export type InstantNavOutcome = 'success' | 'fallback';
 
 export interface InstantNavMetric {
   page: InstantTargetPage;
   outcome: InstantNavOutcome;
-  reason?: FetchedPageProblem | 'network' | 'swap_error' | 'inject_timeout' | 'offline_copy';
+  /** `logged_out`: a network error that the queue's probe found to be a login bounce. */
+  reason?: FetchedPageProblem | 'network' | 'logged_out' | 'swap_error' | 'inject_timeout' | 'offline_copy';
+  /** Set when the fetch failed with a network error and the queue classified it (`lectioFetch` probe). */
+  probeOutcome?: SessionProbeOutcome;
   mode: 'push' | 'pop';
   /** Click → real page swapped in and injector started. */
   durationMs: number;
@@ -289,7 +293,7 @@ export class InstantNavigation {
 
     let committed = false; // DOM/history already changed for this navigation
     let firstPaintMs = 0;
-    const fail = async (reason: InstantNavMetric['reason'], status?: number) => {
+    const fail = async (reason: InstantNavMetric['reason'], status?: number, probeOutcome?: SessionProbeOutcome) => {
       if (token !== this.token) return;
       if (isUnavailableFetch({ networkError: reason === 'network', status: reason === 'http_error' ? status : null })) {
         const shown = await this.showLastGood(route, mode, committed, id);
@@ -297,7 +301,7 @@ export class InstantNavigation {
         if (shown) {
           this.hideProgress();
           this.deps.onMetric({
-            page, outcome: 'fallback', reason: 'offline_copy', mode,
+            page, outcome: 'fallback', reason: 'offline_copy', probeOutcome, mode,
             durationMs: performance.now() - t0, firstPaintMs: performance.now() - t0,
             snapshotHit: Boolean(snapshot), prefetchHit: reused,
           });
@@ -306,11 +310,12 @@ export class InstantNavigation {
       }
       this.hideProgress();
       this.deps.onMetric({
-        page, outcome: 'fallback', reason, mode,
+        page, outcome: 'fallback', reason, probeOutcome, mode,
         durationMs: performance.now() - t0, firstPaintMs,
         snapshotHit: Boolean(snapshot), prefetchHit: reused,
       });
-      if (reason === 'login' || reason === 'identity_changed') {
+      // Logged out: no offline copy; the real navigation shows Lectio's login.
+      if (reason === 'login' || reason === 'logged_out' || reason === 'identity_changed') {
         this.cache.clear();
         this.fetcher.pausePrefetch();
       }
@@ -336,8 +341,9 @@ export class InstantNavigation {
     let fetched: FetchedPage;
     try {
       fetched = await promise;
-    } catch {
-      return fail('network');
+    } catch (err) {
+      // lectioFetch already told a login bounce apart from being offline.
+      return fail(isLectioLoggedOut(err) ? 'logged_out' : 'network', undefined, sessionProbeOutcome(err));
     }
     if (token !== this.token) return;
 

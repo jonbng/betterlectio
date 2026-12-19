@@ -8,13 +8,21 @@
 // prefetch, sidebar probes, opgaver cache, notifications, calendar sync,
 // instant-nav prefetch), so all of them now go through here:
 //
-// - strictly serial: one Lectio request (or hidden-iframe postback, via
-//   `lectioExclusive`) in flight per tab, across all isolated-world content
-//   scripts (the queue is a `globalThis` singleton);
+// - strictly serial sends: one Lectio request (or hidden-iframe postback, via
+//   `lectioExclusive`) between "sent" and "response headers arrived" per tab,
+//   across all isolated-world content scripts (the queue is a `globalThis`
+//   singleton), with at least `MIN_START_GAP_MS` between two starts;
+// - the slot is released as soon as the headers are in (the rotated key is a
+//   Set-Cookie header, so the browser has stored it by then); the body is
+//   read outside the slot, so a large attachment never blocks page loads;
+// - while the session may be stale (`isSessionKnownAlive()` is false), the
+//   send-until-headers step also holds the cross-tab Web Lock from
+//   `lib/session-lock.ts`, so two stale tabs never present the same key;
 // - priority lanes: `user` (the user just asked for it) > `page` (data the
 //   current page shows) > `background` (caches, sync, polling, prefetch);
-// - background work starts only after the page's own load has settled, and
-//   is refused while Lectio's `LastAuthenticatedPageLoad2` cookie says the
+// - background work starts only after the page's own load has settled, only
+//   once every earlier body has been checked for a login page, and is
+//   refused while Lectio's `LastAuthenticatedPageLoad2` cookie says the
 //   session may be stale;
 // - identical in-flight GETs are deduped, and successful GETs land in a
 //   short-TTL shared cache (notifications and calendar sync share SkemaNy
@@ -23,11 +31,18 @@
 //   `redirect: 'manual'`, and any redirect/login answer pauses the
 //   background lane until the next authenticated page load;
 // - a request that was sent is never aborted (its Set-Cookie must land): a
-//   caller abort or timeout only stops waiting for it, and the slot stays
-//   held until the response headers (and so any rotated cookie) arrived;
+//   caller abort or timeout only stops waiting for it, and the slot (and the
+//   cross-tab lock) stays held until the response headers arrived;
+// - a network error (`TypeError`) on the user/page lane is told apart from
+//   being logged out: with the browser online, one queued forside GET with
+//   `redirect: 'manual'` decides. A redirect there means logged out
+//   (`LectioLoggedOutError`, background paused); anything else is offline
+//   (`LectioNetworkError`, still a `TypeError`);
 // - Lectio-hosted images our UI renders go through `lectioImageSrc`: loaded
 //   directly only while the session is known alive (no autologin can
 //   happen), otherwise fetched through the queue as blob URLs, one at a time.
+
+import { getNavigatorLocks, withSessionLock, type LockManagerLike } from './session-lock';
 
 export type LectioLane = 'user' | 'page' | 'background';
 
@@ -58,6 +73,11 @@ export const PAGE_SETTLE_DELAY_MS = 1_500;
  * arrive, up to this cap (a hung connection must not wedge the tab forever).
  */
 export const MAX_HEADER_HOLD_MS = 120_000;
+/** Minimum time between two request starts in one tab. */
+export const MIN_START_GAP_MS = 60;
+/** A logged-out/offline probe answer is reused for this long. */
+export const PROBE_REUSE_MS = 5_000;
+const MAX_LOGIN_SNIFF_BYTES = 400_000;
 const MAX_IMAGE_BLOBS = 300;
 const MAX_CACHE_ENTRIES = 16;
 const MAX_CACHE_BODY_BYTES = 2 * 1024 * 1024;
@@ -74,6 +94,102 @@ export class LectioRequestTimeoutError extends Error {
   constructor() {
     super('Lectio request timed out');
     this.name = 'TimeoutError';
+  }
+}
+
+/**
+ * What the logged-out/offline probe found after a network error:
+ * - `logged_out`: the forside GET answered with a redirect (or the login page);
+ * - `known_logged_out`: no probe, Lectio already answered with its login page
+ *   on this page (another request would only present the key again);
+ * - `browser_offline`: no probe, `navigator.onLine` is false;
+ * - `reachable`: forside answered normally, so the failure was transient;
+ * - `http_error`: forside answered with another status (e.g. 5xx);
+ * - `network_error` / `timeout`: the probe failed too;
+ * - `no_probe`: no school id in the page URL, so nothing to probe.
+ */
+export type SessionProbeOutcome =
+  | 'logged_out'
+  | 'known_logged_out'
+  | 'browser_offline'
+  | 'reachable'
+  | 'http_error'
+  | 'network_error'
+  | 'timeout'
+  | 'no_probe';
+
+/**
+ * The user's Lectio session is logged out. Thrown by `lectioFetch` on the
+ * user/page lane when a network error turned out to be a login bounce (a
+ * cross-origin login redirect fails as a `TypeError`), and by the QR mint
+ * (`lib/profil-parser.ts`) when its page is the login page. Callers treat it
+ * like a login answer: stop, and let a real navigation show Lectio's login.
+ */
+export class LectioLoggedOutError extends Error {
+  constructor(public readonly probeOutcome?: SessionProbeOutcome) {
+    super('Lectio session is logged out');
+    this.name = 'LectioLoggedOutError';
+  }
+}
+
+/**
+ * A network error that the probe classified as offline/transient. It is a
+ * `TypeError` with the browser's original message, so every existing
+ * network-error check (offline copy, telemetry noise filters) still matches.
+ */
+export class LectioNetworkError extends TypeError {
+  constructor(
+    public readonly original: unknown,
+    public readonly probeOutcome: SessionProbeOutcome,
+  ) {
+    super(original instanceof Error ? original.message : 'Failed to fetch');
+    this.name = 'TypeError';
+  }
+}
+
+export function isLectioLoggedOut(error: unknown): error is LectioLoggedOutError {
+  return error instanceof LectioLoggedOutError
+    || (error as { name?: string } | null)?.name === 'LectioLoggedOutError';
+}
+
+/** The probe outcome carried by a `lectioFetch` error, if it ran one. */
+export function sessionProbeOutcome(error: unknown): SessionProbeOutcome | undefined {
+  if (error instanceof LectioLoggedOutError || error instanceof LectioNetworkError) return error.probeOutcome;
+  const outcome = (error as { probeOutcome?: unknown } | null)?.probeOutcome;
+  return typeof outcome === 'string' ? (outcome as SessionProbeOutcome) : undefined;
+}
+
+/** True for the probe outcomes that mean the session is logged out. */
+export function isLoggedOutProbeOutcome(outcome: SessionProbeOutcome | undefined): boolean {
+  return outcome === 'logged_out' || outcome === 'known_logged_out';
+}
+
+/**
+ * Classify the answer to the probe's forside GET (sent with
+ * `redirect: 'manual'`). Lectio redirects an unauthenticated forside request
+ * to its login page, so an opaque redirect or a 3xx means logged out.
+ */
+export function classifyProbeResponse(resp: {
+  type?: ResponseType | string;
+  status: number;
+  url?: string;
+  html?: string | null;
+}): SessionProbeOutcome {
+  if (resp.type === 'opaqueredirect' || (resp.status >= 300 && resp.status < 400)) return 'logged_out';
+  if (resp.url && isLoginUrl(resp.url)) return 'logged_out';
+  if (resp.status === 200) return resp.html && isLoginHtml(resp.html) ? 'logged_out' : 'reachable';
+  return 'http_error';
+}
+
+/** Forside of the school in `pageUrl` (`/lectio/<id>/…`), or null. */
+export function probeUrlFor(pageUrl: string): string | null {
+  try {
+    const url = new URL(pageUrl);
+    const match = url.pathname.match(/^\/lectio\/(\d+)\//i);
+    if (!match || !isLectioHostedUrl(url.href)) return null;
+    return `${url.origin}/lectio/${match[1]}/forside.aspx`;
+  } catch {
+    return null;
   }
 }
 
@@ -134,6 +250,13 @@ function snapshotToResponse(snap: Snapshot): Response {
   return resp;
 }
 
+/** Decoded HTML body when it is small enough to check for a login page. */
+function sniffHtml(snap: Snapshot): string | null {
+  const contentType = snap.headers.find(([k]) => k.toLowerCase() === 'content-type')?.[1] ?? '';
+  if (!/text\/html/i.test(contentType) || snap.body.byteLength >= MAX_LOGIN_SNIFF_BYTES) return null;
+  return new TextDecoder().decode(snap.body);
+}
+
 function abortError(): Error {
   try {
     return new DOMException('The operation was aborted.', 'AbortError');
@@ -152,6 +275,8 @@ interface Job {
   fail: (err: unknown) => void;
   /** Keep the slot until this settles, even after the caller got its answer. */
   hold?: Promise<void>;
+  /** Ends the slot early (response headers are in; the body is read outside). */
+  releaseSlot?: () => void;
 }
 
 interface InflightEntry {
@@ -177,6 +302,19 @@ export interface LectioQueueDeps {
    */
   pageLoadedAt?: () => number | null;
   createObjectUrl?: (blob: Blob) => string;
+  /**
+   * Cross-tab lock manager (`navigator.locks`), taken from send until headers
+   * while the session may be stale. Null = per-tab serialization only.
+   */
+  locks?: () => LockManagerLike | null;
+  /** Minimum gap between two request starts. Defaults to `MIN_START_GAP_MS`. */
+  minStartGapMs?: number;
+  /** Monotonic clock (ms) for the start gap. Defaults to `performance.now()`. */
+  monotonic?: () => number;
+  /** `navigator.onLine`; false skips the logged-out probe. */
+  isOnline?: () => boolean;
+  /** URL of the logged-out probe (the school's forside), or null. */
+  probeUrl?: () => string | null;
 }
 
 /** True for URLs served by Lectio (they carry the session + autologin cookies). */
@@ -205,8 +343,15 @@ export class LectioRequestQueue {
   private lastVerifiedAt = 0;
   private imageJobs = new Map<string, Promise<string | null>>();
   private imageBlobs = new Map<string, string>();
+  /** Monotonic time of the last request start (start gap). */
+  private lastStartAt: number | null = null;
+  /** Bodies being read outside the slot; background waits for their login check. */
+  private bodiesInFlight = 0;
+  /** `TypeError`s thrown by the network itself (not by our own code). */
+  private fetchFailures = new WeakSet<object>();
+  private probe: { promise: Promise<SessionProbeOutcome>; settledAt: number | null } | null = null;
   /** Test/diagnostic counters. */
-  readonly stats = { requests: 0, maxConcurrent: 0, current: 0, cacheHits: 0, deduped: 0 };
+  readonly stats = { requests: 0, maxConcurrent: 0, current: 0, cacheHits: 0, deduped: 0, probes: 0, locked: 0 };
 
   constructor(private readonly deps: LectioQueueDeps) {}
 
@@ -284,13 +429,82 @@ export class LectioRequestQueue {
     }
 
     const current = entry;
-    return snapshotToResponse(
-      await this.withCallerSignal(current.promise, signal, () => {
+    let snap: Snapshot;
+    try {
+      snap = await this.withCallerSignal(current.promise, signal, () => {
         // Last interested caller gone: drop the job if it has not started.
         current.waiters--;
         if (current.waiters <= 0 && current.job) this.cancelQueued(current.job);
-      }),
-    );
+      });
+    } catch (err) {
+      // A network error where someone is waiting: logged out, or offline?
+      if (lane !== 'background' && this.isFetchFailure(err)) throw await this.explainNetworkError(err);
+      throw err;
+    }
+    return snapshotToResponse(snap);
+  }
+
+  /**
+   * Turn a network `TypeError` into `LectioLoggedOutError` (and pause the
+   * background lane) or a `LectioNetworkError` (offline), using at most one
+   * shared probe.
+   */
+  private async explainNetworkError(err: TypeError): Promise<Error> {
+    const outcome: SessionProbeOutcome = this.pausedReason === 'login' ? 'known_logged_out' : await this.probeSession();
+    if (isLoggedOutProbeOutcome(outcome)) {
+      this.markLoggedOut();
+      return new LectioLoggedOutError(outcome);
+    }
+    return new LectioNetworkError(err, outcome);
+  }
+
+  /**
+   * One queued forside GET with `redirect: 'manual'` (shared by concurrent
+   * callers, answer reused for `PROBE_REUSE_MS`). Skipped while the browser
+   * says it is offline.
+   */
+  probeSession(): Promise<SessionProbeOutcome> {
+    const online = this.deps.isOnline ?? (() => typeof navigator === 'undefined' || navigator.onLine !== false);
+    if (!online()) return Promise.resolve('browser_offline');
+    const reusable = this.probe
+      && (this.probe.settledAt === null || this.monotonic() - this.probe.settledAt <= PROBE_REUSE_MS);
+    if (reusable) return this.probe!.promise;
+    const url = (this.deps.probeUrl ?? (() => probeUrlFor(this.deps.baseUrl())))();
+    if (!url) return Promise.resolve('no_probe');
+    this.stats.probes++;
+    const entry: { promise: Promise<SessionProbeOutcome>; settledAt: number | null } = {
+      promise: null as never,
+      settledAt: null,
+    };
+    entry.promise = this.enqueue<SessionProbeOutcome>('user', async (job) => {
+      const snap = await this.request(
+        url,
+        { credentials: 'include', method: 'GET', redirect: 'manual', cache: 'no-store' },
+        'user',
+        null,
+        job,
+      );
+      return classifyProbeResponse({ type: snap.type, status: snap.status, url: snap.url, html: sniffHtml(snap) });
+    })
+      .catch((e): SessionProbeOutcome => (e instanceof LectioRequestTimeoutError ? 'timeout' : 'network_error'))
+      .then((outcome) => {
+        entry.settledAt = this.monotonic();
+        return outcome;
+      });
+    this.probe = entry;
+    return entry.promise;
+  }
+
+  /** Lectio bounced us to its login: background stops for this document. */
+  private markLoggedOut(): void {
+    if (this.pausedReason === 'login') return;
+    // Upgrade a plain 'redirect' pause: images stop presenting the key too.
+    this.pausedReason = null;
+    this.pauseBackground('login');
+  }
+
+  private isFetchFailure(err: unknown): err is TypeError {
+    return typeof err === 'object' && err !== null && this.fetchFailures.has(err);
   }
 
   private cancelQueued(job: Job): void {
@@ -313,12 +527,21 @@ export class LectioRequestQueue {
       return Promise.reject(err);
     }
     return this.enqueue(lane, async () => {
-      this.enter();
-      try {
-        return await task();
-      } finally {
-        this.leave();
-      }
+      await this.waitStartGap();
+      const run = async () => {
+        this.lastStartAt = this.monotonic();
+        this.enter();
+        try {
+          return await task();
+        } finally {
+          this.leave();
+        }
+      };
+      // A postback presents the autologin key like a fetch: while the
+      // session may be stale, no other tab may send until it is done.
+      const locks = this.staleLocks();
+      if (locks) this.stats.locked++;
+      return withSessionLock(locks, run);
     });
   }
 
@@ -437,11 +660,19 @@ export class LectioRequestQueue {
         priority: LANE_PRIORITY[lane],
         seq: this.seq++,
         run: async () => {
-          try {
-            resolve(await work(job));
-          } catch (err) {
-            reject(err);
-          }
+          let release!: () => void;
+          const released = new Promise<void>((r) => (release = r));
+          job.releaseSlot = release;
+          const settled = (async () => {
+            try {
+              resolve(await work(job));
+            } catch (err) {
+              reject(err);
+            }
+          })();
+          // The slot ends when the work settles or, for a fetch, as soon as
+          // its response headers are in (the body is read outside).
+          await Promise.race([settled, released]);
           if (job.hold) await job.hold;
         },
         fail: reject,
@@ -456,7 +687,9 @@ export class LectioRequestQueue {
     let best: Job | null = null;
     for (const job of this.jobs) {
       if (job.priority === LANE_PRIORITY.background) {
-        if (!this.settled || this.pausedReason) continue;
+        // Background also waits until every body read outside the slot was
+        // checked for a login page (which pauses it).
+        if (!this.settled || this.pausedReason || this.bodiesInFlight > 0) continue;
       }
       if (!best || job.priority < best.priority || (job.priority === best.priority && job.seq < best.seq)) best = job;
     }
@@ -488,6 +721,25 @@ export class LectioRequestQueue {
     });
   }
 
+  private monotonic(): number {
+    if (this.deps.monotonic) return this.deps.monotonic();
+    return typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
+  }
+
+  /** Wait until `MIN_START_GAP_MS` passed since the previous start. */
+  private async waitStartGap(): Promise<void> {
+    const gap = this.deps.minStartGapMs ?? MIN_START_GAP_MS;
+    if (gap <= 0 || this.lastStartAt === null) return;
+    const wait = this.lastStartAt + gap - this.monotonic();
+    if (wait > 0) await new Promise<void>((resolve) => setTimeout(resolve, wait));
+  }
+
+  /** The cross-tab lock manager while the session may be stale, else null. */
+  private staleLocks(): LockManagerLike | null {
+    if (this.isSessionKnownAlive()) return null;
+    return (this.deps.locks ?? getNavigatorLocks)();
+  }
+
   private async request(
     url: string,
     init: RequestInit,
@@ -497,88 +749,145 @@ export class LectioRequestQueue {
   ): Promise<Snapshot> {
     // Re-check: the lane may have been paused while this job waited.
     if (lane === 'background' && this.pausedReason) throw new LectioBackgroundPausedError(this.pausedReason);
-    this.stats.requests++;
-    this.enter();
-    const maxMs = this.deps.maxRequestMs ?? MAX_REQUEST_MS;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    let heldForHeaders = false;
-    // Settles once the response headers are in: the browser has applied any
-    // Set-Cookie (a rotated autologin key) by then.
-    const headers = this.deps.fetch(url, init);
-    const headersIn = headers.then(
-      () => undefined,
-      () => undefined,
-    );
+    const resp = await this.sendUntilHeaders(url, init, job);
+    // The slot is free now; read the body outside it.
+    this.bodiesInFlight++;
     try {
-      const work = (async (): Promise<Snapshot> => {
-        const resp = await headers;
-        const body = resp.type === 'opaqueredirect' ? new ArrayBuffer(0) : await resp.arrayBuffer();
-        return {
-          status: resp.status,
-          statusText: resp.statusText,
-          headers: [...resp.headers.entries()],
-          body,
-          url: resp.url || url,
-          redirected: resp.redirected,
-          type: resp.type,
-          fetchedAt: this.deps.now(),
-        };
-      })();
-      // Never abort a sent request; past the limit we only stop waiting.
-      const snap = maxMs > 0
-        ? await Promise.race([
-          work,
-          new Promise<never>((_, reject) => {
-            timer = setTimeout(() => reject(new LectioRequestTimeoutError()), maxMs);
-          }),
-        ])
-        : await work;
-      this.inspect(snap, init, cacheKey);
+      const body = resp.type === 'opaqueredirect' ? new ArrayBuffer(0) : await resp.arrayBuffer();
+      const snap: Snapshot = {
+        status: resp.status,
+        statusText: resp.statusText,
+        headers: [...resp.headers.entries()],
+        body,
+        url: resp.url || url,
+        redirected: resp.redirected,
+        type: resp.type,
+        fetchedAt: this.deps.now(),
+      };
+      this.inspectBody(snap, cacheKey);
       return snap;
-    } catch (err) {
-      if (err instanceof LectioRequestTimeoutError && job) {
-        // The caller stops waiting, but the next request must not go out
-        // before this one's headers: it would present the same (possibly
-        // already consumed) autologin key.
-        heldForHeaders = true;
-        const capMs = this.deps.maxHeaderHoldMs ?? MAX_HEADER_HOLD_MS;
-        let capTimer: ReturnType<typeof setTimeout> | null = null;
-        job.hold = Promise.race([
-          headersIn,
-          new Promise<void>((resolve) => {
-            capTimer = setTimeout(resolve, capMs);
-          }),
-        ]).finally(() => {
-          if (capTimer) clearTimeout(capTimer);
-          this.leave();
-        });
-      }
-      throw err;
     } finally {
-      if (timer) clearTimeout(timer);
-      if (!heldForHeaders) this.leave();
+      this.bodiesInFlight--;
+      if (this.bodiesInFlight === 0) this.pump();
     }
   }
 
-  private inspect(snap: Snapshot, init: RequestInit, cacheKey: string | null): void {
+  /**
+   * Send one request and resolve with its response once the headers are in
+   * (the browser has stored any rotated autologin key by then). Holds the
+   * queue slot, and while the session may be stale the cross-tab session
+   * lock, from send until headers. Never aborts a sent request: on a timeout
+   * the caller stops waiting, but slot and lock stay held until the headers
+   * arrive (capped by `maxHeaderHoldMs`). A request still waiting for the
+   * lock when the timeout fires is never sent.
+   */
+  private sendUntilHeaders(url: string, init: RequestInit, job?: Job): Promise<Response> {
+    const maxMs = this.deps.maxRequestMs ?? MAX_REQUEST_MS;
+    const capMs = this.deps.maxHeaderHoldMs ?? MAX_HEADER_HOLD_MS;
+    return (async () => {
+      await this.waitStartGap();
+      this.enter();
+      let freed = false;
+      let freeLock!: () => void;
+      const lockFreed = new Promise<void>((resolve) => (freeLock = resolve));
+      const free = () => {
+        if (freed) return;
+        freed = true;
+        this.leave();
+        freeLock();
+        job?.releaseSlot?.();
+      };
+
+      let sent: Promise<Response> | null = null;
+      let abandoned = false;
+      // Called with the lock held (or without a lock while the session is alive).
+      const send = (): Promise<Response> | null => {
+        if (abandoned) return null;
+        this.lastStartAt = this.monotonic();
+        this.stats.requests++;
+        sent = Promise.resolve().then(() => this.deps.fetch(url, init));
+        return sent;
+      };
+
+      const locks = this.staleLocks();
+      const started = new Promise<{ resp: Promise<Response> } | null>((resolveStarted) => {
+        if (!locks) {
+          const resp = send();
+          resolveStarted(resp ? { resp } : null);
+          return;
+        }
+        this.stats.locked++;
+        void withSessionLock(locks, async () => {
+          const resp = send();
+          resolveStarted(resp ? { resp } : null);
+          if (resp) await lockFreed;
+        }).catch(() => resolveStarted(null));
+      });
+
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const timeout = maxMs > 0
+        ? new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new LectioRequestTimeoutError()), maxMs);
+        })
+        : null;
+      const raced = <T>(p: Promise<T>): Promise<T> => (timeout ? Promise.race([p, timeout]) : p);
+      try {
+        const box = await raced(started);
+        if (!box) throw new LectioRequestTimeoutError();
+        const resp = await raced(box.resp);
+        // Headers are in: pause background on a redirect/login answer before
+        // anything else may start, then free the slot and the lock.
+        this.inspectHeaders(resp, url, init);
+        free();
+        return resp;
+      } catch (err) {
+        const inFlight = sent as Promise<Response> | null;
+        if (err instanceof LectioRequestTimeoutError && inFlight) {
+          // The caller stops waiting, but nothing else may go out before
+          // this request's headers: it may have consumed the autologin key.
+          let capTimer: ReturnType<typeof setTimeout> | null = null;
+          const hold = Promise.race([
+            inFlight.then(
+              (late) => this.inspectHeaders(late, url, init),
+              () => undefined,
+            ),
+            new Promise<void>((resolve) => {
+              capTimer = setTimeout(resolve, capMs);
+            }),
+          ]).finally(() => {
+            if (capTimer) clearTimeout(capTimer);
+            free();
+          });
+          if (job) job.hold = hold;
+          throw err;
+        }
+        if (!inFlight) abandoned = true; // never sent: nothing to wait for
+        else if (err instanceof TypeError) this.fetchFailures.add(err);
+        free();
+        throw err;
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    })();
+  }
+
+  /** Checks that need only the status line and headers. */
+  private inspectHeaders(resp: Response, requestUrl: string, init: RequestInit): void {
     const method = (init.method || 'GET').toUpperCase();
     if (method !== 'GET') this.cache.clear(); // a postback may change what pages show
-
-    if (snap.type === 'opaqueredirect' || (snap.status >= 300 && snap.status < 400)) {
+    if (resp.type === 'opaqueredirect' || (resp.status >= 300 && resp.status < 400)) {
       this.pauseBackground('redirect');
-      return;
+    } else if (isLoginUrl(resp.url || requestUrl)) {
+      this.pauseBackground('login');
     }
-    if (isLoginUrl(snap.url)) {
+  }
+
+  private inspectBody(snap: Snapshot, cacheKey: string | null): void {
+    if (snap.type === 'opaqueredirect' || (snap.status >= 300 && snap.status < 400) || isLoginUrl(snap.url)) return;
+    const html = sniffHtml(snap);
+    if (html !== null && isLoginHtml(html)) {
       this.pauseBackground('login');
       return;
-    }
-    const contentType = snap.headers.find(([k]) => k.toLowerCase() === 'content-type')?.[1] ?? '';
-    if (/text\/html/i.test(contentType) && snap.body.byteLength < 400_000) {
-      const text = new TextDecoder().decode(snap.body);
-      if (isLoginHtml(text)) {
-        this.pauseBackground('login');
-        return;
-      }
     }
     if (snap.status === 200) this.lastVerifiedAt = this.deps.now();
     if (cacheKey && snap.status === 200 && !snap.redirected && snap.body.byteLength <= MAX_CACHE_BODY_BYTES) {
@@ -676,6 +985,7 @@ function createDefaultQueue(overrides: Partial<LectioQueueDeps> = {}): LectioReq
     },
     baseUrl: () => (typeof location !== 'undefined' && location.href ? location.href : 'https://www.lectio.dk/'),
     pageLoadedAt: defaultPageLoadedAt,
+    locks: getNavigatorLocks,
     ...overrides,
   });
 }
