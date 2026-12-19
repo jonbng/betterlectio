@@ -75,18 +75,30 @@ const server = Bun.serve({
   },
 });
 
-const PLATFORM_SCRIPTS = {
-  windows: () => {
-    Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'Win32' });
-    Object.defineProperty(Navigator.prototype, 'userAgentData', { get: () => ({ platform: 'Windows', brands: [], mobile: false }) });
+// Content scripts run in an isolated world, so a page init script cannot fake
+// navigator.platform for them; the DevTools user-agent override applies to
+// every world.
+const PLATFORMS = {
+  windows: {
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    platform: 'Win32',
+    userAgentMetadata: { platform: 'Windows', platformVersion: '10.0.0', architecture: 'x86', model: '', mobile: false },
   },
-  mac: () => {
-    Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel' });
-    Object.defineProperty(Navigator.prototype, 'userAgentData', { get: () => ({ platform: 'macOS', brands: [], mobile: false }) });
+  mac: {
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    platform: 'MacIntel',
+    userAgentMetadata: { platform: 'macOS', platformVersion: '14.0.0', architecture: 'arm', model: '', mobile: false },
   },
 };
 
-async function launch(platform) {
+async function newTab(context, platform) {
+  const tab = await context.newPage();
+  const cdp = await context.newCDPSession(tab);
+  await cdp.send('Emulation.setUserAgentOverride', PLATFORMS[platform]);
+  return tab;
+}
+
+async function launch() {
   const context = await chromium.launchPersistentContext(mkdtempSync(path.join(tmpdir(), 'bl-shell-e2e-')), {
     channel: 'chromium',
     headless: true,
@@ -100,7 +112,6 @@ async function launch(platform) {
       `--host-resolver-rules=MAP www.lectio.dk 127.0.0.1:${PORT}, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1`,
     ],
   });
-  if (PLATFORM_SCRIPTS[platform]) await context.addInitScript(PLATFORM_SCRIPTS[platform]);
   return context;
 }
 
@@ -116,6 +127,8 @@ async function setSettings(tab, settings) {
   await tab.evaluate((s) => {
     localStorage.setItem('bl-welcome-popup-seen-v1', 'true');
     localStorage.setItem('bl-onboarding-completed', 'true');
+    // "Hvad er nyt" is out of scope here; mark every version as seen.
+    localStorage.setItem('bl-whats-new-v1', JSON.stringify({ lastSeenVersion: '99.0.0' }));
     localStorage.setItem('bl-feature-settings', JSON.stringify({ version: 1, ...s }));
   }, settings);
 }
@@ -134,8 +147,8 @@ async function shot(tab, file) {
 
 try {
   // ── Windows-like platform: sidebar, palette, rail, feedback ──────────
-  let context = await launch('windows');
-  let tab = await context.newPage();
+  let context = await launch();
+  let tab = await newTab(context, 'windows');
   tab.on('pageerror', (e) => console.log('[pageerror]', e.message));
   await tab.goto(`${base}/forside.aspx`);
   await setSettings(tab, {});
@@ -150,7 +163,10 @@ try {
   // Skip link is the first focusable element.
   await tab.keyboard.press('Tab');
   const firstFocus = await tab.evaluate(() => document.activeElement?.textContent?.trim());
-  check('First Tab focuses "Spring til indhold"', firstFocus === 'Spring til indhold', String(firstFocus));
+  const focusOrder = await tab.evaluate(() => [...document.querySelectorAll('a[href], button, input, select, textarea, [tabindex]')]
+    .filter((el) => el.tabIndex >= 0 && !el.closest('[inert]') && !el.disabled)
+    .slice(0, 4).map((el) => `${el.tagName.toLowerCase()}:${(el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 30)}`));
+  check('First Tab focuses "Spring til indhold"', firstFocus === 'Spring til indhold', `${firstFocus}; DOM order: ${focusOrder.join(' | ')}`);
   await shot(tab, 'skip-link-focused.png');
   await tab.keyboard.press('Enter');
   const afterSkip = await tab.evaluate(() => document.activeElement?.id);
@@ -250,8 +266,9 @@ try {
   check('Rail keeps navigation visible', navVisible);
   await tab.locator('[data-slot="sidebar-container"] a[href$="/skemany.aspx" i]').hover();
   await tab.waitForTimeout(300);
-  const tip = await tab.locator('[data-slot="tooltip-content"]').first().innerText().catch(() => '');
-  check('Rail icons have tooltips with page names', tip.includes('Skema'), tip);
+  const tip = await tab.locator('[data-slot="tooltip-content"]').first().innerText({ timeout: 2000 }).catch(() => '');
+  const tipState = await tab.locator('[data-slot="sidebar-container"] a[href$="/skemany.aspx" i]').evaluate((el) => `trigger ${el.getAttribute('data-state')}, ${document.querySelectorAll('[data-slot="tooltip-content"]').length} tooltip(s)`);
+  check('Rail icons have tooltips with page names', tip.includes('Skema'), `${tip || '(none)'}; ${tipState}`);
   await shot(tab, 'rail-800-tooltip.png');
   await tab.locator('button[aria-label="Fold menuen ud"]').click();
   await tab.waitForTimeout(350);
@@ -295,8 +312,8 @@ try {
   await context.close();
 
   // ── Mac-like platform: ⌘K ────────────────────────────────────────────
-  context = await launch('mac');
-  tab = await context.newPage();
+  context = await launch();
+  tab = await newTab(context, 'mac');
   await tab.goto(`${base}/forside.aspx`);
   await setSettings(tab, {});
   await open(tab, `${base}/forside.aspx`);
