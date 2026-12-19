@@ -11,7 +11,7 @@ export const THEME_PRESETS = [
     id: "graphite",
     label: "Graphite",
     colors: {
-      light: { bg: "oklch(0.965 0.003 255)", sidebar: "oklch(0.95 0.005 255)", primary: "oklch(0.62 0.16 235)", accent: "oklch(0.92 0.006 255)" },
+      light: { bg: "oklch(0.965 0.003 255)", sidebar: "oklch(0.95 0.005 255)", primary: "oklch(0.52 0.16 235)", accent: "oklch(0.92 0.006 255)" },
       dark: { bg: "oklch(0.13 0.003 255)", sidebar: "oklch(0.11 0.003 255)", primary: "oklch(0.72 0.13 235)", accent: "oklch(0.2 0.004 255)" },
     },
   },
@@ -27,7 +27,7 @@ export const THEME_PRESETS = [
     id: "forest",
     label: "Forest",
     colors: {
-      light: { bg: "oklch(0.98 0.006 160)", sidebar: "oklch(0.96 0.012 160)", primary: "oklch(0.61 0.15 160)", accent: "oklch(0.92 0.016 160)" },
+      light: { bg: "oklch(0.98 0.006 160)", sidebar: "oklch(0.96 0.012 160)", primary: "oklch(0.525 0.15 160)", accent: "oklch(0.92 0.016 160)" },
       dark: { bg: "oklch(0.13 0.005 160)", sidebar: "oklch(0.11 0.005 160)", primary: "oklch(0.7 0.13 160)", accent: "oklch(0.2 0.006 160)" },
     },
   },
@@ -35,7 +35,7 @@ export const THEME_PRESETS = [
     id: "pink",
     label: "Pink",
     colors: {
-      light: { bg: "oklch(0.982 0.012 340)", sidebar: "oklch(0.96 0.022 340)", primary: "oklch(0.62 0.2 15)", accent: "oklch(0.92 0.022 340)" },
+      light: { bg: "oklch(0.982 0.012 340)", sidebar: "oklch(0.96 0.022 340)", primary: "oklch(0.58 0.2 15)", accent: "oklch(0.92 0.022 340)" },
       dark: { bg: "oklch(0.14 0.008 335)", sidebar: "oklch(0.12 0.008 335)", primary: "oklch(0.71 0.15 15)", accent: "oklch(0.21 0.01 335)" },
     },
   },
@@ -43,7 +43,7 @@ export const THEME_PRESETS = [
     id: "ocean",
     label: "Ocean",
     colors: {
-      light: { bg: "oklch(0.982 0.006 220)", sidebar: "oklch(0.962 0.014 220)", primary: "oklch(0.6 0.17 235)", accent: "oklch(0.925 0.02 220)" },
+      light: { bg: "oklch(0.982 0.006 220)", sidebar: "oklch(0.962 0.014 220)", primary: "oklch(0.53 0.17 235)", accent: "oklch(0.925 0.02 220)" },
       dark: { bg: "oklch(0.145 0.004 285)", sidebar: "oklch(0.125 0.004 285)", primary: "oklch(0.71 0.14 235)", accent: "oklch(0.22 0.008 235)" },
     },
   },
@@ -51,7 +51,7 @@ export const THEME_PRESETS = [
     id: "copper",
     label: "Copper",
     colors: {
-      light: { bg: "oklch(0.984 0.007 55)", sidebar: "oklch(0.964 0.015 55)", primary: "oklch(0.66 0.18 45)", accent: "oklch(0.93 0.02 55)" },
+      light: { bg: "oklch(0.984 0.007 55)", sidebar: "oklch(0.964 0.015 55)", primary: "oklch(0.57 0.18 45)", accent: "oklch(0.93 0.02 55)" },
       dark: { bg: "oklch(0.145 0.004 285)", sidebar: "oklch(0.125 0.004 285)", primary: "oklch(0.75 0.14 45)", accent: "oklch(0.23 0.008 45)" },
     },
   },
@@ -59,7 +59,7 @@ export const THEME_PRESETS = [
     id: "iris",
     label: "Iris",
     colors: {
-      light: { bg: "oklch(0.982 0.008 300)", sidebar: "oklch(0.962 0.016 300)", primary: "oklch(0.62 0.18 305)", accent: "oklch(0.93 0.02 300)" },
+      light: { bg: "oklch(0.982 0.008 300)", sidebar: "oklch(0.962 0.016 300)", primary: "oklch(0.575 0.18 305)", accent: "oklch(0.93 0.02 300)" },
       dark: { bg: "oklch(0.145 0.004 285)", sidebar: "oklch(0.125 0.004 285)", primary: "oklch(0.72 0.14 305)", accent: "oklch(0.22 0.009 305)" },
     },
   },
