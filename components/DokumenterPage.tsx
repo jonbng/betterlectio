@@ -28,12 +28,14 @@ import {
   ArrowUpDown,
   Users,
   Loader2,
+  TriangleAlert,
 } from 'lucide-react';
 import {
   type DocFolder,
   type DocFile,
   type CurrentFolder,
   type BreadcrumbItem,
+  type DocSearchState,
   type FileCategory,
   buildBreadcrumbs,
   findFolderById,
@@ -45,6 +47,7 @@ import { getHoldHue, getHoldDisplayName } from '@/lib/hold-mapping';
 import {
   triggerDocumentSearch,
   uploadDocumentToFolder,
+  isLargeForLectio,
   createDocumentFolder,
   fetchDocumentDetail,
   saveDocumentEdits,
@@ -64,6 +67,7 @@ import { keyEventRoot } from '@/lib/key-events';
 import { submitPostBack } from '@/lib/aspnet-postback';
 import { lectioFetch } from '@/lib/lectio-fetch';
 import { LectioImg } from '@/components/LectioImg';
+import { getLocaleTag } from '@/lib/i18n/dates';
 
 // ── File icon mapping ───────────────────────────────────────────────────
 
@@ -575,19 +579,154 @@ function SubfolderRow({
 
 // ── Empty state ─────────────────────────────────────────────────────────
 
-function EmptyState({ folderName }: { folderName: string }) {
+function EmptyState({
+  folderName,
+  canCreateDocument,
+  canCreateFolder,
+  onUpload,
+  onNewFolder,
+}: {
+  folderName: string;
+  canCreateDocument: boolean;
+  canCreateFolder: boolean;
+  onUpload: () => void;
+  onNewFolder: () => void;
+}) {
   const { t } = useTranslation();
+  const canCreate = canCreateDocument || canCreateFolder;
+  const message = canCreateDocument && canCreateFolder
+    ? t('dokumenterPage.emptyCanCreateBoth')
+    : canCreateDocument
+      ? t('dokumenterPage.emptyCanUpload')
+      : canCreateFolder
+        ? t('dokumenterPage.emptyCanCreateFolder')
+        : t('dokumenterPage.emptyMessage', { name: folderName });
   return (
-    <div className="flex flex-col items-center justify-center py-16 text-center">
+    <div
+      className="flex flex-col items-center justify-center py-16 px-4 text-center"
+      data-bl-dokumenter-empty={canCreate ? 'editable' : 'readonly'}
+    >
       <div className="w-16 h-16 rounded-2xl bg-muted/60 flex items-center justify-center mb-4">
         <FolderOpen size={28} className="text-muted-foreground/60" />
       </div>
       <h3 className="text-sm font-medium text-foreground mb-1">
-        {t('dokumenterPage.emptyTitle')}
+        {canCreate ? folderName : t('dokumenterPage.emptyTitle')}
       </h3>
-      <p className="text-sm text-muted-foreground max-w-[240px]">
-        {t('dokumenterPage.emptyMessage', { name: folderName })}
+      <p className="text-sm text-muted-foreground max-w-[300px]">
+        {message}
       </p>
+      {canCreate && (
+        <div className="flex flex-wrap items-center justify-center gap-2 mt-5">
+          {canCreateDocument && (
+            <button
+              type="button"
+              onClick={onUpload}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-[color,background-color] duration-150"
+            >
+              <Upload size={15} />
+              {t('dokumenterPage.upload')}
+            </button>
+          )}
+          {canCreateFolder && (
+            <button
+              type="button"
+              onClick={onNewFolder}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-border/60 text-sm font-medium text-foreground hover:bg-muted transition-[color,background-color] duration-150"
+            >
+              <FolderPlus size={15} />
+              {t('dokumenterPage.newFolder')}
+            </button>
+          )}
+        </div>
+      )}
+      {canCreateDocument && (
+        <p className="text-xs text-muted-foreground mt-3">
+          {t('dokumenterPage.emptyDropHint')}
+        </p>
+      )}
+    </div>
+  );
+}
+
+// ── Large file warning ──────────────────────────────────────────────────
+
+function formatMegabytes(bytes: number): string {
+  const mb = bytes / (1024 * 1024);
+  return `${mb.toLocaleString(getLocaleTag(), { maximumFractionDigits: 1 })} MB`;
+}
+
+function LargeFileDialog({
+  file,
+  onCancel,
+  onConfirm,
+}: {
+  file: File;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const { t } = useTranslation();
+  const cancelRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    cancelRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onCancel();
+      }
+    };
+    keyEventRoot().addEventListener('keydown', onKey);
+    return () => keyEventRoot().removeEventListener('keydown', onKey);
+  }, [onCancel]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm animate-in fade-in duration-150"
+      onClick={onCancel}
+    >
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="bl-dok-large-title"
+        aria-describedby="bl-dok-large-desc"
+        className="bg-background rounded-xl shadow-2xl border w-full max-w-[420px] mx-4 animate-in zoom-in-95 duration-150"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="px-5 pt-5 pb-4 flex gap-3">
+          <div className="w-9 h-9 shrink-0 rounded-lg bg-[oklch(0.95_0.05_80)] dark:bg-[oklch(0.3_0.05_80)] flex items-center justify-center">
+            <TriangleAlert size={18} className="text-[oklch(0.55_0.13_70)] dark:text-[oklch(0.8_0.12_80)]" />
+          </div>
+          <div className="min-w-0">
+            <h2 id="bl-dok-large-title" className="text-base font-semibold">
+              {t('dokumenterPage.largeFileTitle')}
+            </h2>
+            <p id="bl-dok-large-desc" className="text-sm text-muted-foreground mt-1">
+              {t('dokumenterPage.largeFileWarning')}
+            </p>
+            <p className="text-sm text-foreground mt-3 truncate" title={file.name}>
+              <span className="font-medium">{file.name}</span>
+              <span className="text-muted-foreground"> · {formatMegabytes(file.size)}</span>
+            </p>
+          </div>
+        </div>
+        <div className="flex justify-end gap-2 px-5 py-3 border-t">
+          <button
+            ref={cancelRef}
+            type="button"
+            onClick={onCancel}
+            className="h-9 px-3 rounded-lg text-sm font-medium text-muted-foreground hover:bg-muted transition-[color,background-color] duration-150"
+          >
+            {t('dokumenterPage.cancel')}
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            className="h-9 px-3 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-[color,background-color] duration-150"
+          >
+            {t('dokumenterPage.largeFileUploadAnyway')}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -1360,18 +1499,12 @@ function SortHeader({
 // ── Drop zone overlay ───────────────────────────────────────────────────
 
 function DropZone({
-  folderId,
-  schoolId,
-  onUploadComplete,
+  onFile,
 }: {
-  folderId: string;
-  schoolId: string;
-  onUploadComplete: () => void;
+  onFile: (file: File) => void;
 }) {
   const { t } = useTranslation();
   const [isDragging, setIsDragging] = useState(false);
-  const [isUploading, setIsUploading] = useState(false);
-  const [uploadFileName, setUploadFileName] = useState('');
   const dragCounter = useRef(0);
 
   const handleDragEnter = useCallback((e: DragEvent) => {
@@ -1398,30 +1531,16 @@ function DropZone({
   }, []);
 
   const handleDrop = useCallback(
-    async (e: DragEvent) => {
+    (e: DragEvent) => {
       e.preventDefault();
       e.stopPropagation();
       dragCounter.current = 0;
       setIsDragging(false);
 
-      const files = e.dataTransfer?.files;
-      if (!files || files.length === 0) return;
-
-      const file = files[0];
-      setIsUploading(true);
-      setUploadFileName(file.name);
-
-      const outcome = await uploadDocumentToFolder(file, folderId, schoolId);
-      if (outcome === 'landed') {
-        toast.success(t('dokumenterPage.success.fileUploaded', { name: file.name }));
-        window.location.reload();
-      } else {
-        toast.error(t(outcome === 'unknown' ? 'dokumenterPage.errors.unconfirmed' : 'dokumenterPage.errors.uploadFailed'));
-        setIsUploading(false);
-        setUploadFileName('');
-      }
+      const file = e.dataTransfer?.files?.[0];
+      if (file) onFile(file);
     },
-    [folderId, schoolId],
+    [onFile],
   );
 
   useEffect(() => {
@@ -1440,17 +1559,6 @@ function DropZone({
       el.removeEventListener('drop', handleDrop);
     };
   }, [handleDragEnter, handleDragLeave, handleDragOver, handleDrop]);
-
-  if (isUploading) {
-    return (
-      <div className="fixed inset-0 z-40 flex items-center justify-center bg-background/80 backdrop-blur-sm">
-        <div className="flex flex-col items-center gap-3 p-6 rounded-xl bg-background border shadow-lg">
-          <Loader2 size={24} className="animate-spin text-primary" />
-          <p className="text-sm font-medium">{t('dokumenterPage.uploadingNamed', { name: uploadFileName })}</p>
-        </div>
-      </div>
-    );
-  }
 
   if (!isDragging) return null;
 
@@ -1479,7 +1587,9 @@ export function DokumenterPage({
   currentFolder,
   selectedFolderId,
   schoolId,
-  hasCheckboxes,
+  canCreateDocument,
+  canCreateFolder,
+  initialSearch,
   viewedStudentElevid,
   viewedStudentNameHint,
 }: {
@@ -1488,7 +1598,12 @@ export function DokumenterPage({
   currentFolder: CurrentFolder;
   selectedFolderId: string | null;
   schoolId: string;
-  hasCheckboxes: boolean;
+  /** Lectio's own "Ny fil" is enabled here (also for an empty folder). */
+  canCreateDocument: boolean;
+  /** Lectio's own "Ny mappe" is enabled here. */
+  canCreateFolder: boolean;
+  /** Lectio's search box state after a search postback. */
+  initialSearch?: DocSearchState;
   /** Set when URL `elevid` is another student (not logged-in user) */
   viewedStudentElevid?: string | null;
   /** From `extractViewedEntity()` page title; Supabase name preferred when loaded */
@@ -1517,7 +1632,12 @@ export function DokumenterPage({
   const [searchQuery, setSearchQuery] = useState('');
   const [previewFile, setPreviewFile] = useState<DocFile | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [isUploading, setIsUploading] = useState(false);
+  const [uploadingName, setUploadingName] = useState<string | null>(null);
+  const isUploading = uploadingName !== null;
+  const [largeFile, setLargeFile] = useState<File | null>(null);
+  const [searchJustThisFolder, setSearchJustThisFolder] = useState(
+    initialSearch?.justThisFolder ?? false,
+  );
   const [showFolderDialog, setShowFolderDialog] = useState(false);
   const [folderName, setFolderName] = useState('');
   const [isCreatingFolder, setIsCreatingFolder] = useState(false);
@@ -1660,12 +1780,12 @@ export function DokumenterPage({
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const scheduleServerSearch = useCallback(
-    (query: string) => {
+    (query: string, justThisFolder: boolean, delayMs = 600) => {
       if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
       if (!query.trim()) return;
       searchTimerRef.current = setTimeout(() => {
-        triggerDocumentSearch(query);
-      }, 600);
+        triggerDocumentSearch(query, { justThisFolder });
+      }, delayMs);
     },
     [],
   );
@@ -1677,11 +1797,11 @@ export function DokumenterPage({
     };
   }, []);
 
-  // File upload via native file picker
-  const handleFileUpload = useCallback(
+  // File upload (file picker, drag and drop, empty state): one path for all.
+  const startUpload = useCallback(
     async (file: File) => {
       if (!currentFolder.folderId) return;
-      setIsUploading(true);
+      setUploadingName(file.name);
       const outcome = await uploadDocumentToFolder(
         file,
         currentFolder.folderId,
@@ -1690,13 +1810,38 @@ export function DokumenterPage({
       if (outcome === 'landed') {
         toast.success(t('dokumenterPage.success.fileUploaded', { name: file.name }));
         window.location.reload();
+        return;
+      }
+      if (outcome === 'too_large') {
+        toast.error(t('dokumenterPage.errors.tooLargeForLectio'), {
+          description: t('dokumenterPage.errors.tooLargeHint'),
+        });
       } else {
         toast.error(t(outcome === 'unknown' ? 'dokumenterPage.errors.unconfirmed' : 'dokumenterPage.errors.uploadFailed'));
-        setIsUploading(false);
       }
+      setUploadingName(null);
     },
-    [currentFolder.folderId, schoolId],
+    [currentFolder.folderId, schoolId, t],
   );
+
+  const requestUpload = useCallback(
+    (file: File) => {
+      if (!canCreateDocument || isUploading) return;
+      if (isLargeForLectio(file)) {
+        setLargeFile(file);
+        return;
+      }
+      void startUpload(file);
+    },
+    [canCreateDocument, isUploading, startUpload],
+  );
+
+  const cancelLargeFile = useCallback(() => setLargeFile(null), []);
+  const confirmLargeFile = useCallback(() => {
+    const file = largeFile;
+    setLargeFile(null);
+    if (file) void startUpload(file);
+  }, [largeFile, startUpload]);
 
   const handleUploadClick = useCallback(() => {
     fileInputRef.current?.click();
@@ -1707,11 +1852,11 @@ export function DokumenterPage({
       const input = e.target as HTMLInputElement;
       const file = input.files?.[0];
       if (file) {
-        handleFileUpload(file);
+        requestUpload(file);
         input.value = ''; // Reset so same file can be selected again
       }
     },
-    [handleFileUpload],
+    [requestUpload],
   );
 
   // Folder creation
@@ -1769,22 +1914,45 @@ export function DokumenterPage({
             onInput={(e) => {
               const val = (e.target as HTMLInputElement).value;
               setSearchQuery(val);
-              scheduleServerSearch(val);
+              scheduleServerSearch(val, searchJustThisFolder);
             }}
             className="w-full h-9 pl-8 pr-8 rounded-lg border border-border/60 bg-muted/30 text-sm placeholder:text-muted-foreground/60 focus:outline-none focus:ring-1 focus:ring-primary/30 focus:border-primary/40 transition-[color,background-color] duration-150"
           />
           {searchQuery && (
             <button
-              onClick={() => setSearchQuery('')}
+              onClick={() => {
+                if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+                setSearchQuery('');
+              }}
               className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded hover:bg-muted text-muted-foreground"
+              aria-label={t('dokumenterPage.clearSearch')}
             >
               <X size={12} />
             </button>
           )}
         </div>
 
-        {/* Folder & file action buttons */}
-        {hasCheckboxes && (
+        {/* Search scope: Lectio searches every folder unless this is ticked */}
+        <label
+          className="flex items-center gap-1.5 shrink-0 text-xs text-muted-foreground hover:text-foreground cursor-pointer select-none whitespace-nowrap"
+          title={t('dokumenterPage.searchJustThisFolderHint')}
+        >
+          <input
+            type="checkbox"
+            checked={searchJustThisFolder}
+            onChange={(e) => {
+              const next = (e.target as HTMLInputElement).checked;
+              setSearchJustThisFolder(next);
+              // Re-run a search that is already typed with the new scope.
+              scheduleServerSearch(searchQuery, next, 300);
+            }}
+            className="h-3.5 w-3.5 accent-primary cursor-pointer"
+          />
+          {t('dokumenterPage.searchJustThisFolder')}
+        </label>
+
+        {/* Folder & file action buttons: only what Lectio itself allows here */}
+        {(canCreateDocument || canCreateFolder) && (
           <div className="flex items-center gap-1.5 relative">
             {/* Hidden file input */}
             <input
@@ -1795,31 +1963,36 @@ export function DokumenterPage({
             />
 
             {/* New folder button */}
-            <button
-              onClick={() => setShowFolderDialog(!showFolderDialog)}
-              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-border/60 text-sm font-medium text-foreground hover:bg-muted transition-[color,background-color] duration-150"
-              title={t('dokumenterPage.titleNewFolder')}
-            >
-              <FolderPlus size={15} />
-              <span className="hidden lg:inline">{t('dokumenterPage.newFolder')}</span>
-            </button>
+            {canCreateFolder && (
+              <button
+                onClick={() => setShowFolderDialog(!showFolderDialog)}
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-border/60 text-sm font-medium text-foreground hover:bg-muted transition-[color,background-color] duration-150"
+                title={t('dokumenterPage.titleNewFolder')}
+                aria-expanded={showFolderDialog}
+              >
+                <FolderPlus size={15} />
+                <span className="hidden lg:inline">{t('dokumenterPage.newFolder')}</span>
+              </button>
+            )}
 
             {/* Upload button */}
-            <button
-              onClick={handleUploadClick}
-              disabled={isUploading}
-              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-[color,background-color] duration-150 disabled:opacity-60"
-            >
-              {isUploading ? (
-                <Loader2 size={15} className="animate-spin" />
-              ) : (
-                <Upload size={15} />
-              )}
-              {isUploading ? t('dokumenterPage.uploading') : t('dokumenterPage.upload')}
-            </button>
+            {canCreateDocument && (
+              <button
+                onClick={handleUploadClick}
+                disabled={isUploading}
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-[color,background-color] duration-150 disabled:opacity-60"
+              >
+                {isUploading ? (
+                  <Loader2 size={15} className="animate-spin" />
+                ) : (
+                  <Upload size={15} />
+                )}
+                {isUploading ? t('dokumenterPage.uploading') : t('dokumenterPage.upload')}
+              </button>
+            )}
 
             {/* Folder creation popover */}
-            {showFolderDialog && (
+            {showFolderDialog && canCreateFolder && (
               <div className="absolute top-full right-0 mt-2 w-[300px] p-3 rounded-xl bg-background border shadow-lg z-20 animate-in fade-in slide-in-from-top-2 duration-150">
                 <p className="text-sm font-medium mb-2">{t('dokumenterPage.newFolder')}</p>
                 <input
@@ -1972,17 +2145,26 @@ export function DokumenterPage({
               </p>
             </div>
           ) : (
-            <EmptyState folderName={emptyStateFolderName} />
+            <EmptyState
+              folderName={emptyStateFolderName}
+              canCreateDocument={canCreateDocument}
+              canCreateFolder={canCreateFolder}
+              onUpload={handleUploadClick}
+              onNewFolder={() => setShowFolderDialog(true)}
+            />
           )}
         </main>
       </div>
 
       {/* Drag & drop upload zone */}
-      {hasCheckboxes && (
-        <DropZone
-          folderId={currentFolder.folderId}
-          schoolId={schoolId}
-          onUploadComplete={() => {}}
+      {canCreateDocument && !isUploading && <DropZone onFile={requestUpload} />}
+
+      {/* Warning before a file Lectio will probably refuse */}
+      {largeFile && (
+        <LargeFileDialog
+          file={largeFile}
+          onCancel={cancelLargeFile}
+          onConfirm={confirmLargeFile}
         />
       )}
 
@@ -2021,9 +2203,11 @@ export function DokumenterPage({
       {/* Upload loading overlay */}
       {isUploading && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-background/80 backdrop-blur-sm">
-          <div className="flex flex-col items-center gap-3 p-6 rounded-xl bg-background border shadow-lg">
+          <div role="status" aria-live="polite" className="flex flex-col items-center gap-3 p-6 rounded-xl bg-background border shadow-lg">
             <Loader2 size={24} className="animate-spin text-primary" />
-            <p className="text-sm font-medium">{t('dokumenterPage.uploadingFile')}</p>
+            <p className="text-sm font-medium">
+              {uploadingName ? t('dokumenterPage.uploadingNamed', { name: uploadingName }) : t('dokumenterPage.uploadingFile')}
+            </p>
           </div>
         </div>
       )}
