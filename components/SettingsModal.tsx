@@ -491,7 +491,8 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
   >(
     category: K,
     key: Field,
-    value: FeatureSettings[K][Field]
+    value: FeatureSettings[K][Field],
+    options: { quiet?: boolean } = {},
   ) => {
     const prev = settings;
     // Deep copy to avoid mutation issues
@@ -534,7 +535,8 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
       setPersonProperties(distinctId, { language: value });
     }
 
-    if (requiresReload(category, key as string)) {
+    // `quiet`: the caller shows its own toast (with its own reload action).
+    if (!options.quiet && requiresReload(category, key as string)) {
       toast(t('settings.reloadToast'), {
         action: {
           label: t('settings.reload'),
@@ -1489,6 +1491,8 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
             <HoldMappingEditor
               hiddenSubjectKeys={settings.assignments.hiddenSubjectKeys}
               onHiddenSubjectKeysChange={(keys) => handleSettingChange('assignments', 'hiddenSubjectKeys', keys)}
+              subjectColorsEnabled={settings.schedule?.subjectColors ?? false}
+              onEnableSubjectColors={() => handleSettingChange('schedule', 'subjectColors', true, { quiet: true })}
             />
           </div>
         );

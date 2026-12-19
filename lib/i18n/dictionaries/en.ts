@@ -1907,4 +1907,10 @@ export const en = {
     writeToUs: 'Write to us',
     privateNote: 'Messages are private between you and BetterLectio.',
   },
+  holdColors: {
+    offNotice: 'Subject colors are off – your colors are not shown in the schedule.',
+    turnOn: 'Turn on',
+    enabledToast: 'Subject colors are now on, so you can see your colors in the schedule.',
+    reload: 'Reload',
+  },
 } as const satisfies DaDictionary;
