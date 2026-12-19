@@ -7,7 +7,8 @@
 //   node tools/e2e-offline/beskeder.mjs [scenario|all]
 //
 // Scenarios: new-message, folder, parent-folder, deeplink, layout, send,
-// send-reload, send-timeout, reply, mutated, native-flow.
+// send-reload, send-timeout, reply, mutated, native-flow, states, polish,
+// narrow.
 //
 // Fixtures are private real Lectio HTML and are never committed. Point the
 // harness at them with env vars (defaults are the owner's local paths):
@@ -49,6 +50,24 @@ if (!existsSync(join(EXT, 'manifest.json'))) {
 }
 
 const fx = Object.fromEntries(Object.entries(files).map(([k, p]) => [k, readFileSync(p, 'utf8')]));
+/** Lectio's login page: what a folder/compose GET answers once the session is gone. */
+fx.login = `<!DOCTYPE html><html><head><title>Lectio – Log ind</title></head><body>
+<form method="post" action="./login.aspx?prevurl=beskeder2.aspx" id="aspnetForm">
+<input name="m$Content$username" id="m_Content_username" type="text">
+<input name="m$Content$password" id="m_Content_password" type="password">
+</form></body></html>`;
+
+/** Synthetic recipient directory (DropDown.aspx bc*): Lectio's raw titles, "(k)" markers included. */
+const DROPDOWN = {
+  bcstudent: [
+    ['Anna Bang-Olsen(k) (2y 04)', 'S90001', null, null, null, null, null, '2y 04', 'Anna Bang-Olsen'],
+    ['Annika Holm (1x 11)', 'S90002', null, null, null, null, null, '1x 11', 'Annika Holm'],
+  ],
+  bcteacher: [['Hanne Andersen (HA)', 'T90003', null, null, null, null, null, 'HA', 'Hanne Andersen']],
+  bchold: [],
+  bcgroup: [],
+};
+
 const SCHOOL = '94';
 const BASE = `https://www.lectio.dk/lectio/${SCHOOL}/beskeder2.aspx`;
 const THREAD_ID = '76896476427';
@@ -67,8 +86,14 @@ function createMock() {
   const mock = {
     requests: [],
     hooks: [],
+    /** mappeid → answer, for folder GETs (states/polish scenarios). */
+    folders: {},
     answer(method, url, body) {
       const u = new URL(url);
+      if (/\/cache\/DropDown\.aspx$/i.test(u.pathname)) {
+        const type = u.searchParams.get('type') || '';
+        return { json: JSON.stringify({ key: type, isReducedDataSet: false, items: DROPDOWN[type] || [] }) };
+      }
       if (!u.pathname.toLowerCase().endsWith('/beskeder2.aspx')) return null;
       const params = new URLSearchParams(body || '');
       const target = params.get('__EVENTTARGET') || '';
@@ -81,6 +106,8 @@ function createMock() {
         const type = u.searchParams.get('type');
         if (type === 'visbesked') return { html: fx.thread };
         if (type === 'nybesked') return { html: u.searchParams.get('sendids') ? fx.composeWithRecipient : fx.compose };
+        const folder = u.searchParams.get('mappeid');
+        if (folder && mock.folders[folder]) return mock.folders[folder];
         return { html: fx.list };
       }
       if (/NewMessageLnk$/.test(target)) return { html: fx.compose };
@@ -102,6 +129,7 @@ function createMock() {
     reset() {
       mock.requests.length = 0;
       mock.hooks.length = 0;
+      mock.folders = {};
     },
   };
   return mock;
@@ -164,6 +192,8 @@ async function launch(width, mock) {
     if (answer?.abort) return route.abort('connectionreset');
     if (answer?.delayMs) await new Promise((r) => setTimeout(r, answer.delayMs));
     if (answer?.html) return route.fulfill({ status: answer.status || 200, contentType: 'text/html; charset=utf-8', body: answer.html });
+    if (answer?.json) return route.fulfill({ status: 200, contentType: 'application/json', body: answer.json });
+    if (answer?.status) return route.fulfill({ status: answer.status, contentType: 'text/plain', body: '' });
     if (/\.css(\?|$)/i.test(url)) return route.fulfill({ status: 200, contentType: 'text/css', body: '' });
     if (/\.js(\?|$)/i.test(url)) return route.fulfill({ status: 200, contentType: 'application/javascript', body: '' });
     return route.fulfill({ status: 404, contentType: 'text/plain', body: '' });
@@ -225,10 +255,14 @@ async function newMessageFrom(label, startUrl, clickLocator, width = 1440) {
   });
 }
 
+/** The one visible "Ny besked" (the rail's at ≥ 1100 px shell, else the list header's). */
+const visibleNewMessage = (page) => page.locator('[data-bl-new-message]:visible');
+
 scenarios['new-message'] = async () => {
-  await newMessageFrom('list header', `${BASE}?mappeid=-70`, (p) => p.locator('[data-bl-thread-list] [data-bl-new-message]'));
+  // 1280 px window: no rail, so the list header carries "Ny besked".
+  await newMessageFrom('list header', `${BASE}?mappeid=-70`, (p) => p.locator('[data-bl-thread-list] [data-bl-new-message]'), 1280);
   await newMessageFrom('folder rail', `${BASE}?mappeid=-70`, (p) => p.locator('[data-bl-chat-rail] button', { hasText: /Ny besked/ }));
-  await newMessageFrom('thread page', `${BASE}?type=visbesked&id=${THREAD_ID}`, (p) => p.locator('[data-bl-thread-list] [data-bl-new-message]'));
+  await newMessageFrom('thread page', `${BASE}?type=visbesked&id=${THREAD_ID}`, (p) => p.locator('[data-bl-thread-list] [data-bl-new-message]'), 1280);
   await newMessageFrom('compose page', `${BASE}?type=nybesked`, (p) => p.locator('[data-bl-chat-rail] button', { hasText: /Ny besked/ }));
   await newMessageFrom('thread page, single pane', `${BASE}?type=visbesked&id=${THREAD_ID}`, (p) => p.locator('[data-bl-back-to-list] [data-bl-new-message]'), 1000);
 };
@@ -429,7 +463,7 @@ scenarios.mutated = async () => {
     await settle(page);
     mock.reset();
     mock.hooks.push(({ method, url }) => (method === 'GET' && url.searchParams.get('type') === 'nybesked' ? { html: composeMutated } : null));
-    await page.locator('[data-bl-thread-list] [data-bl-new-message]').first().click();
+    await visibleNewMessage(page).first().click();
     await page.locator('[data-bl-compose-pane] #bl-compose-subject').waitFor({ timeout: 8000 }).catch(() => {});
     await settle(page, 1000);
     const fallback = await page.locator('[data-bl-notice]', { hasText: /ser anderledes ud end forventet/ }).count();
@@ -481,7 +515,7 @@ scenarios['native-flow'] = async () => {
     await page.goto(`${BASE}?mappeid=-70`);
     await settle(page);
     mock.hooks.push(({ method, url }) => (method === 'GET' && url.searchParams.get('type') === 'nybesked' ? { html: composeMutated } : null));
-    await page.locator('[data-bl-thread-list] [data-bl-new-message]').first().click();
+    await visibleNewMessage(page).first().click();
     await page.locator('[data-bl-compose-pane] button', { hasText: /Skriv i Lectio/ }).first().waitFor({ timeout: 8000 }).catch(() => {});
     await Promise.all([
       page.waitForNavigation({ timeout: 10000 }).catch(() => {}),
@@ -516,6 +550,248 @@ scenarios['native-flow'] = async () => {
     await page.goto(`${BASE}?mappeid=-70`);
     await settle(page);
     check('native flow: a folder GET ends the flow', (await page.locator('[data-bl-thread-list]').count()) > 0);
+  });
+};
+
+// ── Polish checks (screenshot review, Dec 2026) ────────────────────────
+
+/** Every Send POST in these scenarios is aborted and counted; there must be none. */
+function abortSends(mock) {
+  mock.hooks.push(({ method, target }) => (method === 'POST' && /SendMessageBtn$/.test(target) ? { abort: true } : null));
+}
+
+/** A list doc for another folder, built in the browser from the list fixture. */
+async function folderDoc(page, folderId, { empty = false, sent = false } = {}) {
+  return page.evaluate(({ html, folderId, empty, sent }) => {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    doc.querySelectorAll('.TreeNode.selectedFolder').forEach((a) => a.classList.remove('selectedFolder'));
+    const node = doc.querySelector(`[lec-node-id="${folderId}"]`);
+    const title = node?.querySelector(':scope > .TreeNode-container .TreeNode-title')?.textContent?.trim() || '';
+    node?.querySelector(':scope > .TreeNode-container .TreeNode')?.classList.add('selectedFolder');
+    const label = doc.querySelector('[id$="_MessageFolderLabel"]');
+    if (label && title) label.textContent = title;
+    const table = doc.querySelector('[id$="_threadGV_ctl00"]') || doc.querySelector('[id$="threadGV"]');
+    if (table) {
+      const rows = Array.from(table.querySelectorAll(':scope > tbody > tr, :scope > tr')).slice(1);
+      if (empty) rows.forEach((r) => r.remove());
+      if (sent) {
+        const me = 'Testa Testesen(k) (2v 18)';
+        rows.forEach((r, i) => {
+          if (i % 3 !== 0) { r.remove(); return; }
+          r.classList.remove('unread');
+          const tds = r.querySelectorAll(':scope > td');
+          [4, 5].forEach((n) => { const sp = tds[n]?.querySelector('span'); if (sp) { sp.title = me; sp.textContent = me; } });
+          const mob = r.querySelector('.message-list-thread-from span');
+          if (mob) { mob.title = me; mob.textContent = me; }
+        });
+      }
+    }
+    return '<!DOCTYPE html>\n' + doc.documentElement.outerHTML;
+  }, { html: fx.list, folderId, empty, sent });
+}
+
+/** Header facts of the list pane: count line text, filter chips present. */
+async function listHeader(page) {
+  return page.evaluate(() => ({
+    count: document.querySelector('[data-bl-count-line]')?.textContent?.trim() || '',
+    chips: !!document.querySelector('[data-bl-filter-chips]'),
+    state: document.querySelector('[data-bl-list-state]')?.getAttribute('data-bl-list-state') || '',
+    text: document.querySelector('[data-bl-thread-list]')?.textContent || '',
+  }));
+}
+
+/** Folder answered by a login page, by HTTP 500, or empty: each says what happened, without "0 tråde" or chips. */
+scenarios.states = async () => {
+  const cases = [
+    ['session lost', () => ({ html: fx.login }), 'session'],
+    ['HTTP 500', () => ({ status: 500 }), 'error'],
+    ['empty folder', null, 'empty'],
+  ];
+  for (const [label, answer, state] of cases) {
+    await withPage(1440, async (page, mock) => {
+      abortSends(mock);
+      await page.goto(`${BASE}?mappeid=-70`);
+      await settle(page);
+      mock.folders['-80'] = answer ? answer() : { html: await folderDoc(page, '-80', { empty: true }) };
+      await page.locator('[data-bl-chat-rail] [data-bl-folder="-80"]').first().click({ timeout: 5000 });
+      await settle(page, 3500);
+      const h = await listHeader(page);
+      check(`${label}: list state "${state}"`, h.state === state, `state=${h.state}`);
+      check(`${label}: no "0 tråde" header`, !/\b0 tråde\b/.test(h.count), h.count);
+      check(`${label}: no filter chips`, !h.chips);
+      await page.screenshot({ path: join(OUT, `state-${state}.png`) });
+      if (state === 'session') {
+        check('session lost: says "Du er blevet logget ud af Lectio"', /Du er blevet logget ud af Lectio/.test(h.text));
+        const logIn = page.locator('[data-bl-log-in]');
+        check('session lost: "Log ind igen" button', (await logIn.count()) === 1);
+        check('session lost: no "Prøv igen" (that cannot help)', !/Prøv igen/.test(h.text));
+        mock.requests.length = 0;
+        await Promise.all([page.waitForNavigation({ timeout: 10000 }).catch(() => {}), logIn.click()]);
+        await settle(page, 1500);
+        const top = mock.requests.filter((r) => r.type === 'document' && r.frame === 'top');
+        check('session lost: "Log ind igen" is one plain GET of the folder', top.length >= 1 && top[0].method === 'GET' && /mappeid=-80/.test(top[0].url), describeRequests(top));
+      }
+      if (state === 'error') check('HTTP 500: not called a logout', !/logget ud/.test(h.text));
+      check(`${label}: zero POSTs`, mock.posts().length === 0, describeRequests(mock.posts()));
+    });
+  }
+  // Compose answered by the login page: truthful copy (nothing was typed) and a blue primary button.
+  await withPage(1440, async (page, mock) => {
+    abortSends(mock);
+    await page.goto(`${BASE}?mappeid=-70`);
+    await settle(page);
+    mock.hooks.push(({ method, url }) => (method === 'GET' && url.searchParams.get('type') === 'nybesked' ? { html: fx.login } : null));
+    await visibleNewMessage(page).first().click({ timeout: 5000 });
+    await settle(page, 3500);
+    const notice = await page.locator('[data-bl-chat-main] [data-bl-notice]').first().textContent().catch(() => '');
+    check('compose session lost: says logged out', /logget ud/.test(notice || ''), notice || '');
+    check('compose session lost: does not claim text was saved', !/gemt/.test(notice || ''), notice || '');
+    const colours = await page.evaluate(() => ({
+      primary: getComputedStyle(document.querySelector('[data-bl-notice-action="primary"]') || document.body).backgroundColor,
+      brand: getComputedStyle(document.querySelector('[data-bl-chat-rail] [data-bl-new-message]') || document.body).backgroundColor,
+    }));
+    check('compose session lost: primary button is the app\'s blue', colours.primary === colours.brand, JSON.stringify(colours));
+    check('compose session lost: zero POSTs', mock.posts().length === 0, describeRequests(mock.posts()));
+  });
+};
+
+/** One date format; Sendte leads with recipients; rows, bubbles, avatars, compose and recipients look right. */
+scenarios.polish = async () => {
+  await withPage(1440, async (page, mock) => {
+    abortSends(mock);
+    await page.goto(`${BASE}?mappeid=-70`);
+    await settle(page, 3500);
+    const facts = await page.evaluate(() => {
+      const list = document.querySelector('[data-bl-chat-list]');
+      const h1 = document.querySelector('[data-bl-thread-list] h1');
+      const count = document.querySelector('[data-bl-count-line]');
+      const tops = Array.from(count?.children || []).map((el) => el.getBoundingClientRect().top);
+      const folders = Array.from(document.querySelectorAll('[data-bl-chat-rail] [data-bl-folder] span.line-clamp-2'))
+        .filter((el) => el.scrollHeight > el.clientHeight + 1).map((el) => el.textContent);
+      return {
+        listWidth: list?.getBoundingClientRect().width || 0,
+        titleClipped: !!h1 && h1.scrollWidth > h1.clientWidth + 1,
+        countOneLine: tops.length > 0 && tops.every((t) => Math.abs(t - tops[0]) < 2),
+        countText: count?.textContent || '',
+        clippedFolders: folders,
+        dates: Array.from(document.querySelectorAll('[data-bl-row-date]')).map((el) => el.textContent.trim()),
+      };
+    });
+    check('1440: list column ≥ 380 px', facts.listWidth >= 380, `width=${facts.listWidth}`);
+    check('1440: folder title not truncated', !facts.titleClipped);
+    check('1440: count line on one line', facts.countOneLine, facts.countText);
+    check('1440: "1 ulæst", never "1 ulæste"', !/\b1 ulæste\b/.test(facts.countText), facts.countText);
+    check('1440: folder rail names fit (wrap, no clipping)', facts.clippedFolders.length === 0, facts.clippedFolders.join(', '));
+    const dateRe = /^(\d{2}:\d{2}|I går|Mandag|Tirsdag|Onsdag|Torsdag|Fredag|Lørdag|Søndag|\d{1,2}\. [a-zæøå]{3}( \d{4})?)$/;
+    const odd = facts.dates.filter((d) => !dateRe.test(d));
+    check('list dates: one format for every row', facts.dates.length > 0 && odd.length === 0, odd.slice(0, 5).join(' | '));
+    check('1440 list: exactly one visible "Ny besked"', (await visibleNewMessage(page).count()) === 1, `${await visibleNewMessage(page).count()}`);
+
+    // Click a row: its hover toolbar and checkbox must not sit over the opened thread.
+    const row = page.locator('[data-bl-thread-list] li a[href*="visbesked"]').first();
+    await row.click();
+    await settle(page, 2500);
+    const reveal = await page.evaluate(() => {
+      const li = document.querySelector('[data-bl-thread-list] li a[aria-current], [data-bl-thread-list] li[data-bl-row-suppressed]')?.closest('li');
+      if (!li) return null;
+      const op = (sel) => Number(getComputedStyle(li.querySelector(sel) || li).opacity);
+      return { actions: op('[data-bl-row-actions]'), select: op('[data-bl-row-select]'), avatar: op('[data-bl-row-avatar]') };
+    });
+    check('row click: hover toolbar hidden over the open thread', !!reveal && reveal.actions === 0, JSON.stringify(reveal));
+    check('row click: avatar stays an avatar (no checkbox)', !!reveal && reveal.select === 0 && reveal.avatar === 1, JSON.stringify(reveal));
+    check('thread open: exactly one visible "Ny besked"', (await visibleNewMessage(page).count()) === 1);
+
+    // Signature-only messages (the fixture's bodies are only "Sendt fra …") are never empty gaps.
+    const quiet = await page.locator('[data-bl-quiet-bubble]').allTextContents();
+    check('signature-only messages show quiet text, not empty bubbles', quiet.length > 0 && quiet.every((q) => /Sen(d)?t (fra|med|via)|tom besked/.test(q)), quiet.slice(0, 3).join(' | '));
+
+    // Header avatar stack: initials readable (≤ 8 px overlap).
+    const overlaps = await page.evaluate(() => {
+      const kids = Array.from(document.querySelector('[data-bl-avatar-stack]')?.children || []).map((el) => el.getBoundingClientRect());
+      return kids.slice(1).map((r, i) => kids[i].right - r.left);
+    });
+    check('thread header: avatar stack overlap ≤ 8 px', overlaps.every((o) => o <= 8), JSON.stringify(overlaps));
+    await page.screenshot({ path: join(OUT, 'polish-thread-1440.png') });
+
+    // Sendte: rows lead with the recipients.
+    mock.folders['-80'] = { html: await folderDoc(page, '-80', { sent: true }) };
+    await page.locator('[data-bl-chat-rail] [data-bl-folder="-80"]').first().click({ timeout: 5000 });
+    await settle(page, 3000);
+    const leads = await page.locator('[data-bl-row-lead]').allTextContents();
+    check('Sendte: rows lead with "Til …"', leads.length > 0 && leads.every((l) => /^Til:? /.test(l)), leads.slice(0, 3).join(' | '));
+    check('Sendte: own name is not the lead', !leads.some((l) => /Testa Testesen/.test(l)));
+    await page.screenshot({ path: join(OUT, 'polish-sendte-1440.png') });
+
+    // Kladder: same single entry point.
+    await page.locator('[data-bl-chat-rail] [data-bl-folder="kladder"]').first().click();
+    await settle(page, 1200);
+    check('Kladder: exactly one visible "Ny besked"', (await visibleNewMessage(page).count()) === 1);
+  });
+
+  // Compose: flat form, clean recipient names with class/initials as secondary text.
+  await withPage(1440, async (page, mock) => {
+    abortSends(mock);
+    await page.goto(`${BASE}?type=nybesked`);
+    await settle(page, 3000);
+    const border = await page.evaluate(() => getComputedStyle(document.querySelector('[data-bl-compose-form]') || document.body).borderTopWidth);
+    check('compose: no card inside the pane (form has no border)', border === '0px', border);
+    const input = page.locator('[data-bl-recipient-field] input[role="combobox"]').first();
+    await input.click();
+    await input.type('ann', { delay: 40 });
+    await settle(page, 1500);
+    const names = await page.locator('[data-bl-recipient-name]').allTextContents();
+    const details = await page.locator('[data-bl-recipient-detail]').allTextContents();
+    check('recipient search: results shown', names.length > 0, names.join(' | '));
+    check('recipient search: no "(k)" or parentheses in names', names.every((n) => !/[()]/.test(n)), names.join(' | '));
+    check('recipient search: class as secondary text', details.some((d) => /2y 04/.test(d)), details.join(' | '));
+    await page.screenshot({ path: join(OUT, 'polish-recipients-1440.png') });
+    check('compose: zero Send POSTs', mock.sendPosts().length === 0, describeRequests(mock.posts()));
+  });
+};
+
+/** 700 px window: the app sidebar steps aside so messages get the room; the menu button brings it back. */
+scenarios.narrow = async () => {
+  await withPage(700, async (page, mock) => {
+    abortSends(mock);
+    await page.goto(`${BASE}?mappeid=-70`);
+    await settle(page, 3500);
+    const geo = () => page.evaluate(() => {
+      const side = document.querySelector('[data-slot="sidebar-container"]');
+      const r = side?.getBoundingClientRect();
+      return {
+        sidebarShown: !!side && getComputedStyle(side).visibility !== 'hidden' && (r?.right || 0) > 0,
+        list: document.querySelector('[data-bl-chat-list]')?.getBoundingClientRect().width || 0,
+      };
+    });
+    const before = await geo();
+    check('700: app sidebar collapsed', !before.sidebarShown);
+    check('700: messages get ≥ 600 px', before.list >= 600, `list=${before.list}`);
+    check('700 list: exactly one visible "Ny besked"', (await visibleNewMessage(page).count()) === 1);
+    await page.screenshot({ path: join(OUT, 'narrow-list-700.png') });
+    const toggle = page.locator('[data-bl-thread-list] [data-bl-sidebar-toggle]');
+    check('700: menu button visible', await toggle.isVisible().catch(() => false));
+    await toggle.click();
+    await page.waitForTimeout(400);
+    check('700: menu button opens the sidebar', (await geo()).sidebarShown);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(400);
+    check('700: Escape closes it again', !(await geo()).sidebarShown);
+    await page.locator('[data-bl-thread-list] li a[href*="visbesked"]').first().click();
+    await settle(page, 2500);
+    check('700 thread: exactly one visible "Ny besked"', (await visibleNewMessage(page).count()) === 1);
+    await page.screenshot({ path: join(OUT, 'narrow-thread-700.png') });
+    check('700: zero POSTs besides the thread open', mock.posts().every((r) => r.target === '__Page'), describeRequests(mock.posts()));
+  });
+  // Wide windows keep the sidebar.
+  await withPage(1440, async (page) => {
+    await page.goto(`${BASE}?mappeid=-70`);
+    await settle(page);
+    const shown = await page.evaluate(() => {
+      const side = document.querySelector('[data-slot="sidebar-container"]');
+      return !!side && getComputedStyle(side).visibility !== 'hidden' && side.getBoundingClientRect().right > 0;
+    });
+    check('1440: app sidebar stays', shown);
+    check('1440: no menu button', !(await page.locator('[data-bl-sidebar-toggle]:visible').count()));
   });
 };
 
