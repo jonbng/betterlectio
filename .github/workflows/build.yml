@@ -51,6 +51,13 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      # Type-error ratchet: runs `bunx tsc --noEmit -p .` and fails when a
+      # file has more errors than tools/tsc-baseline.json allows, or a file not
+      # in the baseline has any. After fixing errors, lower the baseline with
+      # `node tools/tsc-baseline.mjs --update`.
+      - name: Type check against baseline
+        run: node tools/tsc-baseline.mjs
+
       # Unit tests under lib/, components/ and tools/. Tests that need the
       # gitignored lectio-html/ snapshots skip themselves on a clean checkout.
       # bunfig.toml preloads tools/test-setup/tz.ts, which pins the suite to
