@@ -2266,4 +2266,13 @@ export const en = {
       image: 'Image',
     },
   },
+  opgaver: {
+    timeline: {
+      thisWeek: 'This week',
+      pastWeeks: 'Earlier weeks',
+      noUpcoming: 'No upcoming assignments',
+      showPast: 'Show earlier weeks',
+      hidePast: 'Hide earlier weeks',
+    },
+  },
 } as const satisfies DaDictionary;

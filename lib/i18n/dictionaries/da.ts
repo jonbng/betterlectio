@@ -2264,6 +2264,15 @@ export const da = {
       image: 'Billede',
     },
   },
+  opgaver: {
+    timeline: {
+      thisWeek: 'Denne uge',
+      pastWeeks: 'Tidligere uger',
+      noUpcoming: 'Ingen kommende opgaver',
+      showPast: 'Vis tidligere uger',
+      hidePast: 'Skjul tidligere uger',
+    },
+  },
 } as const;
 
 /**

@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useLayoutEffect } from 'preact/hooks';
+import { useState, useRef, useEffect, useLayoutEffect, useMemo } from 'preact/hooks';
 import {
   ClipboardList,
   Clock,
@@ -17,7 +17,9 @@ import {
   Loader2,
   List,
   CalendarDays,
+  CalendarCheck,
   ChevronDown,
+  History,
 } from 'lucide-react';
 import { OpgaveDetailSheet } from '@/components/OpgaveDetailSheet';
 import { OpgaverCalendar, type CalendarTone } from '@/components/OpgaverCalendar';
@@ -45,6 +47,14 @@ import {
 import { cn } from '@/lib/utils';
 import { parseOpgaveRowsFromDOM, type OpgaveRow } from '@/lib/opgaver-parser';
 import { getIsoWeekKey } from '@/lib/iso-week';
+import {
+  pastExpandedKey,
+  readPastExpanded,
+  resolvePastSection,
+  splitTimeline,
+  writePastExpanded,
+} from '@/lib/opgaver-timeline';
+import { getCachedProfile, getLoggedInUserId } from '@/lib/profile-cache';
 import { useTranslation, formatMonth, formatWeekday } from '@/lib/i18n';
 import { keyEventRoot } from '@/lib/key-events';
 import { lectioFetch } from '@/lib/lectio-fetch';
@@ -516,7 +526,16 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
   // the row to "afleveret" without a page reload. Survives prop replacement
   // when injectOpgaverPage re-renders with the fetched full list.
   const [submittedOverrides, setSubmittedOverrides] = useState<Set<string>>(new Set());
+  // "Tidligere uger" open/closed, remembered per browser and student.
+  const pastKey = useMemo(
+    () => pastExpandedKey(schoolId, getLoggedInUserId() || getCachedProfile()?.studentId),
+    [schoolId],
+  );
+  const [pastExpanded, setPastExpanded] = useState(() => readPastExpanded(pastKey));
+  useEffect(() => { setPastExpanded(readPastExpanded(pastKey)); }, [pastKey]);
+  const [jumpUseful, setJumpUseful] = useState(false);
   const currentWeekRef = useRef<HTMLDivElement>(null);
+  const pastToggleRef = useRef<HTMLButtonElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const focusRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -589,12 +608,13 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
     return () => window.removeEventListener('betterlectio:opgaveSubmitted', handler);
   }, []);
 
-  // Position the scroll container so current week is at the top — runs
-  // synchronously before paint so the user never sees it jump.
-  // Offset matches the compact content padding so the current week lands just
-  // below the top fade instead of leaving a large empty runway.
+  // Position the scroll container so this week (the first upcoming week) is at
+  // the top — runs synchronously before paint so the user never sees it jump.
+  // Offset matches the compact content padding so the week lands just below
+  // the top fade instead of leaving a large empty runway. Earlier weeks sit
+  // folded at the end ("Tidligere uger"), so nothing old is above it.
   // With missing work, the page opens on the "Kræver opmærksomhed" groups
-  // (Mangler first) instead of the current week.
+  // (Mangler first); this week follows right below them.
   useLayoutEffect(() => {
     if (!scrollRef.current || entries.length === 0) return;
     if (viewMode === 'calendar' || focusRef.current?.dataset.hasMissing === 'true') {
@@ -640,6 +660,22 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
       } catch { /* noop */ }
 
       return next;
+    });
+  };
+
+  const togglePast = (next: boolean, fromBottom = false) => {
+    setPastExpanded(next);
+    writePastExpanded(pastKey, next);
+    if (next || !fromBottom) return;
+    // Collapsing from the bottom of a long list: bring the section header back
+    // into view and keep focus on a control that still exists.
+    requestAnimationFrame(() => {
+      const container = scrollRef.current;
+      const toggle = pastToggleRef.current;
+      if (!container || !toggle) return;
+      toggle.focus({ preventScroll: true });
+      const top = toggle.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop - 32;
+      container.scrollTo({ top: Math.max(0, top) });
     });
   };
 
@@ -803,22 +839,61 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
 
   const sorted = [...filtered].sort((a, b) => a.deadline.getTime() - b.deadline.getTime());
   const weekLabels = {
-    thisWeek: t('opgaverPage.thisWeek'),
+    thisWeek: t('opgaver.timeline.thisWeek'),
     nextWeek: t('opgaverPage.nextWeek'),
     lastWeek: t('opgaverPage.lastWeek'),
     weekNumber: (n: number) => t('opgaverPage.weekNumber', { n: String(n) }),
   };
   const weekGroups = groupAllByWeek(sorted, now, weekLabels);
   const currentWeekKey = getWeekKey(now);
-  // The week we scroll to on load: the current week if it has assignments,
-  // otherwise the nearest upcoming week, falling back to the most recent past
-  // week so we never just sit pinned at the top.
-  const scrollTargetKey = (() => {
-    if (weekGroups.some(g => g.key === currentWeekKey)) return currentWeekKey;
-    const upcoming = weekGroups.find(g => g.key >= currentWeekKey);
-    if (upcoming) return upcoming.key;
-    return weekGroups.length > 0 ? weekGroups[weekGroups.length - 1].key : null;
-  })();
+  // Below the attention groups: this week and what comes after, then every
+  // earlier week folded into one "Tidligere uger" section at the end.
+  const { upcoming: upcomingWeeks, past: pastWeeks } = splitTimeline(weekGroups, now);
+  const pastCount = pastWeeks.reduce((n, group) => n + group.entries.length, 0);
+  // A past school year has nothing upcoming by definition: no "Ingen kommende" note there.
+  const viewingPastYear = selectedSchoolYear !== null && selectedSchoolYear < currentSchoolYear;
+  const pastSection = resolvePastSection({
+    savedExpanded: pastExpanded,
+    narrowed: queryLower !== '' || statusFilter !== null || teacherReturnOnly,
+    upcomingEmpty: upcomingWeeks.length === 0,
+  });
+  // Where the page opens (without missing work) and where "Denne uge" jumps:
+  // the first upcoming week, else the "Ingen kommende opgaver" note, else the
+  // past section (past school year).
+  const anchorKey = upcomingWeeks[0]?.key ?? (viewingPastYear ? 'past' : 'none');
+
+  // The "Denne uge" button only has a job while the anchor is out of view and
+  // the list can actually scroll to it (never a dead button on a short list).
+  useLayoutEffect(() => {
+    const container = scrollRef.current;
+    if (!container || viewMode !== 'list') {
+      setJumpUseful(false);
+      return;
+    }
+    const update = () => {
+      const anchor = currentWeekRef.current;
+      if (!anchor) {
+        setJumpUseful(false);
+        return;
+      }
+      const top = anchor.getBoundingClientRect().top - container.getBoundingClientRect().top;
+      const outOfView = top < 0 || top > container.clientHeight - 96;
+      const target = Math.min(
+        Math.max(0, top + container.scrollTop - 32),
+        container.scrollHeight - container.clientHeight,
+      );
+      setJumpUseful(outOfView && Math.abs(target - container.scrollTop) > 24);
+    };
+    update();
+    container.addEventListener('scroll', update, { passive: true });
+    const observer = new ResizeObserver(update);
+    observer.observe(container);
+    if (container.firstElementChild) observer.observe(container.firstElementChild);
+    return () => {
+      container.removeEventListener('scroll', update);
+      observer.disconnect();
+    };
+  }, [viewMode, anchorKey, filtered.length]);
 
   // Always keep the current year available as an explicit selection, even for
   // a new student with no assignments yet or an alumnus viewing old history.
@@ -863,6 +938,30 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
   const toggleStatusFilter = (next: StatusFilter) => {
     setStatusFilter(prev => (prev === next ? null : next));
   };
+
+  const pastCountLabel = (n: number) => n === 1
+    ? t('opgaverPage.assignmentCountSingular', { n: String(n) })
+    : t('opgaverPage.assignmentCountPlural', { n: String(n) });
+
+  const renderWeek = (group: WeekGroup, isAnchor: boolean) => (
+    <div key={group.key} ref={isAnchor ? currentWeekRef : undefined}>
+      <WeekHeader group={group} isCurrentWeek={group.key === currentWeekKey} />
+      <div className="mt-3 space-y-2.5">
+        {group.entries.map((entry, i) => (
+          <AssignmentRow
+            key={entry.url || i}
+            entry={entry}
+            ignoredIds={ignoredMissingIds}
+            onToggleIgnore={toggleIgnoreMissing}
+            onClick={openDetail}
+            index={i}
+            pinned={isPinned(entry)}
+            onTogglePin={togglePin}
+          />
+        ))}
+      </div>
+    </div>
+  );
 
   return (
     <div className="flex h-[100dvh] flex-col overflow-hidden">
@@ -952,9 +1051,17 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
               </div>
             </div>
             {viewMode === 'list' && filtered.length > 0 && (
+              // Only offered while this week is out of view (e.g. below the
+              // Mangler group, or after scrolling into Tidligere uger). Hidden
+              // rather than unmounted so the header never shifts.
               <button
                 type="button"
-                className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-xl border border-border bg-card px-4 text-sm font-medium text-muted-foreground transition-[background-color,transform] duration-150 hover:bg-accent hover:text-foreground active:scale-[0.97]"
+                aria-hidden={!jumpUseful}
+                tabIndex={jumpUseful ? 0 : -1}
+                className={cn(
+                  'inline-flex min-h-10 shrink-0 items-center gap-2 rounded-xl border border-border bg-card px-4 text-sm font-medium text-muted-foreground transition-[background-color,transform,opacity,visibility] duration-150 hover:bg-accent hover:text-foreground active:scale-[0.97]',
+                  !jumpUseful && 'invisible opacity-0',
+                )}
                 onClick={scrollToCurrentWeek}
               >
                 <ChevronUp size={16} className="rotate-180" />
@@ -1266,34 +1373,73 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
                     )}
                   </div>
                 )}
-                {weekGroups.map((group) => {
-                  const isCurrentWeek = group.key === currentWeekKey;
-                  return (
-                    <div
-                      key={group.key}
-                      ref={group.key === scrollTargetKey ? currentWeekRef : undefined}
-                    >
-                      <WeekHeader
-                        group={group}
-                        isCurrentWeek={isCurrentWeek}
-                      />
-                      <div className="mt-3 space-y-2.5">
-                        {group.entries.map((entry, i) => (
-                          <AssignmentRow
-                            key={entry.url || i}
-                            entry={entry}
-                            ignoredIds={ignoredMissingIds}
-                            onToggleIgnore={toggleIgnoreMissing}
-                            onClick={openDetail}
-                            index={i}
-                            pinned={isPinned(entry)}
-                            onTogglePin={togglePin}
+                {upcomingWeeks.map(group => renderWeek(group, group.key === anchorKey))}
+                {upcomingWeeks.length === 0 && !viewingPastYear && (
+                  <div
+                    ref={currentWeekRef}
+                    className="flex items-center gap-3 rounded-xl border border-dashed border-border px-5 py-4 text-base text-muted-foreground"
+                  >
+                    <CalendarCheck size={18} aria-hidden className="shrink-0 text-muted-foreground/60" />
+                    {t('opgaver.timeline.noUpcoming')}
+                  </div>
+                )}
+                {pastWeeks.length > 0 && (
+                  <section
+                    ref={anchorKey === 'past' ? currentWeekRef : undefined}
+                    aria-labelledby="bl-opgaver-past-title"
+                    data-bl-opgaver-past=""
+                  >
+                    {pastSection.forced ? (
+                      <h2 id="bl-opgaver-past-title" className="flex flex-wrap items-center gap-x-2 text-base font-bold text-muted-foreground">
+                        <History size={16} aria-hidden className="text-muted-foreground/70" />
+                        {t('opgaver.timeline.pastWeeks')}
+                        <span aria-hidden className="font-normal text-muted-foreground/30">&middot;</span>
+                        <span className="font-normal tabular-nums text-muted-foreground/60">{pastCountLabel(pastCount)}</span>
+                      </h2>
+                    ) : (
+                      <h2 id="bl-opgaver-past-title">
+                        <button
+                          ref={pastToggleRef}
+                          type="button"
+                          aria-expanded={pastSection.expanded}
+                          aria-controls="bl-opgaver-past-weeks"
+                          title={pastSection.expanded ? t('opgaver.timeline.hidePast') : t('opgaver.timeline.showPast')}
+                          onClick={() => togglePast(!pastSection.expanded)}
+                          className="group flex min-h-12 w-full items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left transition-[background-color,transform] duration-150 hover:bg-accent active:scale-[0.99]"
+                        >
+                          <History size={16} aria-hidden className="shrink-0 text-muted-foreground/70" />
+                          <span className="text-base font-bold text-foreground">{t('opgaver.timeline.pastWeeks')}</span>
+                          <span aria-hidden className="text-muted-foreground/30">&middot;</span>
+                          <span className="text-base font-normal tabular-nums text-muted-foreground">{pastCountLabel(pastCount)}</span>
+                          <ChevronDown
+                            size={18}
+                            aria-hidden
+                            className={cn(
+                              'ml-auto shrink-0 text-muted-foreground transition-transform duration-200 group-hover:text-foreground',
+                              pastSection.expanded && 'rotate-180',
+                            )}
                           />
-                        ))}
+                        </button>
+                      </h2>
+                    )}
+                    {pastSection.expanded && (
+                      <div id="bl-opgaver-past-weeks" className="mt-6 space-y-10">
+                        {pastWeeks.map(group => renderWeek(group, false))}
                       </div>
-                    </div>
-                  );
-                })}
+                    )}
+                    {pastSection.expanded && !pastSection.forced && pastWeeks.length > 1 && (
+                      <button
+                        type="button"
+                        aria-controls="bl-opgaver-past-weeks"
+                        onClick={() => togglePast(false, true)}
+                        className="mt-6 inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground"
+                      >
+                        <ChevronUp size={14} aria-hidden />
+                        {t('opgaver.timeline.hidePast')}
+                      </button>
+                    )}
+                  </section>
+                )}
               </div>
             )}
           </div>
