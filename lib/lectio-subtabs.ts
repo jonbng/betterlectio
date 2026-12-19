@@ -53,3 +53,32 @@ export function usableSubTabs(items: readonly LectioNavigationItem[]): LectioNav
 export function isSidebarNavigation(doc: Document = document): boolean {
   return doc.body?.classList.contains('il-sidebar-navigation') ?? false;
 }
+
+// ── Hold / group / class members pages ─────────────────────────────────
+//
+// On `subnav/members.aspx` Lectio's tabs live in the *first* subnav row
+// (`.ls-subnav1`): Skema, Medlemsskema, Studieplan, Materialer,
+// Modulregnskab, Aktiviteter, Lærere-Elever, Bøger, Dokumenter, Beskeder —
+// which ones depends on the hold, the school and the viewer's role. The
+// sidebar shell hides that row and the members redesign replaces the page
+// body, so none of them were reachable. The tabs are Lectio's own links;
+// pages we redesign (schedule, Dokumenter, Beskeder, …) pick them up as usual.
+
+export function isMembersPage(pathname: string): boolean {
+  return /\/lectio\/\d+\/subnav\/members\.aspx$/i.test(pathname);
+}
+
+/**
+ * Tabs for a members page from Lectio's first subnav row. Plain same-site
+ * links only (see usableSubTabs). The members tab itself keeps the picture
+ * view (`reporttype=withpics`) so clicking it does not bounce through the
+ * redirect the members redesign does on the plain view.
+ */
+export function membersPageSubTabs(items: readonly LectioNavigationItem[]): LectioNavigationItem[] {
+  return usableSubTabs(items).map((item) => {
+    if (!/\/subnav\/members\.aspx/i.test(item.href) || /[?&]reporttype=/i.test(item.href)) return item;
+    const [path, hash = ''] = item.href.split('#');
+    const joined = `${path}${path.includes('?') ? '&' : '?'}reporttype=withpics`;
+    return { ...item, href: hash ? `${joined}#${hash}` : joined };
+  });
+}

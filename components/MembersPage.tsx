@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { PersonCard } from './PersonCard';
 import {
   getStarredPeople,
@@ -13,6 +13,9 @@ import { parseMembersFromDocument, type Member } from '../lib/members-fetch';
 import { useSchoolStudents } from '@/lib/supabase/student-lookup';
 import { useTranslation } from '@/lib/i18n';
 import { Pencil } from 'lucide-react';
+import { parseLectioNavigation } from '@/lib/lectio-navigation';
+import { isSidebarNavigation, membersPageSubTabs } from '@/lib/lectio-subtabs';
+import { cn } from '@/lib/utils';
 
 interface MembersPageProps {
   schoolId: string;
@@ -25,6 +28,12 @@ export function MembersPage({ schoolId, members, editGroupUrl }: MembersPageProp
   const [, setStarred] = useState<StarredPerson[]>([]);
   const pinningEnabled = getSettings().data?.starredPeople ?? false;
   const { studentsMap } = useSchoolStudents(schoolId);
+  // Lectio's own tabs for this hold/group/class (Aktiviteter, Studieplan,
+  // Dokumenter, …). The top-bar layout already shows the row itself.
+  const tabs = useMemo(
+    () => (isSidebarNavigation() ? membersPageSubTabs(parseLectioNavigation(document).primaryItems) : []),
+    [],
+  );
 
   // Load starred from localStorage
   useEffect(() => {
@@ -67,15 +76,36 @@ export function MembersPage({ schoolId, members, editGroupUrl }: MembersPageProp
 
   return (
     <div className="flex flex-col gap-4">
-      {editGroupUrl && (
-        <div className="flex justify-end">
-          <a
-            href={editGroupUrl}
-            className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border bg-card px-3.5 text-sm font-medium text-foreground no-underline shadow-sm transition-[background-color,border-color,transform] duration-150 hover:border-primary/30 hover:bg-accent active:scale-[0.96]"
-          >
-            <Pencil className="size-4" strokeWidth={2} aria-hidden="true" />
-            {t('membersPage.editGroup')}
-          </a>
+      {(tabs.length > 0 || editGroupUrl) && (
+        <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3 border-b border-border">
+          {tabs.length > 0 ? (
+            <nav aria-label={t('membersPage.tabsLabel')} className="-mb-px flex min-w-0 flex-1 gap-1 overflow-x-auto">
+              {tabs.map((tab) => (
+                <a
+                  key={tab.href}
+                  href={tab.href}
+                  aria-current={tab.active ? 'page' : undefined}
+                  className={cn(
+                    'whitespace-nowrap rounded-t-md border-b-2 px-3 py-2 text-sm font-medium no-underline transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    tab.active
+                      ? 'border-primary text-foreground'
+                      : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground',
+                  )}
+                >
+                  {tab.label}
+                </a>
+              ))}
+            </nav>
+          ) : <span />}
+          {editGroupUrl && (
+            <a
+              href={editGroupUrl}
+              className="mb-2 inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-border bg-card px-3.5 text-sm font-medium text-foreground no-underline shadow-sm transition-[background-color,border-color,transform] duration-150 hover:border-primary/30 hover:bg-accent active:scale-[0.96]"
+            >
+              <Pencil className="size-4" strokeWidth={2} aria-hidden="true" />
+              {t('membersPage.editGroup')}
+            </a>
+          )}
         </div>
       )}
       <div className="findskema-card-grid">

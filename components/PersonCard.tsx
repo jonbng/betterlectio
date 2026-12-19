@@ -1,10 +1,23 @@
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { Pin, Trash2, School, DoorOpen, Box, UsersRound, LayoutGrid } from 'lucide-react';
+import { Pin, Trash2, School, DoorOpen, Box, UsersRound, LayoutGrid, Clock, Loader2 } from 'lucide-react';
 import { fetchPictureUrl, getCachedPictureUrl, isPictureCacheStale } from '../lib/findskema-storage';
 import { getDisplayNameFromLookupId, getPictureUrlFromLookupId, type StudentsMap } from '@/lib/supabase/student-lookup';
 import { safeRuntimeUrl } from '@/lib/safe-runtime';
 import { useTranslation } from '@/lib/i18n';
 import { LectioImg } from '@/components/LectioImg';
+import { DayStrip } from '@/components/DayStrip';
+import {
+  fetchPersonDay,
+  getCachedPersonDay,
+  isPersonNowOff,
+  personNowAt,
+  personTargetFromCardId,
+  stripLessons,
+  type PersonDay,
+} from '@/lib/person-now';
+import { mergeBookings, minutesOfDay } from '@/lib/room-day';
+import { formatClock } from '@/lib/schedule-free-time';
+import { getHoldDisplayName } from '@/lib/hold-mapping';
 
 // Type configuration for badge display
 const TYPE_CONFIG: Record<string, { badgeClass: string }> = {
@@ -397,7 +410,171 @@ export function PersonCard({
             {typeLabel}
           </span>
         </div>
+        <PersonNowLine cardId={id} schoolId={schoolId} name={displayName} autoLoad={isStarred} />
       </div>
+    </div>
+  );
+}
+
+// ── "Lige nu" ───────────────────────────────────────────────────────────
+
+/** Starred people load by themselves (background lane), at most this many per page. */
+const AUTO_LOAD_BUDGET = 12;
+let autoLoadsUsed = 0;
+
+type NowState =
+  | { kind: 'idle' }
+  | { kind: 'loading' }
+  | { kind: 'ready'; day: PersonDay }
+  | { kind: 'hidden' }
+  | { kind: 'error' };
+
+function initialNowState(schoolId: string, cardId: string): NowState {
+  const cached = getCachedPersonDay(schoolId, cardId);
+  if (cached === 'hidden') return { kind: 'hidden' };
+  if (cached) return { kind: 'ready', day: cached };
+  return { kind: 'idle' };
+}
+
+function subjectLabel(title: string): string {
+  try {
+    return getHoldDisplayName(title) || title;
+  } catch {
+    return title;
+  }
+}
+
+/**
+ * Where the person is right now, from their schedule as Lectio shows it to
+ * the viewer. Opened by the clock button (one GET, then cached for the
+ * session); starred people open by themselves. Shows nothing when the
+ * schedule is hidden from the viewer (name protection) or empty.
+ */
+function PersonNowLine({ cardId, schoolId, name, autoLoad }: { cardId: string; schoolId: string; name: string; autoLoad: boolean }) {
+  const { t } = useTranslation();
+  const supported = !!personTargetFromCardId(cardId) && !isPersonNowOff();
+  const [state, setState] = useState<NowState>(() => (supported ? initialNowState(schoolId, cardId) : { kind: 'hidden' }));
+  const [asked, setAsked] = useState(false);
+  const [now, setNow] = useState(() => new Date());
+
+  const load = async (lane: 'user' | 'background') => {
+    setState({ kind: 'loading' });
+    const result = await fetchPersonDay(schoolId, cardId, { lane });
+    if (result.kind === 'ok') setState({ kind: 'ready', day: result.day });
+    else if (result.kind === 'hidden') setState({ kind: 'hidden' });
+    else setState(lane === 'user' ? { kind: 'error' } : { kind: 'idle' });
+  };
+
+  useEffect(() => {
+    if (!supported) return;
+    const next = initialNowState(schoolId, cardId);
+    setState(next);
+    if (next.kind === 'idle' && autoLoad && autoLoadsUsed < AUTO_LOAD_BUDGET) {
+      autoLoadsUsed++;
+      void load('background');
+    }
+  }, [cardId, schoolId, supported]);
+
+  useEffect(() => {
+    if (state.kind !== 'ready') return;
+    const timer = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, [state.kind]);
+
+  if (!supported) return null;
+
+  const stop = (e: Event) => {
+    e.stopPropagation();
+  };
+  const ask = (e: MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setAsked(true);
+    void load('user');
+  };
+
+  if (state.kind === 'idle') {
+    return (
+      <div data-card-actions className="flex">
+        <button
+          type="button"
+          onClick={ask}
+          onKeyDown={stop}
+          className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 -mx-1.5 text-xs font-medium text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground cursor-pointer"
+          aria-label={t('personNow.check', { name })}
+          title={t('personNow.check', { name })}
+        >
+          <Clock className="size-3.5" aria-hidden="true" />
+          {t('personNow.checkShort')}
+        </button>
+      </div>
+    );
+  }
+
+  if (state.kind === 'loading') {
+    return (
+      <div className="flex items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
+        <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+        {t('personNow.loading')}
+      </div>
+    );
+  }
+
+  if (state.kind === 'error') {
+    return (
+      <div data-card-actions className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+        <span>{t('personNow.error')}</span>
+        <button type="button" onClick={ask} onKeyDown={stop} className="font-medium text-primary hover:underline cursor-pointer">
+          {t('personNow.retry')}
+        </button>
+      </div>
+    );
+  }
+
+  const day = state.kind === 'ready' ? state.day : null;
+  const at = minutesOfDay(now);
+  const weekday = now.getDay();
+  const status = personNowAt(day, at, weekday >= 1 && weekday <= 5);
+  if (!status) {
+    // Hidden or empty schedule: say so only when the student just asked.
+    return asked ? <p className="text-xs text-muted-foreground">{t('personNow.hidden')}</p> : null;
+  }
+
+  const text = status.kind === 'in-lesson'
+    ? status.lesson.room
+      ? t('personNow.inLesson', { subject: subjectLabel(status.lesson.title), room: status.lesson.room, time: formatClock(status.until) })
+      : t('personNow.inLessonNoRoom', { subject: subjectLabel(status.lesson.title), time: formatClock(status.until) })
+    : status.kind === 'free-until'
+      ? t('personNow.freeUntil', { time: formatClock(status.until) })
+      : status.kind === 'before-school'
+        ? t('personNow.beforeSchool', { time: formatClock(status.from) })
+        : status.kind === 'done'
+          ? t('personNow.done')
+          : t('personNow.notAtSchool');
+  const lessons = stripLessons(day);
+  const inLesson = status.kind === 'in-lesson';
+
+  return (
+    <div className="flex flex-col gap-1.5" aria-live="polite">
+      <p
+        className={`flex items-start gap-1.5 text-xs leading-snug ${inLesson ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
+        title={text}
+      >
+        <span
+          aria-hidden="true"
+          className={`mt-[0.3rem] size-1.5 shrink-0 rounded-full ${inLesson ? 'bg-primary' : status.kind === 'not-at-school' || status.kind === 'done' ? 'bg-muted-foreground/50' : 'bg-emerald-500'}`}
+        />
+        <span className="line-clamp-2">{text}</span>
+      </p>
+      {lessons.length > 0 && (
+        <DayStrip
+          tone="lesson"
+          stretches={mergeBookings(lessons.map((l) => ({ start: l.start, end: l.end, title: l.title })), 1)}
+          at={at}
+          label={t('personNow.stripLabel', { name })}
+          describe={(s) => `${formatClock(s.start)}–${formatClock(s.end)} · ${s.bookings.map((b) => subjectLabel(b.title ?? '')).join(', ')}`}
+        />
+      )}
     </div>
   );
 }

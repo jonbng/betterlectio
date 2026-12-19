@@ -4056,7 +4056,9 @@ function injectDokumenterPage(schoolId: string) {
       currentFolder={pageData.currentFolder}
       selectedFolderId={pageData.selectedFolderId}
       schoolId={schoolId}
-      hasCheckboxes={pageData.hasCheckboxes}
+      canCreateDocument={pageData.canCreateDocument}
+      canCreateFolder={pageData.canCreateFolder}
+      initialSearch={pageData.search}
       viewedStudentElevid={viewedStudentInfo?.id ?? null}
       viewedStudentNameHint={viewedStudentInfo?.name ?? null}
     />,
