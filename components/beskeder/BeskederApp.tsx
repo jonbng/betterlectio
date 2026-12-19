@@ -141,6 +141,8 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
   const [verifying, setVerifying] = useState(false);
   const folderGen = useRef(0);
   const threadGen = useRef(0);
+  /** Each thread's list-row unread flag when it was last opened from the list (unknown otherwise). */
+  const openedUnread = useRef(new Map<string, boolean>());
   /** Bumped when a list action starts: a poll sent before it is dropped. */
   const listActionGen = useRef(0);
   /** List actions waiting for Lectio's answer (their optimistic patches stay). */
@@ -255,6 +257,9 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
   const openThread = useCallback((row: BeskedThread | { threadId: string; isUnread?: boolean }) => {
     const id = row.threadId;
     if (!spa) { window.location.href = lectio.url({ view: 'thread', threadId: id }); return; }
+    // As it was before we mark it read: the thread pane opens on the first unread message.
+    if (typeof row.isUnread === 'boolean') openedUnread.current.set(id, row.isUnread);
+    else openedUnread.current.delete(id);
     if (row.isUnread) {
       setPatches((p) => new Map(p).set(id, { ...p.get(id), isUnread: false, isRead: true }));
       syncUnread((n) => n - 1);
@@ -324,6 +329,7 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
       } else if (next.view === 'thread') {
         const cached = lectio.peekThread(next.threadId);
         const gen = ++threadGen.current;
+        openedUnread.current.delete(next.threadId);
         setThread({ id: next.threadId, doc: cached, loading: !cached, error: null });
         if (!cached) {
           lectio.getThread(next.threadId).then((doc) => {
@@ -756,6 +762,7 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
         ctx={ctx}
         kills={kills}
         listFlagged={threadRow ? threadRow.isFlagged : null}
+        openedUnread={openedUnread.current.get(thread.id) ?? null}
         muted={mutedIds.has(thread.id)}
         folderName={folderName}
         onBack={backToList}

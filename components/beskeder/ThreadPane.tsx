@@ -14,6 +14,7 @@ import { BETTERLECTIO_SIGNATURE } from '@/lib/beskeder-submit';
 import {
   buildReactionBody,
   messageLocatorKey,
+  normalizeLectioTimestamp,
   resolveThreadReactions,
   type MessageLocator,
   type ParsedReactionCarrier,
@@ -26,6 +27,16 @@ import { getCachedProfile, getLoggedInUserId } from '@/lib/profile-cache';
 import { pinsKey, togglePin, usePins } from '@/lib/beskeder-pins';
 import { insertTemplateBody } from '@/lib/message-templates-schema';
 import { readThreadActions, readThreadGroups, readAttachments } from '@/lib/beskeder-views';
+import {
+  loadSeenStore,
+  saveSeenMarker,
+  seenKey,
+  seenMarkerFor,
+  threadOpenAnchor,
+  unreadAtOpen,
+  type SeenMarker,
+  type ThreadScrollAnchor,
+} from '@/lib/beskeder-thread-scroll';
 import { isThreadDoc, readWritingRow, type Postback } from '@/lib/beskeder-form';
 import { tabSendGate } from '@/lib/beskeder-outbox';
 import {
@@ -73,26 +84,33 @@ function firstName(fullName: string): string {
 const STICKY_HEAD = 'sticky top-[var(--bl-day-h)] z-[4] flex items-baseline gap-1.5 self-stretch bg-card px-2 pb-0.5 text-sm text-muted-foreground';
 
 /**
- * Where a thread opens: the newest message group with its header in view
- * (with its date when it opens the day), else the bottom when everything
- * from there down fits. Never a cut-off bubble without sender, time or date.
+ * The log's scrollTop for an opening position: the top, or one message with
+ * its sender/time line (and its date when it opens the day) in view. Day
+ * separators and sender lines are sticky, so positions come from the
+ * non-sticky group and bubble boxes, never from a separator that may be stuck.
  */
-export function openScrollTop(log: HTMLElement): number {
+export function anchorScrollTop(log: HTMLElement, anchor: ThreadScrollAnchor): number {
+  if (anchor.kind === 'top') return 0;
   const bottom = Math.max(0, log.scrollHeight - log.clientHeight);
-  const groups = log.querySelectorAll<HTMLElement>('[data-bl-msg-group]');
-  const last = groups[groups.length - 1];
-  if (!last) return bottom;
+  const bubble = log.querySelector<HTMLElement>(`[data-bl-msg="${anchor.messageId}"]`);
+  if (!bubble) return bottom;
   const logTop = log.getBoundingClientRect().top;
   const css = (node: Element, prop: 'marginTop' | 'marginBottom') => parseFloat(getComputedStyle(node)[prop]) || 0;
-  const groupTop = last.getBoundingClientRect().top - logTop + log.scrollTop;
-  const prev = last.previousElementSibling as HTMLElement | null;
+  const dayBand = log.querySelector<HTMLElement>('[data-bl-day]')?.offsetHeight ?? 0;
+  const group = bubble.closest<HTMLElement>('[data-bl-msg-group]');
   let blockTop: number;
-  if (prev?.hasAttribute('data-bl-day')) {
-    // The separator may be stuck (sticky), so derive its natural place from the group's.
-    blockTop = groupTop - css(last, 'marginTop') - css(prev, 'marginBottom') - prev.offsetHeight - 4;
+  if (group && group.querySelector('[data-bl-msg]') === bubble) {
+    const groupTop = group.getBoundingClientRect().top - logTop + log.scrollTop;
+    const prev = group.previousElementSibling as HTMLElement | null;
+    blockTop = prev?.hasAttribute('data-bl-day')
+      // The day line's natural place, just above the group.
+      ? groupTop - css(group, 'marginTop') - css(prev, 'marginBottom') - prev.offsetHeight - 4
+      // Below the stuck day band of the day it belongs to.
+      : groupTop - css(group, 'marginTop') - dayBand;
   } else {
-    const dayBand = log.querySelector<HTMLElement>('[data-bl-day]')?.offsetHeight ?? 0;
-    blockTop = groupTop - css(last, 'marginTop') - dayBand;
+    // Mid-run: the group's sender line sticks above the bubble, under the day band.
+    const head = group?.querySelector<HTMLElement>('[data-bl-msg-head]')?.offsetHeight ?? 0;
+    blockTop = bubble.getBoundingClientRect().top - logTop + log.scrollTop - dayBand - head - 6;
   }
   return Math.max(0, Math.min(bottom, Math.floor(blockTop)));
 }
@@ -146,6 +164,13 @@ function splitEditableSignature(body: string): { body: string; signature: string
 /** Poll an open thread this often (GET of the thread URL) while nothing is being written. */
 const POLL_MS = 10_000;
 
+/** After opening, the start position is re-applied while layout settles (images, fonts) for this long, unless the student scrolls. */
+const ANCHOR_SETTLE_MS = 600;
+/** A newer doc replacing the cached one within this long after opening re-picks the start position (once). */
+const OPEN_REFRESH_MS = 8_000;
+/** Counts as "at the bottom" for sticking to new messages. */
+const NEAR_BOTTOM_PX = 96;
+
 type ReplyNotice =
   | { kind: 'error'; text: string }
   | { kind: 'not_sure' }
@@ -163,6 +188,8 @@ export interface ThreadPaneProps {
   kills: BeskederKills;
   /** Flag state from the list row, when known (more reliable than the thread's label). */
   listFlagged: boolean | null;
+  /** The list row's unread flag when this thread was opened (before marking it read); null = not known. */
+  openedUnread?: boolean | null;
   muted: boolean;
   folderName: string;
   onBack: () => void;
@@ -205,7 +232,7 @@ export function ThreadPane(props: ThreadPaneProps) {
 }
 
 function ThreadView({
-  schoolId, threadId, loaded, ctx, kills, listFlagged, muted, folderName, onBack, onCompose, onComposeDoc,
+  schoolId, threadId, loaded, ctx, kills, listFlagged, openedUnread = null, muted, folderName, onBack, onCompose, onComposeDoc,
   onThreadDoc, onFlagChanged, onMarkUnread, onDeleted, onToggleMute, onOpenInLectio, onLogIn,
 }: ThreadPaneProps & { loaded: LoadedDoc }) {
   const { t } = useTranslation();
@@ -648,17 +675,73 @@ function ThreadView({
     senderKey: entry.message.senderContextCardId || entry.message.senderName,
     own: entry.message.isOwnMessage,
   })), [resolvedThread]);
+  /** Position of each shown message in the thread (the opening position and "Nyeste" address messages by it). */
+  const entryIndex = useMemo(() => new Map(resolvedThread.messages.map((entry, i) => [entry, i] as const)), [resolvedThread]);
   const logRef = useRef<HTMLDivElement>(null);
+  const logContentRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
-  const lastCountRef = useRef(resolvedThread.messages.length);
+  const visibleCount = resolvedThread.messages.length;
+  const visibleCountRef = useRef(visibleCount);
+  visibleCountRef.current = visibleCount;
+  const lastCountRef = useRef(visibleCount);
   const [newCount, setNewCount] = useState(0);
   const [showJump, setShowJump] = useState(false);
+
+  // ── Where the thread opens ───────────────────────────────────────────
+  // First unread message (as of opening, before Lectio marks the thread
+  // read), else the top of the last message, a single message at the top.
+  const seenStoreKey = useMemo(() => seenKey(schoolId, getLoggedInUserId() || getCachedProfile()?.studentId), [schoolId]);
+  const stamps = useMemo(() => resolvedThread.messages.map((entry) => ({
+    sentAt: normalizeLectioTimestamp(entry.message.timestamp),
+    own: entry.message.isOwnMessage,
+  })), [resolvedThread]);
+  const openInputs = useRef<{ rowUnread: boolean | null; marker: SeenMarker | null; since: string | null } | null>(null);
+  if (!openInputs.current) {
+    const store = loadSeenStore(seenStoreKey);
+    openInputs.current = { rowUnread: openedUnread, marker: store?.threads[threadId] ?? null, since: store?.since ?? null };
+  }
+  const pickAnchor = (list: typeof stamps): ThreadScrollAnchor => {
+    const unread = unreadAtOpen({ messages: list, ...openInputs.current! });
+    return threadOpenAnchor(unread.map((u, i) => ({ id: String(i), unread: u })));
+  };
+  const anchorRef = useRef<ThreadScrollAnchor | null>(null);
+  if (!anchorRef.current) anchorRef.current = pickAnchor(stamps);
+  // Everything shown in this pane counts as seen from now on.
+  useEffect(() => { saveSeenMarker(seenStoreKey, threadId, seenMarkerFor(stamps)); }, [seenStoreKey, threadId, stamps]);
+
+  const openedAt = useRef(Date.now());
+  /** The start position is re-applied until this time (layout settling). */
+  const settleUntil = useRef(0);
+  /** The student scrolled, sent or jumped: never move the log for them again. */
+  const tookOver = useRef(false);
+  const reanchored = useRef(false);
+  const settling = () => !tookOver.current && Date.now() < settleUntil.current;
+
+  const updateJump = useCallback(() => {
+    const el = logRef.current;
+    if (!el) return;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX;
+    pinnedRef.current = nearBottom;
+    // "Nyeste" only while the newest message is out of view (not inside a long last message).
+    const newest = el.querySelector<HTMLElement>(`[data-bl-msg="${visibleCountRef.current - 1}"]`);
+    const newestVisible = !newest || newest.getBoundingClientRect().top < el.getBoundingClientRect().bottom - 24;
+    setShowJump(!nearBottom && !newestVisible);
+    if (nearBottom) setNewCount(0);
+  }, []);
+
+  const applyAnchor = useCallback(() => {
+    const el = logRef.current;
+    if (!el || !anchorRef.current) return;
+    el.scrollTop = anchorScrollTop(el, anchorRef.current);
+    updateJump();
+  }, [updateJump]);
+
   const scrollToLatest = useCallback((smooth = false) => {
     const el = logRef.current;
     if (!el) return;
+    tookOver.current = true;
     el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
-    userScrolledRef.current = true;
     pinnedRef.current = true;
     setNewCount(0);
     setShowJump(false);
@@ -666,63 +749,79 @@ function ThreadView({
   const scrollToLatestRef = useRef(scrollToLatest);
   scrollToLatestRef.current = scrollToLatest;
 
-  /** False until the student scrolls the log themselves; until then the open position is kept. */
-  const userScrolledRef = useRef(false);
-  const placeOnOpen = useCallback(() => {
-    const el = logRef.current;
-    if (!el) return;
-    const top = openScrollTop(el);
-    el.scrollTop = top;
-    pinnedRef.current = top >= el.scrollHeight - el.clientHeight - 1;
-  }, []);
-
   useLayoutEffect(() => {
     const el = logRef.current;
     if (!el) return;
-    placeOnOpen();
-    // Images and late layout: keep the open position (or the bottom) until the student scrolls.
-    const keep = () => {
-      if (!userScrolledRef.current) placeOnOpen();
+    settleUntil.current = Date.now() + ANCHOR_SETTLE_MS;
+    applyAnchor();
+    const relayout = () => {
+      if (settling()) applyAnchor();
       else if (pinnedRef.current) el.scrollTop = el.scrollHeight;
     };
-    const markUser = () => { userScrolledRef.current = true; };
-    el.addEventListener('load', keep, true);
-    el.addEventListener('wheel', markUser, { passive: true });
-    el.addEventListener('touchstart', markUser, { passive: true });
-    el.addEventListener('pointerdown', markUser);
-    el.addEventListener('keydown', markUser);
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(keep) : null;
+    // Only real input counts as the student scrolling (our own scrollTop writes fire scroll events too).
+    const takeOver = () => { tookOver.current = true; };
+    const onKey = (e: KeyboardEvent) => {
+      if (/^(ArrowUp|ArrowDown|PageUp|PageDown|Home|End| )$/.test(e.key)) takeOver();
+    };
+    el.addEventListener('load', relayout, true);
+    el.addEventListener('wheel', takeOver, { passive: true });
+    el.addEventListener('touchmove', takeOver, { passive: true });
+    el.addEventListener('pointerdown', takeOver);
+    el.addEventListener('keydown', onKey);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(relayout) : null;
     ro?.observe(el);
-    if (el.firstElementChild) ro?.observe(el.firstElementChild);
+    if (logContentRef.current) ro?.observe(logContentRef.current);
     return () => {
-      el.removeEventListener('load', keep, true);
-      el.removeEventListener('wheel', markUser);
-      el.removeEventListener('touchstart', markUser);
-      el.removeEventListener('pointerdown', markUser);
-      el.removeEventListener('keydown', markUser);
+      el.removeEventListener('load', relayout, true);
+      el.removeEventListener('wheel', takeOver);
+      el.removeEventListener('touchmove', takeOver);
+      el.removeEventListener('pointerdown', takeOver);
+      el.removeEventListener('keydown', onKey);
       ro?.disconnect();
     };
-  }, [placeOnOpen]);
+  }, []);
 
+  // New or more messages (poll, own reply, the fresh doc after a cached one).
+  const lastStamp = stamps[stamps.length - 1]?.sentAt ?? '';
+  const messagesSig = `${visibleCount}|${lastStamp}`;
+  const firstSig = useRef(messagesSig);
   useLayoutEffect(() => {
+    if (messagesSig === firstSig.current) return;
+    firstSig.current = '';
     const el = logRef.current;
-    const count = resolvedThread.messages.length;
-    const delta = count - lastCountRef.current;
-    lastCountRef.current = count;
+    const delta = visibleCount - lastCountRef.current;
+    lastCountRef.current = visibleCount;
     if (!el) return;
-    if (!userScrolledRef.current) placeOnOpen();
-    else if (pinnedRef.current) el.scrollTop = el.scrollHeight;
+    // A cached doc was shown first and Lectio's answer just arrived: pick the start again, once.
+    if (!tookOver.current && !reanchored.current && Date.now() - openedAt.current < OPEN_REFRESH_MS) {
+      reanchored.current = true;
+      anchorRef.current = pickAnchor(stamps);
+      settleUntil.current = Date.now() + ANCHOR_SETTLE_MS;
+      applyAnchor();
+      return;
+    }
+    settleUntil.current = 0;
+    if (pinnedRef.current) el.scrollTop = el.scrollHeight;
     else if (delta > 0) setNewCount((n) => n + delta);
-  }, [resolvedThread.messages.length, sending, placeOnOpen]);
+    updateJump();
+  }, [messagesSig]);
 
-  const onLogScroll = () => {
+  // Sending: show the pending bubble, then the sent message.
+  const wasSending = useRef(sending);
+  useLayoutEffect(() => {
+    if (sending === wasSending.current) return;
+    wasSending.current = sending;
     const el = logRef.current;
     if (!el) return;
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
-    pinnedRef.current = nearBottom;
-    setShowJump(!nearBottom);
-    if (nearBottom) setNewCount(0);
-  };
+    if (sending) {
+      tookOver.current = true;
+      pinnedRef.current = true;
+    }
+    if (sending || pinnedRef.current) el.scrollTop = el.scrollHeight;
+    updateJump();
+  }, [sending]);
+
+  const onLogScroll = () => updateJump();
 
   // "r" focuses the reply field.
   useEffect(() => {
@@ -870,7 +969,7 @@ function ThreadView({
     <div className="relative min-h-0 flex-1">
       <div ref={logRef} onScroll={onLogScroll} className="h-full overflow-y-auto px-3 pb-4 [--bl-day-h:2.25rem] @min-[640px]:px-5" role="log" aria-live="polite" data-bl-thread-log>
         {/* Top padding inside the column, not on the scroller: the sticky day band must reach the very top. */}
-        <div className="mx-auto flex max-w-[860px] flex-col pt-2">
+        <div ref={logContentRef} className="mx-auto flex max-w-[860px] flex-col pt-2">
           {items.map((item) => {
             if (item.type === 'day') return <DaySeparator key={item.key} date={item.date} />;
             const first = item.messages[0].message;
@@ -878,8 +977,8 @@ function ThreadView({
             const scheduleUrl = item.own ? null : getPersonScheduleUrlFromMessage(first.senderContextCardId, senderName, schoolId);
             const canWritePrivately = !item.own && (!!first.replyInNewThreadTarget || !!first.senderContextCardId);
             const bubbles = item.messages.map((entry, i) => (
+              <div key={`${entry.message.timestamp}-${entry.message.senderContextCardId}-${entry.locatorKey ?? i}`} className="w-full" data-bl-msg={entryIndex.get(entry)}>
               <MessageBubble
-                key={`${entry.message.timestamp}-${entry.message.senderContextCardId}-${entry.locatorKey ?? i}`}
                 message={entry.message}
                 own={item.own}
                 position={runPosition(i, item.messages.length)}
@@ -904,6 +1003,7 @@ function ThreadView({
                 onWritePrivately={canWritePrivately && i === item.messages.length - 1 ? () => writePrivately(entry.message) : undefined}
                 writePrivatelyLabel={t('beskeder.v3.writePrivately', { name: firstName(senderName) })}
               />
+              </div>
             ));
             const time = item.date ? clockTime(item.date) : first.timestamp;
             if (item.own) {
@@ -942,6 +1042,7 @@ function ThreadView({
         <button
           type="button"
           onClick={() => scrollToLatest(true)}
+          data-bl-jump-newest
           className="absolute bottom-3 left-1/2 z-20 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-base font-semibold text-foreground shadow-[0_6px_20px_oklch(0_0_0/0.14)] transition-transform hover:-translate-y-px"
         >
           <ArrowDown size={14} />
