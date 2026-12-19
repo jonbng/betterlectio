@@ -7,6 +7,7 @@ import {
   getSchoolYearFromClassName,
   looksLikeAcademicClassPrefix,
   normalizeClassCode,
+  transformYearBasedClassName,
 } from './class-name';
 import { getCanonicalHoldKey, getSubjectIdentityKey } from './hold-mapping';
 
@@ -59,6 +60,35 @@ describe('getSchoolYearFromClassName', () => {
     assert.equal(getSchoolYearFromClassName('3c'), 3);
     assert.equal(getSchoolYearFromClassName('BShannon'), null);
     assert.equal(getSchoolYearFromClassName('Epsilon'), null);
+  });
+});
+
+describe('transformYearBasedClassName: grundforløb classes', () => {
+  // Shapes from a real AvanceretSkema dropdown (school 94, Dec 2026): GF
+  // classes are "<start year> <code>" stamklasser next to "2026a"-style ones.
+  const dec2026 = new Date(2026, 11, 12);
+
+  test('the current cohort\'s GF classes get their short name and grade 1', () => {
+    assert.deepEqual(transformYearBasedClassName('2026 1g3', dec2026), { displayName: '1g3', grade: 1 });
+    assert.deepEqual(transformYearBasedClassName('2026 1g7', dec2026), { displayName: '1g7', grade: 1 });
+    // Spring of the same school year.
+    assert.deepEqual(transformYearBasedClassName('2026 1g3', new Date(2027, 3, 1)), { displayName: '1g3', grade: 1 });
+  });
+
+  test('a space inside the code is tolerated', () => {
+    assert.deepEqual(transformYearBasedClassName('2026 1g 7', dec2026), { displayName: '1g7', grade: 1 });
+  });
+
+  test('older cohorts\' GF classes are not passed off as this year\'s', () => {
+    assert.equal(transformYearBasedClassName('2025 1g3', dec2026), null);
+    assert.equal(transformYearBasedClassName('2024 1g 7', dec2026), null);
+  });
+
+  test('ordinary year-based classes are unchanged', () => {
+    assert.deepEqual(transformYearBasedClassName('2026z', dec2026), { displayName: '1z', grade: 1 });
+    assert.deepEqual(transformYearBasedClassName('2025a', dec2026), { displayName: '2a', grade: 2 });
+    assert.deepEqual(transformYearBasedClassName('2026x 12', dec2026), { displayName: '1x 12', grade: 1 });
+    assert.equal(transformYearBasedClassName('2025 Orlov', dec2026), null);
   });
 });
 

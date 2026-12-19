@@ -41,8 +41,31 @@ export interface TransformedClassName {
   grade: number;
 }
 
+/**
+ * Grundforløb classes: Lectio names them `<start year> <grade-based code>`,
+ * e.g. `2026 1g3` (some schools write `2024 1g 7`). The year says which
+ * cohort, the code already carries the grade. Only the current cohort's GF
+ * class gets the short name (`1g3`); older cohorts' GF classes (`2025 1g3`
+ * while that cohort is in 2g) stay as Lectio names them, searchable but not
+ * listed as a current class, so this year's `1g3` is never ambiguous.
+ */
+const GF_CLASS_RE = new RegExp(`^(\\d{4})\\s+(\\d)([${CLASS_LETTER}]{1,3})\\s?(\\d{1,2})$`, 'i');
+
+function transformGrundforloebClassName(trimmed: string, now: Date): TransformedClassName | null {
+  const match = trimmed.match(GF_CLASS_RE);
+  if (!match) return null;
+  const startYear = parseInt(match[1], 10);
+  if (startYear < 2000 || startYear > 2100) return null;
+  const grade = getCurrentSchoolStartYear(now) - startYear + 1;
+  const codeGrade = parseInt(match[2], 10);
+  if (grade !== codeGrade || grade < 1 || grade > 3) return null;
+  return { displayName: `${match[2]}${match[3]}${match[4]}`, grade };
+}
+
 export function transformYearBasedClassName(name: string, now: Date = new Date()): TransformedClassName | null {
   const trimmed = name.trim();
+  const gf = transformGrundforloebClassName(trimmed, now);
+  if (gf) return gf;
   const match = trimmed.match(YEAR_BASED_CLASS_RE);
   if (!match) return null;
 
