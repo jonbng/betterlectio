@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  quietBodyText,
   dayLabelKind,
   filterThreads,
   groupChatMessages,
@@ -218,5 +219,20 @@ describe('list snapshot', () => {
     expect(next.threads.map((t) => t.isUnread)).toEqual([false, true]);
     expect(next.threads[0].isRead).toBe(true);
     expect(markSnapshotThreadRead(next, '1')).toBe(next);
+  });
+});
+
+describe('quietBodyText (signature-only bubbles)', () => {
+  test('a body that is only the BetterLectio signature shows the signature text', () => {
+    expect(quietBodyText('<a href="https://betterlectio.dk">Sendt fra BetterLectio</a>')).toBe('Sendt fra BetterLectio');
+    expect(quietBodyText('<br>[url=https://betterlectio.dk]Sendt fra BetterLectio[/url]')).toBe('Sendt fra BetterLectio');
+  });
+
+  test('an empty body gives "" (the bubble then says "(tom besked)")', () => {
+    expect(quietBodyText('<br/>&nbsp; <p></p>')).toBe('');
+  });
+
+  test('long text is shortened', () => {
+    expect(quietBodyText('a'.repeat(300), 20)).toHaveLength(20);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { buildRecipientDirectory, foldDanish, searchRecipients } from './beskeder-recipient-search';
+import { buildRecipientDirectory, foldDanish, searchRecipients, splitRecipientTitle } from './beskeder-recipient-search';
 
 // DropDown.aspx item shape: [title, key, …, shortName (7), longName (8)].
 const item = (title: string, key: string, short = '', long = '') => [title, key, null, null, null, null, null, short, long];
@@ -43,5 +43,24 @@ describe('recipient search', () => {
   });
   test('aliases (preferred names) are searchable', () => {
     expect(searchRecipients(dir, 'lissi', { aliases: (o) => (o.key === 'S200' ? ['Lissi Holm'] : []) })[0].key).toBe('S200');
+  });
+});
+
+describe('splitRecipientTitle', () => {
+  test('strips the "(k)" marker (even without a space) and keeps the class as detail', () => {
+    expect(splitRecipientTitle('Anna Bang-Olsen(k) (2y 04)')).toEqual({ name: 'Anna Bang-Olsen', detail: '2y 04' });
+    expect(splitRecipientTitle('Anna Bang-Olsen (k) (2y 04)')).toEqual({ name: 'Anna Bang-Olsen', detail: '2y 04' });
+  });
+
+  test('teacher initials become the detail', () => {
+    expect(splitRecipientTitle('Lars Hansen (LH)')).toEqual({ name: 'Lars Hansen', detail: 'LH' });
+  });
+
+  test('a bare "(k)" leaves no detail', () => {
+    expect(splitRecipientTitle('Mia Holm(k)')).toEqual({ name: 'Mia Holm', detail: '' });
+  });
+
+  test('titles without parentheses are unchanged', () => {
+    expect(splitRecipientTitle('2y Matematik')).toEqual({ name: '2y Matematik', detail: '' });
   });
 });

@@ -311,3 +311,27 @@ export function markSnapshotThreadRead(snapshot: ListSnapshot, threadId: string)
   });
   return changed ? { ...snapshot, threads } : snapshot;
 }
+
+/**
+ * Plain text of a message body that shows nothing once the "Sendt fra
+ * BetterLectio" signature is stripped: the signature itself, so the bubble is
+ * never an empty gap. '' when the body has no text at all (the caller then
+ * shows a quiet "(tom besked)").
+ */
+export function quietBodyText(rawHtml: string, maxLength = 140): string {
+  const text = rawHtml
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/<[^>]*>/g, '')
+    .replace(/\[url=[^\]]*\]([^[]*)\[\/url\]/gi, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text.length > maxLength ? `${text.slice(0, maxLength - 1)}…` : text;
+}

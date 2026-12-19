@@ -45,6 +45,22 @@ export function isGroupKind(kind: RecipientKind): boolean {
   return kind === 'hold' || kind === 'group';
 }
 
+/**
+ * A clean display name for a Lectio recipient title. Lectio appends markers
+ * such as "(k)" (often without a space) and the class or teacher initials in
+ * parentheses: "Anna Bang-Olsen(k) (2y 04)" → { name: "Anna Bang-Olsen",
+ * detail: "2y 04" }, "Lars Hansen (LH)" → { name: "Lars Hansen", detail: "LH" }.
+ * Titles without parentheses (holds, groups) are returned unchanged.
+ */
+export function splitRecipientTitle(title: string): { name: string; detail: string } {
+  const raw = title.replace(/\s+/g, ' ').trim();
+  const groups = Array.from(raw.matchAll(/\(([^()]*)\)/g)).map((m) => m[1].trim());
+  const meaningful = groups.filter((g) => g && !/^k$/i.test(g));
+  const name = raw.replace(/\s*\([^()]*\)/g, '').replace(/\s+/g, ' ').trim();
+  if (!name) return { name: raw, detail: '' };
+  return { name, detail: meaningful[meaningful.length - 1] ?? '' };
+}
+
 export type DropdownItemLike = ReadonlyArray<unknown>;
 
 export function toRecipientOption(item: DropdownItemLike): RecipientOption | null {
