@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "preact/compat";
 import {
   Bug,
@@ -17,15 +17,19 @@ import {
 
 import { ensureSupabaseSession } from "@/lib/supabase/session";
 import {
+  FEEDBACK_MAX_IMAGES,
   listMyFeedback,
   submitFeedback,
   type FeedbackCategory,
+  type FeedbackImageUpload,
 } from "@/lib/supabase/resources/feedback";
 import { canCaptureScreen, captureScreenSnapshot } from "@/lib/screen-capture";
 import { capture, getDistinctId } from "@/lib/posthog";
 import { useTranslation, type TranslationKey } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { FEEDBACK_IMAGE_MAX_BYTES, prepareFeedbackImage } from "@/lib/feedback-image";
+import { FEEDBACK_IMAGE_MAX_BYTES, prepareFeedbackImage, takeFeedbackImages } from "@/lib/feedback-image";
+import { formatShortcut } from "@/lib/platform-keys";
+import { getSettings } from "@/lib/settings-storage";
 import { FeedbackInbox } from "@/components/FeedbackInbox";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -119,8 +123,13 @@ export function FeedbackWidget({
   const [open, setOpen] = useState(false);
   const [category, setCategory] = useState<FeedbackCategory>("bug");
   const [message, setMessage] = useState("");
-  const [file, setFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [previewUrls, setPreviewUrls] = useState<string[]>([]);
+  // Settings → Generelt → "Vis feedback-knap". Off hides only the floating
+  // button; the sheet still opens from the user menu and the palette.
+  const [showButton, setShowButton] = useState(
+    () => getSettings().behavior?.showFeedbackButton !== false,
+  );
   const [sending, setSending] = useState(false);
   const [capturing, setCapturing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -129,6 +138,7 @@ export function FeedbackWidget({
   const [unreadCount, setUnreadCount] = useState(0);
   const { health } = useExtensionHealth();
 
+  const host = useFeedbackHost();
   const rootRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -165,6 +175,17 @@ export function FeedbackWidget({
   }, [studentId]);
 
   useEffect(() => {
+    const sync = () => setShowButton(getSettings().behavior?.showFeedbackButton !== false);
+    window.addEventListener("betterlectio:feedbackButtonToggled", sync);
+    window.addEventListener("betterlectio:settings-hydrated", sync);
+    return () => {
+      window.removeEventListener("betterlectio:feedbackButtonToggled", sync);
+      window.removeEventListener("betterlectio:settings-hydrated", sync);
+    };
+  }, []);
+
+  useEffect(() => {
+    // Announcements, the user menu ("Hjælp & feedback") and the palette.
     const openFromAnnouncement = () => setOpen(true);
     window.addEventListener("betterlectio:openFeedback", openFromAnnouncement);
     return () =>
@@ -190,14 +211,10 @@ export function FeedbackWidget({
   }, [refreshUnreadCount]);
 
   useEffect(() => {
-    if (!file) {
-      setPreviewUrl(null);
-      return;
-    }
-    const url = URL.createObjectURL(file);
-    setPreviewUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
+    const urls = files.map((f) => URL.createObjectURL(f));
+    setPreviewUrls(urls);
+    return () => urls.forEach((url) => URL.revokeObjectURL(url));
+  }, [files]);
 
   // Reset form shortly after close so exit animation stays clean
   useEffect(() => {
@@ -209,7 +226,7 @@ export function FeedbackWidget({
       setCapturing(false);
       setCategory("bug");
       setMessage("");
-      setFile(null);
+      setFiles([]);
       setView("compose");
     }, 220);
     return () => window.clearTimeout(t);
@@ -255,18 +272,38 @@ export function FeedbackWidget({
   const hintKey = CATEGORIES.find((c) => c.id === category)?.hint;
   const hint = hintKey ? t(hintKey) : "";
 
-  const acceptFile = (f: File | null | undefined) => {
-    if (!f) return;
-    if (!f.type.startsWith("image/")) {
-      setError(t("feedbackWidget.onlyImages"));
-      return;
-    }
+  const imagesFull = files.length >= FEEDBACK_MAX_IMAGES;
+
+  /** Add picked, pasted, dropped or captured images (at most 3 in total). */
+  const acceptFiles = (incoming: Iterable<File> | ArrayLike<File> | null | undefined) => {
+    const list = Array.from(incoming ?? []);
+    if (list.length === 0) return;
+    const { accepted, rejectedType, overLimit } = takeFeedbackImages(files.length, list, FEEDBACK_MAX_IMAGES);
+    if (accepted.length) setFiles((prev) => [...prev, ...accepted].slice(0, FEEDBACK_MAX_IMAGES));
+    if (overLimit) setError(t("navShell.feedback.tooManyImages"));
+    else if (rejectedType) setError(t("feedbackWidget.onlyImages"));
+    else setError(null);
+  };
+
+  const removeFile = (index: number) => {
+    setFiles((prev) => prev.filter((_, i) => i !== index));
     setError(null);
-    setFile(f);
+  };
+
+  const onPaste = (e: ClipboardEvent) => {
+    if (!open || done || view !== "compose" || busy) return;
+    const items = Array.from(e.clipboardData?.items ?? []);
+    const pasted = items
+      .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+      .map((item) => item.getAsFile())
+      .filter((f): f is File => Boolean(f));
+    if (pasted.length === 0) return; // plain text paste goes to the textarea
+    e.preventDefault();
+    acceptFiles(pasted);
   };
 
   const onCaptureScreen = async () => {
-    if (!screenCaptureAvailable || busy) return;
+    if (!screenCaptureAvailable || busy || imagesFull) return;
     setCapturing(true);
     setError(null);
 
@@ -289,8 +326,7 @@ export function FeedbackWidget({
         return;
       }
 
-      setFile(result.file);
-      setError(null);
+      acceptFiles([result.file]);
     } catch (e) {
       if (root) root.style.visibility = prevVisibility;
       setError(e instanceof Error ? e.message : t("feedbackWidget.screenshotFailed"));
@@ -311,16 +347,16 @@ export function FeedbackWidget({
         return;
       }
 
-      // Never let the image block the message: shrink/convert it, and if
-      // that fails send the text alone with a warning (feedback 9005e0b7).
-      let screenshot: Awaited<ReturnType<typeof fileToBase64>> | null = null;
-      let imagePrepFailed = false;
-      if (file) {
+      // Never let an image block the message: shrink/convert each one, and
+      // if that fails send the rest with a warning (feedback 9005e0b7).
+      const images: FeedbackImageUpload[] = [];
+      let prepFailed = 0;
+      for (const f of files.slice(0, FEEDBACK_MAX_IMAGES)) {
         try {
-          screenshot = await fileToBase64(await prepareFeedbackImage(file));
+          images.push(await fileToBase64(await prepareFeedbackImage(f)));
         } catch (imageError) {
           console.warn("[feedback] could not prepare image:", imageError);
-          imagePrepFailed = true;
+          prepFailed += 1;
         }
       }
 
@@ -331,7 +367,7 @@ export function FeedbackWidget({
         message,
         browserInfo,
         lectioVersion,
-        screenshot,
+        images,
       });
 
       if (!result.ok) {
@@ -339,23 +375,30 @@ export function FeedbackWidget({
         return;
       }
 
+      const attached = result.attachedCount ?? 0;
+      const failed = prepFailed + (result.failedCount ?? 0);
       capture("feedback_submitted", getDistinctId(studentId), {
         feedback_id: result.feedbackId,
         category,
         platform: "extension",
-        has_screenshot: Boolean(screenshot) && !result.attachmentError,
-        attachment_error: result.attachmentError ?? (imagePrepFailed ? "image_prepare_failed" : null),
+        has_screenshot: attached > 0,
+        image_count: attached,
+        attachment_error: result.attachmentError ?? (prepFailed ? "image_prepare_failed" : null),
       });
 
-      // Text landed; keep a soft warning if the image failed (text still saved).
-      if (result.attachmentError || imagePrepFailed) {
-        setError(t("feedbackWidget.attachmentFailed"));
+      // Text landed; keep a soft warning if an image failed (text still saved).
+      if (failed > 0) {
+        setError(
+          files.length > 1
+            ? t("navShell.feedback.someImagesFailed", { n: failed })
+            : t("feedbackWidget.attachmentFailed"),
+        );
       } else {
         setError(null);
       }
       setDone(true);
       setMessage("");
-      setFile(null);
+      setFiles([]);
     } catch (e) {
       setError(e instanceof Error ? e.message : t("feedbackWidget.sendFailed"));
     } finally {
@@ -366,8 +409,11 @@ export function FeedbackWidget({
   const widget = (
     <div
       ref={rootRef}
-      data-bl-feedback-root
+      // Beskeder leaves room for the floating button when this is present.
+      data-bl-feedback-root={showButton ? "" : undefined}
+      data-bl-feedback-widget
       className="pointer-events-none fixed bottom-5 right-5 z-[2147483000] flex flex-col items-end gap-3"
+      onPaste={onPaste as any}
       onKeyDown={(e: any) => {
         if (
           open &&
@@ -388,6 +434,8 @@ export function FeedbackWidget({
         aria-modal="false"
         aria-labelledby="bl-feedback-title"
         aria-hidden={!open}
+        // Closed = out of the tab order too (it is only faded out).
+        inert={!open || undefined}
         className={cn(
           "h-[min(680px,calc(100dvh-6.5rem))] min-h-0 w-[min(calc(100vw-2.5rem),420px)] origin-bottom-right overflow-hidden rounded-2xl border border-border bg-background",
           "shadow-[0_12px_40px_oklch(0_0_0/0.14),0_2px_8px_oklch(0_0_0/0.06)]",
@@ -478,7 +526,17 @@ export function FeedbackWidget({
               </button>
             </div>
 
-            <div className="flex min-h-0 flex-1 flex-col gap-4 px-4 py-4">
+            <div
+              className="flex min-h-0 flex-1 flex-col gap-4 px-4 py-4"
+              onDragOver={(e: DragEvent) => {
+                if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
+              }}
+              onDrop={(e: DragEvent) => {
+                if (!e.dataTransfer?.files.length || busy) return;
+                e.preventDefault();
+                acceptFiles(Array.from(e.dataTransfer.files));
+              }}
+            >
               <ExtensionHealthInlineNotice />
 
               {/* Category pills */}
@@ -532,99 +590,102 @@ export function FeedbackWidget({
                 )}
               />
 
-              {/* Screenshot row */}
-              <div className="flex shrink-0 items-center gap-2">
+              {/* Images: up to 3, picked, pasted, dropped or captured */}
+              <div className="flex shrink-0 flex-col gap-2">
                 <input
                   ref={fileInputRef}
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
+                  multiple
                   className="sr-only"
+                  tabIndex={-1}
+                  aria-hidden="true"
                   onChange={(e) => {
                     const input = e.currentTarget as HTMLInputElement;
-                    acceptFile(input.files?.[0] ?? null);
+                    acceptFiles(input.files ? Array.from(input.files) : []);
                     input.value = "";
                   }}
                 />
 
-                {previewUrl ? (
-                  <div className="relative size-11 shrink-0 overflow-hidden rounded-xl border border-border bg-muted/40">
-                    <img
-                      src={previewUrl}
-                      alt=""
-                      className="size-full object-cover"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setFile(null)}
-                      disabled={busy}
-                      className="absolute inset-0 flex items-center justify-center bg-[oklch(0_0_0/0.45)] text-white opacity-0 transition-opacity hover:opacity-100"
-                      aria-label={t("feedbackWidget.removeScreenshot")}
-                    >
-                      <X className="size-3.5" />
-                    </button>
-                  </div>
+                {previewUrls.length > 0 ? (
+                  <ul className="m-0 flex list-none gap-2 p-0" aria-label={t("feedbackWidget.screenshot")}>
+                    {previewUrls.map((previewUrl, index) => (
+                      <li
+                        key={previewUrl}
+                        className="relative size-14 shrink-0 overflow-hidden rounded-xl border border-border bg-muted/40"
+                        title={files[index]?.name.startsWith("screenshot-") ? t("feedbackWidget.screenshot") : files[index]?.name}
+                      >
+                        <img
+                          src={previewUrl}
+                          alt={t("navShell.feedback.imageAlt", { n: index + 1 })}
+                          className="size-full object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removeFile(index)}
+                          disabled={busy}
+                          className={cn(
+                            "absolute right-0.5 top-0.5 flex size-6 items-center justify-center rounded-full",
+                            "bg-[oklch(0_0_0/0.6)] text-white shadow-sm transition-[background-color,transform] duration-150",
+                            "hover:bg-[oklch(0_0_0/0.8)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                            "disabled:opacity-50",
+                          )}
+                          aria-label={t("navShell.feedback.removeImage", { n: index + 1 })}
+                        >
+                          <X className="size-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
                 ) : null}
 
-                {screenCaptureAvailable ? (
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    disabled={busy}
-                    onClick={onCaptureScreen}
-                    title={t("feedbackWidget.captureTitle")}
+                    disabled={busy || imagesFull}
+                    onClick={() => fileInputRef.current?.click()}
+                    title={t("feedbackWidget.uploadTitle")}
                     className={cn(
-                      "inline-flex h-10 items-center gap-1.5 rounded-xl border border-border px-3 text-xs font-medium",
-                      "text-foreground transition-[color,background-color,border-color] duration-150",
+                      "inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-dashed border-border px-3 text-xs font-medium text-foreground",
+                      "transition-[color,background-color,border-color] duration-150",
                       "hover:border-primary/40 hover:bg-muted/50",
-                      "disabled:opacity-50",
-                      capturing &&
-                        "border-primary/40 bg-primary/5 text-primary",
+                      "disabled:cursor-not-allowed disabled:opacity-50",
                     )}
                   >
-                    {capturing ? (
-                      <Loader2 className="size-3.5 animate-spin" />
-                    ) : (
-                      <Camera className="size-3.5" />
-                    )}
-                    {capturing
-                      ? t("feedbackWidget.capturing")
-                      : previewUrl
-                        ? t("feedbackWidget.captureAgain")
-                        : t("feedbackWidget.capture")}
+                    <ImagePlus className="size-3.5" />
+                    {imagesFull ? t("navShell.feedback.imagesFull") : t("navShell.feedback.addImage")}
                   </button>
-                ) : null}
 
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => fileInputRef.current?.click()}
-                  title={t("feedbackWidget.uploadTitle")}
-                  className={cn(
-                    "inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-dashed border-border text-muted-foreground",
-                    "transition-[color,background-color,border-color] duration-150",
-                    "hover:border-primary/40 hover:bg-muted/50 hover:text-foreground",
-                    "disabled:opacity-50",
-                  )}
-                >
-                  <ImagePlus className="size-3.5" />
-                  <span className="sr-only">{t("feedbackWidget.upload")}</span>
-                </button>
-
-                <div className="min-w-0 flex-1">
-                  {file ? (
-                    <p className="truncate text-[11px] text-muted-foreground m-0">
-                      <Paperclip className="mr-0.5 inline size-3 align-[-1px]" />
-                      {file.name.startsWith("screenshot-")
-                        ? t("feedbackWidget.screenshot")
-                        : file.name}
-                    </p>
-                  ) : (
-                    <p className="text-[11px] text-muted-foreground/70 m-0">
-                      {screenCaptureAvailable
-                        ? t("feedbackWidget.optional")
-                        : t("feedbackWidget.screenshotOptional")}
-                    </p>
-                  )}
+                  {screenCaptureAvailable ? (
+                    <button
+                      type="button"
+                      disabled={busy || imagesFull}
+                      onClick={onCaptureScreen}
+                      title={t("feedbackWidget.captureTitle")}
+                      className={cn(
+                        "inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-border px-3 text-xs font-medium",
+                        "text-foreground transition-[color,background-color,border-color] duration-150",
+                        "hover:border-primary/40 hover:bg-muted/50",
+                        "disabled:cursor-not-allowed disabled:opacity-50",
+                        capturing && "border-primary/40 bg-primary/5 text-primary",
+                      )}
+                    >
+                      {capturing ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : (
+                        <Camera className="size-3.5" />
+                      )}
+                      {capturing ? t("feedbackWidget.capturing") : t("feedbackWidget.capture")}
+                    </button>
+                  ) : null}
                 </div>
+
+                {files.length === 0 ? (
+                  <p className="m-0 text-[11px] text-muted-foreground/80">
+                    <Paperclip className="mr-1 inline size-3 align-[-1px]" aria-hidden="true" />
+                    {t("navShell.feedback.pasteHint", { shortcut: formatShortcut(["mod", "V"]) })}
+                  </p>
+                ) : null}
               </div>
 
               {error ? (
@@ -639,7 +700,7 @@ export function FeedbackWidget({
 
             <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 px-4 py-3">
               <p className="m-0 text-[10px] text-muted-foreground">
-                {t("feedbackWidget.sendHint")}
+                {t("navShell.feedback.sendHint", { shortcut: formatShortcut(["mod", "Enter"]) })}
               </p>
               <button
                 type="button"
@@ -670,8 +731,8 @@ export function FeedbackWidget({
         )}
       </div>
 
-      {/* FAB — toggles the panel */}
-      <button
+      {/* FAB — toggles the panel (hidden via Settings → "Vis feedback-knap") */}
+      {showButton ? <button
         type="button"
         onClick={() => {
           if (!busy) setOpen((v) => !v);
@@ -720,11 +781,31 @@ export function FeedbackWidget({
         <span className="whitespace-nowrap text-sm font-medium tracking-tight">
           {open ? t("feedbackWidget.fabClose") : t("feedbackWidget.fab")}
         </span>
-      </button>
+      </button> : null}
     </div>
   );
 
-  // Portal into #il-root so Tailwind/token styles apply
-  const portalTarget = document.getElementById("il-root") || document.body;
-  return createPortal(widget, portalTarget);
+  if (!host) return null;
+  return createPortal(widget, host);
+}
+
+/**
+ * The widget's own element at the END of #il-root (inside it so Tailwind and
+ * the theme tokens apply). Portalling straight into #il-root put the floating
+ * button before the navigation in the DOM, so it, not "Spring til indhold",
+ * was the first thing Tab reached.
+ */
+function useFeedbackHost(): HTMLElement | null {
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const parent = document.getElementById("il-root") || document.body;
+    const el = document.createElement("div");
+    el.setAttribute("data-bl-feedback-host", "");
+    parent.appendChild(el);
+    setHost(el);
+    return () => {
+      el.remove();
+    };
+  }, []);
+  return host;
 }

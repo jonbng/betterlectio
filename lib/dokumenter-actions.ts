@@ -20,8 +20,13 @@
 import { uploadFileToLectio } from './beskeder-submit';
 import { isSessionExpired } from './iframe-post';
 import { lectioExclusive, lectioFetch } from './lectio-fetch';
-import { sanitizeLectioUploadFilename } from './lectio-file-upload';
-import { findFolderById, parseDocumentGrid, parseFolderTree } from './dokumenter-parser';
+import { LectioUploadError, sanitizeLectioUploadFilename } from './lectio-file-upload';
+import {
+  SEARCH_JUST_THIS_FOLDER_FIELD,
+  findFolderById,
+  parseDocumentGrid,
+  parseFolderTree,
+} from './dokumenter-parser';
 import {
   WriteOutcomeUnknownError,
   findPostbackError,
@@ -224,22 +229,40 @@ function submitIframeFormNow(
 
 // ── Search ──────────────────────────────────────────────────────────────
 
-export function triggerDocumentSearch(query: string): void {
+/**
+ * The fields Lectio's search postback needs on top of the page's hidden
+ * ASP.NET fields. "Søg kun i denne mappe" is a plain checkbox: ASP.NET only
+ * receives it when ticked (value `on`), and an absent field means all folders.
+ */
+export function buildDocumentSearchFields(
+  hiddenFields: Record<string, string>,
+  query: string,
+  options: { justThisFolder?: boolean } = {},
+): Record<string, string> {
+  const fields: Record<string, string> = { ...hiddenFields };
+  delete fields[SEARCH_JUST_THIS_FOLDER_FIELD];
+  fields['__EVENTTARGET'] = 's$m$Content$Content$SearchBtn';
+  fields['__EVENTARGUMENT'] = '';
+  fields['s$m$Content$Content$SearchTb$tb'] = query;
+  if (options.justThisFolder) fields[SEARCH_JUST_THIS_FOLDER_FIELD] = 'on';
+  return fields;
+}
+
+export function triggerDocumentSearch(
+  query: string,
+  options: { justThisFolder?: boolean } = {},
+): void {
   if (!query.trim()) return;
 
   const form = document.getElementById('aspnetForm') as HTMLFormElement | null;
   if (!form) return;
 
   // Collect hidden fields
-  const tokens: Record<string, string> = {};
+  const hidden: Record<string, string> = {};
   form.querySelectorAll<HTMLInputElement>('input[type="hidden"][name]').forEach((el) => {
-    tokens[el.name] = el.value;
+    hidden[el.name] = el.value;
   });
-
-  tokens['__EVENTTARGET'] = 's$m$Content$Content$SearchBtn';
-  tokens['__EVENTARGUMENT'] = '';
-  tokens['s$m$Content$Content$SearchTb$tb'] = query;
-  // Omit checkbox → search all folders
+  const tokens = buildDocumentSearchFields(hidden, query, options);
 
   const action = form.getAttribute('action') || window.location.pathname;
   const actionUrl = new URL(action, window.location.href).href;
@@ -263,12 +286,33 @@ export function triggerDocumentSearch(query: string): void {
 
 // ── File Upload ─────────────────────────────────────────────────────────
 
+/**
+ * Lectio's upload endpoint often answers HTTP 413 well below any limit we
+ * know of. Above this size we warn before uploading. Local to Dokumenter on
+ * purpose: the shared uploader and its request stay unchanged.
+ */
+export const DOKUMENTER_LARGE_FILE_WARN_BYTES = 20 * 1024 * 1024;
+
+export function isLargeForLectio(file: { size: number }): boolean {
+  return file.size > DOKUMENTER_LARGE_FILE_WARN_BYTES;
+}
+
+/** Lectio answered the file upload with HTTP 413 Payload Too Large. */
+export function isUploadTooLarge(err: unknown): boolean {
+  return err instanceof LectioUploadError
+    && err.code === 'http_error'
+    && Number(err.telemetry.http_status) === 413;
+}
+
+/** A Dokumenter upload's outcome; `too_large` = Lectio refused it with 413, nothing was saved. */
+export type DocumentUploadOutcome = WriteOutcome | 'too_large';
+
 export async function uploadDocumentToFolder(
   file: File,
   folderId: string,
   schoolId: string,
   onStatus?: (status: 'uploading' | 'saving' | 'done' | 'error') => void,
-): Promise<WriteOutcome> {
+): Promise<DocumentUploadOutcome> {
   const overviewUrl = documentsOverviewUrl(schoolId, folderId);
   const uploadedName = sanitizeLectioUploadFilename(file.name);
   const snapshot = (doc: Document) => {
@@ -282,6 +326,7 @@ export async function uploadDocumentToFolder(
   // mistaken for this upload.
   const beforeDoc = await fetchLectioDoc(overviewUrl);
   const before = beforeDoc ? snapshot(beforeDoc) : null;
+  let tooLarge = false;
 
   const outcome = await runVerifiedWrite(
     async () => {
@@ -291,6 +336,7 @@ export async function uploadDocumentToFolder(
       try {
         serializedId = await uploadFileToLectio(file, schoolId);
       } catch (err) {
+        tooLarge = isUploadTooLarge(err);
         console.error('[BetterLectio] Document upload failed:', err);
         throw new NotSentError('upload failed');
       }
@@ -335,6 +381,8 @@ export async function uploadDocumentToFolder(
     },
   );
   onStatus?.(outcome === 'landed' ? 'done' : 'error');
+  // The blob never reached Lectio, so no document can exist: not_landed is certain.
+  if (tooLarge && outcome === 'not_landed') return 'too_large';
   return outcome;
 }
 

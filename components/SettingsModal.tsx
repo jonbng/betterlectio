@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { FeatureToggle } from "@/components/settings/FeatureToggle";
+import { formatShortcut } from "@/lib/platform-keys";
 import { SettingsSection } from "@/components/settings/SettingsSection";
 import { HoldMappingEditor } from "@/components/settings/HoldMappingEditor";
 import { CalendarFeedCard } from "@/components/settings/CalendarFeedCard";
@@ -491,7 +492,8 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
   >(
     category: K,
     key: Field,
-    value: FeatureSettings[K][Field]
+    value: FeatureSettings[K][Field],
+    options: { quiet?: boolean } = {},
   ) => {
     const prev = settings;
     // Deep copy to avoid mutation issues
@@ -534,7 +536,8 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
       setPersonProperties(distinctId, { language: value });
     }
 
-    if (requiresReload(category, key as string)) {
+    // `quiet`: the caller shows its own toast (with its own reload action).
+    if (!options.quiet && requiresReload(category, key as string)) {
       toast(t('settings.reloadToast'), {
         action: {
           label: t('settings.reload'),
@@ -939,6 +942,20 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
                   })}
                 </div>
               </div>
+              <FeatureToggle
+                id="behavior-keyboard-shortcuts"
+                label={t('navShell.settingsRows.keyboardShortcutsLabel')}
+                description={t('navShell.settingsRows.keyboardShortcutsDescription', { shortcut: formatShortcut(['mod', 'K']) })}
+                enabled={settings.behavior?.keyboardShortcuts ?? true}
+                onChange={(v) => handleSettingChange('behavior', 'keyboardShortcuts', v)}
+              />
+              <FeatureToggle
+                id="behavior-feedback-button"
+                label={t('navShell.settingsRows.showFeedbackButtonLabel')}
+                description={t('navShell.settingsRows.showFeedbackButtonDescription')}
+                enabled={settings.behavior?.showFeedbackButton ?? true}
+                onChange={(v) => handleSettingChange('behavior', 'showFeedbackButton', v)}
+              />
               <FeatureToggle
                 id="behavior-lastschool"
                 label={t('settings.advanced.lastSchoolLabel')}
@@ -1489,6 +1506,8 @@ export function SettingsModal({ open, onOpenChange, onShowOnboarding, initialSec
             <HoldMappingEditor
               hiddenSubjectKeys={settings.assignments.hiddenSubjectKeys}
               onHiddenSubjectKeysChange={(keys) => handleSettingChange('assignments', 'hiddenSubjectKeys', keys)}
+              subjectColorsEnabled={settings.schedule?.subjectColors ?? false}
+              onEnableSubjectColors={() => handleSettingChange('schedule', 'subjectColors', true, { quiet: true })}
             />
           </div>
         );
