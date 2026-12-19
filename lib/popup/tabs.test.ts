@@ -131,6 +131,46 @@ describe('openSettingsInLectio', () => {
     expect(calls).toContain(`send:4:${POPUP_OPEN_SETTINGS_ACTION}:notifications`);
   });
 
+  test('sends the open-settings message before switching tab or window (the switch closes the popup)', async () => {
+    const { api, calls } = fakeApi([{ id: 4, windowId: 2 }], { 4: LECTIO });
+    expect(await openSettingsInLectio(api, HOME, 'notifications')).toBe('reused');
+    const after = calls.filter((call) => !call.startsWith(`send:4:${POPUP_PING_ACTION}`));
+    expect(after).toEqual([`send:4:${POPUP_OPEN_SETTINGS_ACTION}:notifications`, 'update:4', 'focus:2']);
+  });
+
+  test('stops at the first tab or window switch, like a closing popup, with settings already asked for', async () => {
+    const { api, calls } = fakeApi([{ id: 4, windowId: 2 }], { 4: LECTIO });
+    let popupOpen = true;
+    const guarded: TabsApi = {
+      ...api,
+      async sendMessage(tabId, message) {
+        if (!popupOpen) throw new Error('popup closed');
+        return api.sendMessage(tabId, message);
+      },
+      async update(tabId, props) {
+        if (!popupOpen) throw new Error('popup closed');
+        await api.update(tabId, props);
+        popupOpen = false;
+      },
+    };
+    await openSettingsInLectio(guarded, HOME, 'notifications').catch(() => {});
+    expect(calls).toContain(`send:4:${POPUP_OPEN_SETTINGS_ACTION}:notifications`);
+  });
+
+  test('opens a new tab when the open-settings message fails, without switching to the old tab', async () => {
+    const { api, calls } = fakeApi([{ id: 4, windowId: 1 }], { 4: LECTIO });
+    const failing: TabsApi = {
+      ...api,
+      async sendMessage(tabId, message) {
+        if ((message as { action: string }).action === POPUP_OPEN_SETTINGS_ACTION) throw new Error('Receiving end does not exist.');
+        return api.sendMessage(tabId, message);
+      },
+    };
+    expect(await openSettingsInLectio(failing, HOME, 'notifications')).toBe('created');
+    expect(calls).not.toContain('update:4');
+    expect(calls).toContain(`create:${HOME}`);
+  });
+
   test('falls back to opening Lectio', async () => {
     const { api, calls } = fakeApi([], {});
     expect(await openSettingsInLectio(api, HOME)).toBe('created');

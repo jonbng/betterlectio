@@ -137,16 +137,28 @@ export async function openInLectio(api: TabsApi, requestedUrl: string | null, fa
  * Open BetterLectio's settings (at `section`, e.g. `notifications`) in an open
  * Lectio tab, else open Lectio. A new tab cannot be told to open settings, so
  * the student lands on Lectio and opens them from there.
+ *
+ * Order matters: the browser closes the popup (and stops its JS) as soon as
+ * the active tab in its window changes or the window loses focus. So the tab
+ * is told to open settings first, and only then brought to the front.
  */
 export async function openSettingsInLectio(api: TabsApi, fallbackUrl: string, section?: string): Promise<'reused' | 'created'> {
   const found = await findLectioTab(api);
   if (found) {
+    let opened = false;
     try {
-      await bringToFront(api, found);
       await api.sendMessage(found.tab.id, section ? { action: POPUP_OPEN_SETTINGS_ACTION, section } : { action: POPUP_OPEN_SETTINGS_ACTION });
-      return 'reused';
+      opened = true;
     } catch {
       // Tab gone or its script orphaned: open Lectio instead.
+    }
+    if (opened) {
+      try {
+        await bringToFront(api, found);
+        return 'reused';
+      } catch {
+        // The tab closed right after answering: open Lectio instead.
+      }
     }
   }
   await api.create({ url: fallbackUrl });
