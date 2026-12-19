@@ -3,6 +3,7 @@ import type { RefObject } from 'preact';
 import { bbcodeToHtml, htmlToBBCode, sanitizeHtml, sanitizeUrl } from '@/lib/bbcode-convert';
 import { BBCodeToolbar } from '@/components/BBCodeToolbar';
 import { cn } from '@/lib/utils';
+import { pastedFilesToAttach } from '@/lib/paste-files';
 
 interface WysiwygEditorProps {
   initialBBCode?: string;
@@ -79,8 +80,9 @@ export function WysiwygEditor({
   const handlePaste = useCallback((e: ClipboardEvent) => {
     e.preventDefault();
 
-    const files = Array.from(e.clipboardData?.files ?? []);
-    if (files.length && onPasteFiles) {
+    // Only a paste with no text is a file paste (Office adds a picture of copied text).
+    const files = onPasteFiles ? pastedFilesToAttach(e.clipboardData) : null;
+    if (files && onPasteFiles) {
       onPasteFiles(files);
       return;
     }
