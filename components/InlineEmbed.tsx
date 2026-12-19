@@ -97,7 +97,7 @@ function YouTubeCard({ embed }: { embed: YouTubeEmbed }) {
       rel="noopener noreferrer"
       data-no-activity-modal="true"
       aria-label={`${title} – ${t('lessonOverlay.watchOnYoutube')}`}
-      className="group block overflow-hidden rounded-xl border border-border bg-background/60 no-underline transition-[border-color,box-shadow] duration-200 hover:border-[color-mix(in_oklch,var(--border)_60%,var(--foreground)_25%)] hover:shadow-[0_6px_20px_-12px_oklch(0_0_0/0.35)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      className="group block w-full max-w-[440px] overflow-hidden rounded-xl border border-border bg-background/60 no-underline transition-[border-color,box-shadow] duration-200 hover:border-[color-mix(in_oklch,var(--border)_60%,var(--foreground)_25%)] hover:shadow-[0_6px_20px_-12px_oklch(0_0_0/0.35)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
     >
       <span className="relative block aspect-video overflow-hidden bg-[oklch(0.18_0_0)]">
         <LectioImg
