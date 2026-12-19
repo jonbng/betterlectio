@@ -293,7 +293,11 @@ Remote mobile schedule writes use `sync_student_week(...)`; lesson-content write
 
 **Folder navigation:** Uses `window.location.href` with `?folderid=XXX` (page reload) matching Lectio's native tree. Sort triggers ASP.NET `__doPostBack` natively.
 
-**File upload:** Drag-and-drop POSTs to `dokumentupload.aspx`, receives `serializedId` JSON, then triggers Lectio's document chooser postback.
+**File upload:** Drag-and-drop POSTs to `dokumentupload.aspx`, receives `serializedId` JSON, then triggers Lectio's document chooser postback. Picker, drag-and-drop and the empty state share one path; files over 20 MB are confirmed first and an HTTP 413 is shown as "Filen er for stor til Lectio.".
+
+**Create permissions:** Upload and Ny mappe follow Lectio's own `CreateNewDocumentBtn` / `CreateNewFolderBtn` (enabled = live postback), so an empty folder (no grid, no checkbox column) can still receive its first file, and read-only folders show neither.
+
+**Search scope:** "Søg kun i denne mappe" (default off) adds `searchJustThisFolderCb=on` to the search postback; without it Lectio searches all folders.
 
 **Preview:** Images via `<img>` to `dokumenthent.aspx?documentid=XXX`. PDFs use `<iframe>` with same URL. Modal overlay with download/edit actions.
 
