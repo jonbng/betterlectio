@@ -1,6 +1,6 @@
 import { QR_DECODE_MESSAGE_TYPE, bytesToBase64, type QrDecodeMessage, type QrDecodeResponse } from '@/lib/qr-decode';
 import { isSessionExpired } from '@/lib/iframe-post';
-import { lectioFetch, lectioImageSrc } from '@/lib/lectio-fetch';
+import { LectioLoggedOutError, lectioFetch, lectioImageSrc } from '@/lib/lectio-fetch';
 import { headerMatches } from './header-match';
 
 // ── Types ──────────────────────────────────────────────────────────────
@@ -152,13 +152,8 @@ export async function fetchStudiekortData(schoolId: string): Promise<StudiekortD
 // ── QR code (studentIndstillinger.aspx postback) ──────────────────
 
 /** Fetch the QR URL by triggering the "Vis QR kode" postback. */
-/** Thrown by fetchQrUrl when the user's own Lectio session is logged out. */
-export class LectioLoggedOutError extends Error {
-  constructor() {
-    super('Lectio session is logged out');
-    this.name = 'LectioLoggedOutError';
-  }
-}
+/** Thrown by fetchQrUrl when the user's own Lectio session is logged out (shared with lib/lectio-fetch). */
+export { LectioLoggedOutError };
 
 export async function fetchQrUrl(schoolId: string): Promise<string | null> {
   const pageUrl = `${window.location.origin}/lectio/${schoolId}/indstillinger/studentIndstillinger.aspx`;
