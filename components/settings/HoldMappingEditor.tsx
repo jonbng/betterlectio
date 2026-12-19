@@ -7,11 +7,12 @@ import { cn } from '@/lib/utils';
 import {
   CURATED_HUES,
   getAllHolds,
+  pickHoldColorHue,
   resetAllMappings,
-  setHoldColorHue,
   setHoldDisplayName,
   type HoldMappingRow,
 } from '@/lib/hold-mapping';
+import { useTranslation } from '@/lib/i18n';
 import { getLoggedInUserId } from '@/lib/profile-cache';
 import { captureFeatureUsedOncePerSession, getDistinctId } from '@/lib/posthog';
 
@@ -294,11 +295,14 @@ function HoldRow({
   hiddenFromAssignments,
   onToggleAssignmentVisibility,
   onUpdate,
+  onPickHue,
 }: {
   mapping: HoldMappingRow;
   hiddenFromAssignments: boolean;
   onToggleAssignmentVisibility: () => void;
   onUpdate: () => void;
+  /** Save a hue (null = default colour); also syncs and may switch Fagfarver on. */
+  onPickHue: (hue: number | null) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [showColors, setShowColors] = useState(false);
@@ -362,12 +366,8 @@ function HoldRow({
                 )}
                 onClick={(e) => {
                   e.stopPropagation();
-                  setHoldColorHue(mapping.id, mapping.kind, null);
                   setShowColors(false);
-                  onUpdate();
-                  void syncHoldMappingOverrideToSupabase(mapping.id).catch((error) => {
-                    toast.error(syncErrorMessage('Kunne ikke synkronisere farven', error));
-                  });
+                  onPickHue(null);
                 }}
                 title="Standardfarve (nulstil)"
               >
@@ -385,12 +385,8 @@ function HoldRow({
                   style={{ '--swatch-hue': hue } as React.CSSProperties}
                   onClick={(e) => {
                     e.stopPropagation();
-                    setHoldColorHue(mapping.id, mapping.kind, hue);
                     setShowColors(false);
-                    onUpdate();
-                    void syncHoldMappingOverrideToSupabase(mapping.id).catch((error) => {
-                      toast.error(syncErrorMessage('Kunne ikke synkronisere farven', error));
-                    });
+                    onPickHue(hue);
                   }}
                 />
               ))}
@@ -516,13 +512,9 @@ function HoldRow({
                 type="button"
                 className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'cursor-pointer')}
                 onClick={() => {
-                  setHoldColorHue(mapping.id, mapping.kind, null);
-                  onUpdate();
                   setShowCustomModal(false);
                   setShowColors(false);
-                  void syncHoldMappingOverrideToSupabase(mapping.id).catch((error) => {
-                    toast.error(syncErrorMessage('Kunne ikke synkronisere farven', error));
-                  });
+                  onPickHue(null);
                 }}
               >
                 Standard
@@ -531,13 +523,9 @@ function HoldRow({
                 type="button"
                 className={cn(buttonVariants({ size: 'sm' }), 'cursor-pointer')}
                 onClick={() => {
-                  setHoldColorHue(mapping.id, mapping.kind, normalizeHue(customHue));
-                  onUpdate();
                   setShowCustomModal(false);
                   setShowColors(false);
-                  void syncHoldMappingOverrideToSupabase(mapping.id).catch((error) => {
-                    toast.error(syncErrorMessage('Kunne ikke synkronisere farven', error));
-                  });
+                  onPickHue(normalizeHue(customHue));
                 }}
               >
                 Gem farve
@@ -554,10 +542,17 @@ function HoldRow({
 export function HoldMappingEditor({
   hiddenSubjectKeys,
   onHiddenSubjectKeysChange,
+  subjectColorsEnabled = true,
+  onEnableSubjectColors,
 }: {
   hiddenSubjectKeys: string[];
   onHiddenSubjectKeysChange: (keys: string[]) => void;
+  /** `schedule.subjectColors`: picked hues only show in the schedule while this is on. */
+  subjectColorsEnabled?: boolean;
+  /** Turns `schedule.subjectColors` on through the caller's settings update path. */
+  onEnableSubjectColors?: () => void;
 }) {
+  const { t } = useTranslation();
   useEffect(() => {
     const studentId = getLoggedInUserId();
     if (!studentId) return;
@@ -568,6 +563,48 @@ export function HoldMappingEditor({
   const [filter, setFilter] = useState('');
   const hiddenSubjectKeySet = new Set(hiddenSubjectKeys);
   const forceUpdate = () => setTick((tick) => tick + 1);
+
+  // Without an enable callback there is nothing to switch on, so the editor
+  // behaves as if subject colours were on (no notice, no auto-enable).
+  const colorsOff = Boolean(onEnableSubjectColors) && !subjectColorsEnabled;
+
+  const enableSubjectColors = () => {
+    if (!onEnableSubjectColors) return;
+    onEnableSubjectColors();
+    // Bricks are painted once per page load, so the colours show after a reload.
+    toast.success(t('holdColors.enabledToast'), {
+      action: { label: t('holdColors.reload'), onClick: () => window.location.reload() },
+      duration: 8000,
+    });
+  };
+
+  const pickHue = (mapping: HoldMappingRow, hue: number | null) => {
+    pickHoldColorHue(mapping.id, mapping.kind, hue, {
+      subjectColorsEnabled: !colorsOff,
+      enableSubjectColors,
+    });
+    forceUpdate();
+    void syncHoldMappingOverrideToSupabase(mapping.id).catch((error) => {
+      toast.error(syncErrorMessage('Kunne ikke synkronisere farven', error));
+    });
+  };
+
+  const colorsOffNotice = colorsOff ? (
+    <div
+      role="status"
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-border bg-muted/45 px-4 py-3"
+    >
+      <Palette className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <p className="m-0 min-w-0 flex-1 text-sm text-foreground">{t('holdColors.offNotice')}</p>
+      <button
+        type="button"
+        onClick={enableSubjectColors}
+        className={cn(buttonVariants({ size: 'sm' }), 'cursor-pointer')}
+      >
+        {t('holdColors.turnOn')}
+      </button>
+    </div>
+  ) : null;
 
   const toggleAssignmentVisibility = (subjectKey: string) => {
     const next = new Set(hiddenSubjectKeys);
@@ -615,20 +652,25 @@ export function HoldMappingEditor({
 
   if (allRows.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center px-4 py-12 text-center">
-        <div className="mb-4 flex size-14 items-center justify-center rounded-2xl bg-muted/60">
-          <Palette className="size-8 text-muted-foreground" />
+      <div className="flex flex-col gap-5">
+        {colorsOffNotice}
+        <div className="flex flex-col items-center justify-center px-4 py-12 text-center">
+          <div className="mb-4 flex size-14 items-center justify-center rounded-2xl bg-muted/60">
+            <Palette className="size-8 text-muted-foreground" />
+          </div>
+          <p className="text-sm font-medium text-foreground">Ingen fag fundet endnu</p>
+          <p className="text-sm text-muted-foreground mt-1">
+            Besøg dit skema, opgaver eller lektier for at registrere flere holdnøgler.
+          </p>
         </div>
-        <p className="text-sm font-medium text-foreground">Ingen fag fundet endnu</p>
-        <p className="text-sm text-muted-foreground mt-1">
-          Besøg dit skema, opgaver eller lektier for at registrere flere holdnøgler.
-        </p>
       </div>
     );
   }
 
   return (
     <div className="flex flex-col gap-5">
+      {colorsOffNotice}
+
       {/* Header */}
       <div className="flex flex-col gap-3">
         <div>
@@ -666,6 +708,7 @@ export function HoldMappingEditor({
                 hiddenFromAssignments={hiddenSubjectKeySet.has(mapping.subjectKey)}
                 onToggleAssignmentVisibility={() => toggleAssignmentVisibility(mapping.subjectKey)}
                 onUpdate={forceUpdate}
+                onPickHue={(hue) => pickHue(mapping, hue)}
               />
             ))}
           </div>

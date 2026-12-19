@@ -1983,6 +1983,12 @@ export const da = {
     writeToUs: 'Skriv til os',
     privateNote: 'Beskederne er private mellem dig og BetterLectio.',
   },
+  holdColors: {
+    offNotice: 'Fagfarver er slået fra – dine farver vises ikke i skemaet.',
+    turnOn: 'Slå til',
+    enabledToast: 'Fagfarver er slået til, så du kan se dine farver i skemaet.',
+    reload: 'Genindlæs',
+  },
   navShell: {
     search: 'Søg…',
     searchAria: 'Søg i BetterLectio ({shortcut})',

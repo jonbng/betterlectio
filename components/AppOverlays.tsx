@@ -14,6 +14,10 @@ import type { FravaerRecord } from '@/lib/fravaer-parse';
 import { OPEN_ABSENCE_EDIT_EVENT, fetchAndCacheScheduleAbsence } from '@/lib/schedule-absence';
 import { OnboardingTour } from './OnboardingTour';
 import { readTourState, startTour, writeTourState } from '@/lib/onboarding-tour';
+import { safeGetManifest } from '@/lib/safe-runtime';
+import { syncVersionInfo } from '@/lib/version-info';
+import { markSeenAfterOnboarding } from '@/lib/whats-new';
+import { installPopupBridge, startScheduleMirror } from '@/lib/popup/page-bridge';
 
 const WELCOME_STORAGE_KEY = 'bl-welcome-popup-seen-v1';
 const LEGACY_WELCOME_STORAGE_KEY = 'il-welcome-popup-seen-v1';
@@ -103,6 +107,15 @@ export function AppOverlays() {
     };
   }, []);
 
+  // Toolbar popup (Chrome/Edge only): answer its "reuse this tab" ping and keep
+  // its copy of today's schedule fresh. Reads local caches only.
+  useEffect(() => {
+    if (import.meta.env.BROWSER !== 'chrome') return;
+    installPopupBridge();
+    if (!profile?.schoolId) return;
+    return startScheduleMirror(String(profile.schoolId), profile.studentId ?? null);
+  }, [profile?.schoolId, profile?.studentId]);
+
   useEffect(() => {
     try {
       const seen = (localStorage.getItem(WELCOME_STORAGE_KEY) ?? localStorage.getItem(LEGACY_WELCOME_STORAGE_KEY)) === 'true';
@@ -135,6 +148,14 @@ export function AppOverlays() {
   const closeWelcome = (startFirstRunTour = false) => {
     setWelcomeOpen(false);
     try { localStorage.setItem(WELCOME_STORAGE_KEY, 'true'); } catch { /* non-critical */ }
+    // A fresh install should not get "Hvad er nyt" straight after setup.
+    // Written before the wizard may reload the page (layout change).
+    if (welcomeFirstRunRef.current) {
+      try {
+        const version = safeGetManifest()?.version;
+        if (version) markSeenAfterOnboarding(localStorage, version, syncVersionInfo(version, localStorage).previousVersion);
+      } catch { /* non-critical */ }
+    }
     // After the first-run wizard, the "try it" tour takes over. Written before
     // the wizard may reload the page (layout change), so it resumes after.
     if (startFirstRunTour && welcomeFirstRunRef.current) {
