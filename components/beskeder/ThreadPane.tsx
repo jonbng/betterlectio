@@ -137,7 +137,8 @@ export interface ThreadPaneProps {
   onCompose: (source: ComposeOpenSource, sendIds?: string | null) => void;
   /** A postback answered with a compose page (same recipients / reply in new thread). */
   onComposeDoc: (doc: LoadedDoc) => void;
-  onThreadDoc: (doc: LoadedDoc) => void;
+  /** A newer doc for `threadId` (the thread this pane was opened for, which may no longer be the open one). */
+  onThreadDoc: (threadId: string, doc: LoadedDoc) => void;
   onFlagChanged: (flagged: boolean) => void;
   onMarkUnread: () => void;
   onDeleted: () => void;
@@ -191,11 +192,15 @@ function ThreadView({
   const docRef = useRef(doc);
   const writing = useRef(0);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
+  /** Always tagged with this pane's own thread: writes can settle after the student switched threads. */
   const setDoc = useCallback((next: LoadedDoc) => {
+    onThreadDoc(threadId, next);
+    if (!mounted.current) return;
     docRef.current = next;
     setDocState(next);
-    onThreadDoc(next);
-  }, [onThreadDoc]);
+  }, [onThreadDoc, threadId]);
 
   // A newer doc from outside (poll in the app, popstate) while we are idle.
   useEffect(() => {
@@ -543,6 +548,7 @@ function ThreadView({
 
   const newThreadSameReceivers = useCallback(() => {
     void runHeaderAction('same', actions.sameReceivers, (res) => {
+      if (!mounted.current) return; // the student has moved on: don't yank them into compose
       if (res.kind === 'ok' && res.doc.kind === 'compose') onComposeDoc(res.doc);
       else setActionError(t('beskeder.v3.actionFailed'));
     });
@@ -551,6 +557,7 @@ function ThreadView({
   const writePrivately = useCallback((message: ThreadMessage) => {
     if (message.replyInNewThreadTarget) {
       void runHeaderAction(`private-${message.timestamp}`, { target: message.replyInNewThreadTarget, arg: '' }, (res) => {
+        if (!mounted.current) return;
         if (res.kind === 'ok' && res.doc.kind === 'compose') onComposeDoc(res.doc);
         else if (message.senderContextCardId) onCompose('thread', message.senderContextCardId);
         else setActionError(t('beskeder.v3.actionFailed'));

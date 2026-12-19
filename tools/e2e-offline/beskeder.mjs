@@ -8,7 +8,7 @@
 //
 // Scenarios: new-message, folder, parent-folder, deeplink, layout, send,
 // send-reload, send-timeout, reply, mutated, native-flow, states, polish,
-// narrow, bulk.
+// narrow, bulk, thread-switch.
 //
 // Fixtures are private real Lectio HTML and are never committed. Point the
 // harness at them with env vars (defaults are the owner's local paths):
@@ -189,8 +189,8 @@ async function launch(width, mock) {
     });
     const answer = mock.answer(req.method(), url, body);
     if (answer?.hang) return; // never answered: the client's own timeout decides
-    if (answer?.abort) return route.abort('connectionreset');
     if (answer?.delayMs) await new Promise((r) => setTimeout(r, answer.delayMs));
+    if (answer?.abort) return route.abort('connectionreset');
     if (answer?.html) return route.fulfill({ status: answer.status || 200, contentType: 'text/html; charset=utf-8', body: answer.html });
     if (answer?.json) return route.fulfill({ status: 200, contentType: 'application/json', body: answer.json });
     if (answer?.status) return route.fulfill({ status: answer.status, contentType: 'text/plain', body: '' });
@@ -887,6 +887,117 @@ scenarios.bulk = async () => {
     check('bulk, thread left the folder: says the list changed', /Listen har ændret sig/.test(text || ''));
     const stillTicked = await page.locator('[data-bl-thread-list] [data-bl-row-select] input:checked').count();
     check('bulk, thread left the folder: the ticked thread still there stays ticked', stillTicked === 1, String(stillTicked));
+  });
+};
+
+/** The thread fixture as thread `id`: a visible marker in the subject and a hidden one in the form. */
+function threadVariant(id) {
+  return fx.thread
+    .replace(/(class="message-thread-message-header"[^>]*>)/, `$1M${id} `)
+    .replace(/(<form method="post"[^>]*id="aspnetForm"[^>]*>)/, `$1<input type="hidden" name="blThreadMarker" value="M${id}">`);
+}
+
+/** Every thread GET/open/postback answers with that thread's own variant; Send is held, then aborted. */
+function perThreadMock(mock, { sendDelayMs = 2500 } = {}) {
+  mock.hooks.push(({ method, url, target, arg, params }) => {
+    if (method === 'GET' && url.searchParams.get('type') === 'visbesked') return { html: threadVariant(url.searchParams.get('id')) };
+    if (method !== 'POST') return null;
+    if (/SendMessageBtn$/.test(target)) return { abort: true, delayMs: sendDelayMs };
+    const open = target === '__Page' && /\$LB2\$_MC_\$_(\d+)/.exec(arg);
+    if (open) return { html: threadVariant(open[1]) };
+    const marker = /^M(\d+)$/.exec(params.get('blThreadMarker') || '');
+    if (marker) return { html: threadVariant(marker[1]) };
+    return null;
+  });
+}
+
+const paneSubject = async (page) => (await page.locator('[data-bl-thread-pane] header h2').first().textContent({ timeout: 3000 }).catch(() => '')) || '';
+
+/**
+ * A reply (or refresh) in thread A that settles after the student opened
+ * thread B must not land in B's pane or cache, and B's next Send must post
+ * B's form. Every Send POST is aborted.
+ */
+scenarios['thread-switch'] = async () => {
+  await withPage(1440, async (page, mock) => {
+    perThreadMock(mock);
+    await page.goto(`${BASE}?mappeid=-70`);
+    await settle(page);
+    const { rows } = await listRows(page);
+    if (rows.length < 2) { check('thread-switch: list fixture has ≥ 2 rows', false, String(rows.length)); return; }
+    const [A, B] = rows.map((r) => r.id);
+    await rowLink(page, A).click({ timeout: 5000 });
+    await page.locator('[data-bl-reply-composer] [contenteditable="true"]').first().waitFor({ timeout: 8000 }).catch(() => {});
+    await settle(page, 1200);
+    check('thread-switch: thread A shown', (await paneSubject(page)).includes(`M${A}`), await paneSubject(page));
+
+    // (1) Send in A, switch to B while the Send is still waiting for Lectio.
+    const editor = page.locator('[data-bl-reply-composer] [contenteditable="true"]').first();
+    await editor.click();
+    await page.keyboard.type('Svar i tråd A');
+    await page.waitForTimeout(800); // the editor syncs its text on a short debounce
+    mock.requests.length = 0;
+    await page.keyboard.press('Control+Enter');
+    await page.waitForTimeout(400);
+    await rowLink(page, B).click({ timeout: 5000 });
+    await settle(page, 6000); // A's Send aborts after 2.5 s, then its check-read settles
+    const firstSend = mock.sendPosts()[0];
+    check('thread-switch: A\'s Send posted A\'s form', new URLSearchParams(firstSend?.body || '').get('blThreadMarker') === `M${A}`, describeRequests(mock.posts()));
+    const url = await page.evaluate(() => window.location.search);
+    check('thread-switch: URL is thread B', url.includes(`id=${B}`), url);
+    const subjectAfter = await paneSubject(page);
+    check('thread-switch: B\'s pane still shows B after A\'s write settled', subjectAfter.includes(`M${B}`) && !subjectAfter.includes(`M${A}`), subjectAfter);
+    await page.screenshot({ path: join(OUT, 'thread-switch-after-settle.png') });
+
+    // (2) The next Send from B's pane posts B's form.
+    const editorB = page.locator('[data-bl-reply-composer] [contenteditable="true"]').first();
+    await editorB.click();
+    await page.keyboard.type('Svar i tråd B');
+    await page.waitForTimeout(800);
+    mock.requests.length = 0;
+    await page.keyboard.press('Control+Enter');
+    await settle(page, 4000);
+    const sends = mock.sendPosts();
+    const posted = new URLSearchParams(sends[0]?.body || '').get('blThreadMarker');
+    check('thread-switch: B\'s Send posts thread B\'s form', sends.length === 1 && posted === `M${B}`, `marker=${posted} ${describeRequests(mock.posts())}`);
+
+    // (3) Reopening B from the cache (via A) still shows B.
+    await rowLink(page, A).click({ timeout: 5000 });
+    await settle(page, 1500);
+    await rowLink(page, B).click({ timeout: 5000 });
+    await settle(page, 300);
+    const cached = await paneSubject(page);
+    check('thread-switch: B reopened from cache shows B', cached.includes(`M${B}`) && !cached.includes(`M${A}`), cached);
+  });
+
+  // A manual refresh of A still in flight when B is opened.
+  await withPage(1440, async (page, mock) => {
+    await page.goto(`${BASE}?mappeid=-70`);
+    await settle(page);
+    const { rows } = await listRows(page);
+    const [A, B] = rows.map((r) => r.id);
+    perThreadMock(mock);
+    // B first, so it is cached and opens instantly later (Lectio requests are serialized otherwise).
+    await rowLink(page, B).click({ timeout: 5000 });
+    await settle(page, 2000);
+    await rowLink(page, A).click({ timeout: 5000 });
+    await settle(page, 2000);
+    mock.hooks.unshift(({ method, url }) => (method === 'GET' && url.searchParams.get('type') === 'visbesked' && url.searchParams.get('id') === A
+      ? { html: threadVariant(A), delayMs: 2500 } : null));
+    mock.requests.length = 0;
+    const clicked = await page.locator('button[aria-label="Opdatér tråden"]:visible').first().click({ timeout: 3000 }).then(() => true).catch(() => false);
+    await page.waitForTimeout(300);
+    check('thread-switch (refresh): manual refresh of A started', clicked && mock.requests.some((r) => r.method === 'GET' && r.url.includes(`id=${A}`)), describeRequests(mock.requests.filter((r) => r.lectioPage)));
+    await rowLink(page, B).click({ timeout: 5000 });
+    await settle(page, 4500);
+    const subject = await paneSubject(page);
+    check('thread-switch (refresh): B\'s pane still shows B after A\'s refresh landed', subject.includes(`M${B}`) && !subject.includes(`M${A}`), subject);
+    await rowLink(page, A).click({ timeout: 5000 });
+    await settle(page, 1500);
+    await rowLink(page, B).click({ timeout: 5000 });
+    await settle(page, 300);
+    const cached = await paneSubject(page);
+    check('thread-switch (refresh): B from cache is still B', cached.includes(`M${B}`) && !cached.includes(`M${A}`), cached);
   });
 };
 

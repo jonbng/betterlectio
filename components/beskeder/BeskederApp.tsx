@@ -590,12 +590,14 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
 
   // ── Thread pane callbacks ────────────────────────────────────────────
   const threadRow = thread ? threads.find((th) => th.threadId === thread.id) ?? null : null;
-  const onThreadDoc = useCallback((doc: LoadedDoc) => {
-    setThread((cur) => {
-      if (!cur) return cur;
-      lectio.putThread(cur.id, doc);
-      return { ...cur, doc, loading: false, error: null };
-    });
+  /**
+   * A thread pane reports a newer doc for ITS thread. Writes and refreshes can
+   * settle after the student has opened another thread, so the doc is cached
+   * under the thread it belongs to and shown only if that thread is still open.
+   */
+  const onThreadDoc = useCallback((threadId: string, doc: LoadedDoc) => {
+    lectio.putThread(threadId, doc);
+    setThread((cur) => (cur && cur.id === threadId ? { ...cur, doc, loading: false, error: null } : cur));
   }, [lectio]);
   const onMarkUnreadThread = useCallback(async () => {
     if (!thread) return;
@@ -609,9 +611,12 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
   }, [thread, runListAction, applyListAnswer, syncUnread, backToList]);
   const onDeletedThread = useCallback(() => {
     if (!thread) return;
-    patchRow(thread.id, { removed: true });
+    const id = thread.id;
+    patchRow(id, { removed: true });
     lectio.invalidateList(folderId);
-    backToList();
+    // The delete may settle after the student opened another thread: leave that one open.
+    const now = routeRef.current;
+    if (now.view === 'thread' && now.threadId === id) backToList();
     void loadFolder(folderId, { force: true, quiet: true });
   }, [thread, patchRow, lectio, folderId, backToList, loadFolder]);
   const onToggleMute = useCallback(() => {
@@ -623,9 +628,11 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
   const retryThread = useCallback(() => {
     if (!thread) return;
     const id = thread.id;
+    const gen = ++threadGen.current;
     setThread({ id, doc: null, loading: true, error: null });
-    lectio.getThread(id, { force: true }).then((doc) => setThread({ id, doc, loading: false, error: null }))
-      .catch((err) => setThread({ id, doc: null, loading: false, error: errorKind(err) }));
+    lectio.getThread(id, { force: true })
+      .then((doc) => { if (gen === threadGen.current) setThread({ id, doc, loading: false, error: null }); })
+      .catch((err) => { if (gen === threadGen.current) setThread({ id, doc: null, loading: false, error: errorKind(err) }); });
   }, [thread, lectio]);
 
   // ── Compose callbacks ────────────────────────────────────────────────
