@@ -17,6 +17,7 @@ import { readTourState, startTour, writeTourState } from '@/lib/onboarding-tour'
 import { safeGetManifest } from '@/lib/safe-runtime';
 import { syncVersionInfo } from '@/lib/version-info';
 import { markSeenAfterOnboarding } from '@/lib/whats-new';
+import { installPopupBridge, startScheduleMirror } from '@/lib/popup/page-bridge';
 
 const WELCOME_STORAGE_KEY = 'bl-welcome-popup-seen-v1';
 const LEGACY_WELCOME_STORAGE_KEY = 'il-welcome-popup-seen-v1';
@@ -105,6 +106,15 @@ export function AppOverlays() {
       window.removeEventListener('betterlectio:openElevfeedbackEditor', openElevfeedback as EventListener);
     };
   }, []);
+
+  // Toolbar popup (Chrome/Edge only): answer its "reuse this tab" ping and keep
+  // its copy of today's schedule fresh. Reads local caches only.
+  useEffect(() => {
+    if (import.meta.env.BROWSER !== 'chrome') return;
+    installPopupBridge();
+    if (!profile?.schoolId) return;
+    return startScheduleMirror(String(profile.schoolId), profile.studentId ?? null);
+  }, [profile?.schoolId, profile?.studentId]);
 
   useEffect(() => {
     try {
