@@ -562,6 +562,7 @@ export const da = {
       writeTo: 'Skriv til {name}',
       replyRowNotOpened: 'Lectio åbnede ikke svarfeltet.',
       actionFailed: 'Det lykkedes ikke. Prøv igen, eller gør det i Lectio.',
+      selectionChanged: 'Listen har ændret sig, så intet blev gjort. Tjek dine markeringer og prøv igen.',
       close: 'Luk',
       favorites: 'Favoritter',
       recent: 'Seneste',

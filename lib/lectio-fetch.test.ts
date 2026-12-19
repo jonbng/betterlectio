@@ -252,6 +252,22 @@ describe('LectioRequestQueue', () => {
     expect(h.queue.stats.maxConcurrent).toBe(1);
   });
 
+  test('an exclusive postback clears the background cache', async () => {
+    const h = harness();
+    h.settle();
+    const a = h.queue.fetch('/lectio/94/beskeder2.aspx?mappeid=-70', { lane: 'background' });
+    await h.answer(h.html('<html>before</html>'));
+    expect(await (await a).text()).toBe('<html>before</html>');
+    // A hidden-iframe postback (e.g. delete a thread) changes the folder.
+    await h.queue.exclusive(async () => 'answer');
+    h.advance(50_000);
+    const b = h.queue.fetch('/lectio/94/beskeder2.aspx?mappeid=-70', { lane: 'background' });
+    await h.answer(h.html('<html>after</html>'));
+    expect(await (await b).text()).toBe('<html>after</html>');
+    expect(h.queue.stats.cacheHits).toBe(0);
+    expect(h.log.length).toBe(2);
+  });
+
   test('a caller abort while queued removes nothing in flight; in flight it only stops waiting', async () => {
     const h = harness();
     const ctrl = new AbortController();

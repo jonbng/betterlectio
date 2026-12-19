@@ -318,6 +318,8 @@ export class LectioRequestQueue {
         return await task();
       } finally {
         this.leave();
+        // An iframe postback may change what pages show, like a fetched POST.
+        this.cache.clear();
       }
     });
   }

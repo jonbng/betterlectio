@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { DOMParser } from 'linkedom';
-import { BeskederSession, BeskederSessionLostError, LIST_FRESH_MS, type SessionDeps } from './beskeder-session';
+import { BeskederSession, BeskederSessionLostError, LIST_FRESH_MS, defaultSessionDeps, type SessionDeps } from './beskeder-session';
+import { resetLectioQueue } from './lectio-fetch';
 import { composeHtml, listHtml, threadHtml } from './beskeder-test-pages';
 import type { FormEntries } from './beskeder-form';
 
@@ -117,5 +118,32 @@ describe('BeskederSession', () => {
     const h = harness();
     h.setLogin(true);
     await expect(h.session.getList('-70')).rejects.toBeInstanceOf(BeskederSessionLostError);
+  });
+});
+
+describe('defaultSessionDeps', () => {
+  test('a background list poll never gets the queue\'s cached copy', async () => {
+    let fetches = 0;
+    resetLectioQueue({
+      fetch: async () => {
+        fetches += 1;
+        return new Response(`<html>poll ${fetches}</html>`, { status: 200, headers: { 'content-type': 'text/html' } });
+      },
+      pageSettled: () => Promise.resolve(),
+      readCookie: () => '',
+      baseUrl: () => `${O}/lectio/94/beskeder2.aspx`,
+      maxRequestMs: 0,
+    });
+    try {
+      const deps = defaultSessionDeps();
+      const url = `${O}/lectio/94/beskeder2.aspx?mappeid=-70`;
+      const first = await deps.get(url, 'background');
+      const second = await deps.get(url, 'background');
+      expect(first.html).toBe('<html>poll 1</html>');
+      expect(second.html).toBe('<html>poll 2</html>');
+      expect(fetches).toBe(2);
+    } finally {
+      resetLectioQueue();
+    }
   });
 });

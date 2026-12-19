@@ -8,7 +8,7 @@
 //
 // Scenarios: new-message, folder, parent-folder, deeplink, layout, send,
 // send-reload, send-timeout, reply, mutated, native-flow, states, polish,
-// narrow.
+// narrow, bulk.
 //
 // Fixtures are private real Lectio HTML and are never committed. Point the
 // harness at them with env vars (defaults are the owner's local paths):
@@ -792,6 +792,101 @@ scenarios.narrow = async () => {
     });
     check('1440: app sidebar stays', shown);
     check('1440: no menu button', !(await page.locator('[data-bl-sidebar-toggle]:visible').count()));
+  });
+};
+
+/**
+ * The list fixture's rows in order ({ id, name } of each row checkbox) and,
+ * with `dropFirst`, the same folder after its first row left it (opened
+ * thread read in Ulæste): Lectio renumbers the positional checkbox names.
+ */
+async function listRows(page, { dropFirst = false } = {}) {
+  return page.evaluate(({ html, dropFirst }) => {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const table = doc.querySelector('[id$="_threadGV_ctl00"]') || doc.querySelector('[id$="threadGV"]');
+    const idOf = (row) => (row.innerHTML.replace(/&#39;/g, "'").match(/(?:VIEWTHREAD_|\$LB2\$_MC_\$_|(?:UN)?FLAGMESSAGE_|(?:UN)?READMESSAGE_|(?:UN)?HIDEMESSAGE_)(\d+)/) || [])[1];
+    const dataRows = () => Array.from(table?.querySelectorAll('tr') || []).filter((r) => r.querySelector('input[type="checkbox"][id$="_threadCB"]') && idOf(r));
+    if (dropFirst && table) {
+      const rows = dataRows();
+      rows[0]?.remove();
+      for (const r of rows.slice(1)) {
+        r.innerHTML = r.innerHTML.replace(/threadGV([$_])ctl(\d+)([$_])/g, (_, a, n, b) => `threadGV${a}ctl${String(Number(n) - 1).padStart(2, '0')}${b}`);
+      }
+    }
+    return {
+      rows: dataRows().map((r) => ({ id: idOf(r), name: r.querySelector('input[id$="_threadCB"]').getAttribute('name') })),
+      html: '<!DOCTYPE html>\n' + doc.documentElement.outerHTML,
+    };
+  }, { html: fx.list, dropFirst });
+}
+
+const rowLink = (page, id) => page.locator(`[data-bl-thread-list] li a[href*="id=${id}"]`).first();
+const rowSelect = (page, id) => page.locator(`[data-bl-thread-list] li:has(a[href*="id=${id}"]) [data-bl-row-select]`).first();
+
+/** Opens the bulk menu and picks its first action for the ticked threads. */
+async function runFirstBulkAction(page) {
+  await page.locator('[data-bl-thread-list] button[aria-label="Flere handlinger"]').first().click({ timeout: 5000 });
+  const item = page.locator('xpath=//*[@data-bl-thread-list]//div[not(*) and contains(normalize-space(.), " valgt")]/following-sibling::button[1]').first();
+  await item.click({ timeout: 5000 });
+}
+
+/**
+ * Bulk action after opening a thread from the list (the list doc is used up):
+ * the ticked threads are mapped to checkbox names on the fresh doc that is
+ * posted, and a ticked thread that left the folder means nothing is posted.
+ */
+scenarios.bulk = async () => {
+  await withPage(1440, async (page, mock) => {
+    abortSends(mock);
+    await page.goto(`${BASE}?mappeid=-70`);
+    await settle(page);
+    const before = await listRows(page);
+    const after = await listRows(page, { dropFirst: true });
+    if (before.rows.length < 4) { check('bulk: list fixture has ≥ 4 rows', false, String(before.rows.length)); return; }
+    const [first, second, third] = before.rows;
+    await rowLink(page, first.id).click({ timeout: 5000 });
+    await page.locator('[data-bl-thread-pane], [data-bl-chat-main]').first().waitFor({ timeout: 8000 }).catch(() => {});
+    await settle(page, 1500);
+    check('bulk: thread opened with the read-only open postback', mock.posts().some((r) => r.target === '__Page' && /\$LB2\$_MC_\$_/.test(r.arg || '')), describeRequests(mock.posts()));
+    // From now on Lectio's folder no longer holds the opened thread.
+    mock.folders['-70'] = { html: after.html };
+    mock.requests.length = 0;
+    await rowSelect(page, second.id).click({ force: true, timeout: 5000 });
+    await rowSelect(page, third.id).click({ force: true, timeout: 5000 });
+    await runFirstBulkAction(page);
+    await settle(page, 2500);
+    const gets = mock.documentGets().filter((r) => /mappeid=-70/.test(r.url));
+    const bulkPosts = mock.posts().filter((r) => /MarkChkDD$/.test(r.target || ''));
+    check('bulk: the used-up list is fetched again first', gets.length >= 1, describeRequests(mock.requests.filter((r) => r.lectioPage)));
+    check('bulk: exactly one bulk POST', bulkPosts.length === 1, describeRequests(mock.posts()));
+    const body = new URLSearchParams(bulkPosts[0]?.body || '');
+    const want = after.rows.filter((r) => r.id === second.id || r.id === third.id).map((r) => r.name);
+    const ticked = Array.from(body.keys()).filter((k) => /threadCB$/.test(k));
+    check('bulk: posts the fresh doc\'s boxes for the ticked threads', want.length === 2 && want.every((n) => body.get(n) === 'on') && ticked.length === 2, `posted=${ticked.join(',')} want=${want.join(',')}`);
+    check('bulk: the stale on-screen names are not what was posted', ticked.join(',') !== [second.name, third.name].join(','), ticked.join(','));
+  });
+
+  await withPage(1440, async (page, mock) => {
+    abortSends(mock);
+    await page.goto(`${BASE}?mappeid=-70`);
+    await settle(page);
+    const before = await listRows(page);
+    const after = await listRows(page, { dropFirst: true });
+    const [first, second] = before.rows;
+    await rowLink(page, first.id).click({ timeout: 5000 });
+    await settle(page, 2500);
+    mock.folders['-70'] = { html: after.html };
+    mock.requests.length = 0;
+    // The opened thread is still on screen (used-up doc) and gets ticked too.
+    await rowSelect(page, first.id).click({ force: true, timeout: 5000 });
+    await rowSelect(page, second.id).click({ force: true, timeout: 5000 });
+    await runFirstBulkAction(page);
+    await settle(page, 2500);
+    const text = await page.locator('[data-bl-thread-list]').first().textContent();
+    check('bulk, thread left the folder: zero POSTs', mock.posts().length === 0, describeRequests(mock.posts()));
+    check('bulk, thread left the folder: says the list changed', /Listen har ændret sig/.test(text || ''));
+    const stillTicked = await page.locator('[data-bl-thread-list] [data-bl-row-select] input:checked').count();
+    check('bulk, thread left the folder: the ticked thread still there stays ticked', stillTicked === 1, String(stillTicked));
   });
 };
 

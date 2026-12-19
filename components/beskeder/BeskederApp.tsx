@@ -22,7 +22,8 @@ import {
 import { routeFromUrl, landingFolder, openInLectio, NEWEST_FOLDER_ID, SENT_FOLDER_ID, type BeskederRoute } from '@/lib/beskeder-route';
 import { readBeskederKills } from '@/lib/beskeder-killswitch';
 import { consumeComposeSource, rememberComposeSource, trackComposeOpened, trackFolderSwitch, composeUrl, folderUrl, type ComposeOpenSource } from '@/lib/beskeder-compose-nav';
-import { readListControls, readFolderLabel, threadCheckboxNames } from '@/lib/beskeder-views';
+import { readListControls, readFolderLabel } from '@/lib/beskeder-views';
+import { carryPatches, carrySelection, pickListDocForWrite, selectionFields, type RowPatch } from '@/lib/beskeder-list-state';
 import { outboxKey, loadOutbox, entriesToAutoVerify, markAutoVerified, settleSend, tabSendGate } from '@/lib/beskeder-outbox';
 import { verifyNewMessage, type WriteContext } from '@/lib/beskeder-writes';
 import {
@@ -68,6 +69,14 @@ function session(): Storage | null {
   try { return window.sessionStorage; } catch { return null; }
 }
 
+/** The ticked threads are not all on the doc a bulk action would post. */
+class ListSelectionChangedError extends Error {
+  constructor() {
+    super('List selection changed');
+    this.name = 'ListSelectionChangedError';
+  }
+}
+
 function errorKind(err: unknown): 'load' | 'session' {
   return err instanceof BeskederSessionLostError ? 'session' : 'load';
 }
@@ -108,7 +117,7 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
   const [folderError, setFolderError] = useState(false);
   const [listPane, setListPane] = useState<'folder' | 'kladder'>('folder');
   const [search, setSearch] = useState<{ query: string; doc: LoadedDoc } | null>(null);
-  const [patches, setPatches] = useState<Map<string, Partial<BeskedThread> & { removed?: boolean }>>(new Map());
+  const [patches, setPatches] = useState<Map<string, RowPatch>>(new Map());
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [listBusy, setListBusy] = useState<string | null>(null);
   const [listActionError, setListActionError] = useState<string | null>(null);
@@ -132,6 +141,10 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
   const [verifying, setVerifying] = useState(false);
   const folderGen = useRef(0);
   const threadGen = useRef(0);
+  /** Bumped when a list action starts: a poll sent before it is dropped. */
+  const listActionGen = useRef(0);
+  /** List actions waiting for Lectio's answer (their optimistic patches stay). */
+  const listActionsInFlight = useRef(0);
 
   // ── Derived list data ────────────────────────────────────────────────
   const shownListDoc = search?.doc ?? list.doc;
@@ -151,7 +164,16 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
   const toolbar = useMemo(() => (list.doc ? parseToolbarFromDOM(list.doc.doc) : null), [list.doc]);
   const folderName = (list.doc ? readFolderLabel(list.doc.doc) : '') || findById(folders, folderId)?.name || snapshot?.currentFolderName || t('beskeder.page.title');
 
-  useEffect(() => { setPatches(new Map()); setSelected(new Set()); }, [shownListDoc]);
+  // A new doc of the same folder/search (poll, action answer, refetch) keeps
+  // the ticked threads still in it; another folder or search starts over.
+  const listKey = search ? `search:${search.query}` : `folder:${folderId}`;
+  const prevListKey = useRef(listKey);
+  useEffect(() => {
+    const sameList = prevListKey.current === listKey;
+    prevListKey.current = listKey;
+    setSelected((cur) => carrySelection(cur, sameList, parsedThreads));
+    setPatches((cur) => carryPatches(cur, sameList, parsedThreads, listActionsInFlight.current > 0));
+  }, [shownListDoc, listKey]);
 
   // Snapshot for first paint elsewhere; muted-unread for the badge.
   useEffect(() => {
@@ -365,30 +387,46 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
   }, []);
 
   // Poll the open folder (GET) while the list is what the user looks at.
+  // The gate is read through a ref so busy/route changes never restart the
+  // 45 s interval.
+  const pollGate = useRef({ search, listPane, listBusy, view: route.view });
+  pollGate.current = { search, listPane, listBusy, view: route.view };
   useEffect(() => {
     if (!spa) return;
     const timer = window.setInterval(() => {
       // Only while the list is what the user looks at: never during a write,
       // and never next to a thread or compose (a composer may hold unsent text).
-      if (document.visibilityState !== 'visible' || search || listPane !== 'folder' || listBusy) return;
-      if (route.view !== 'list' || tabSendGate.locked) return;
+      const gate = pollGate.current;
+      if (document.visibilityState !== 'visible' || gate.search || gate.listPane !== 'folder' || gate.listBusy) return;
+      if (gate.view !== 'list' || tabSendGate.locked) return;
+      const folderAt = folderGen.current;
+      const actionAt = listActionGen.current;
       void lectio.getList(folderId, { force: true, lane: 'background' }).then((doc) => {
+        // Another folder opened, or a list action started meanwhile: its answer
+        // is newer than this poll.
+        if (folderAt !== folderGen.current || actionAt !== listActionGen.current) return;
         setList((cur) => (cur.loading ? cur : { doc, loading: false, error: null }));
       }).catch(() => { /* keep what we have */ });
     }, LIST_POLL_MS);
     return () => window.clearInterval(timer);
-  }, [spa, lectio, folderId, search, listPane, listBusy, route.view]);
+  }, [spa, lectio, folderId]);
 
   // ── List actions (postbacks on the list doc the user is looking at) ──
-  /** The doc a list action posts from: the one on screen, or a fresh GET when it was used up. */
+  /**
+   * The doc a list action posts from: the one on screen, or, when it was used
+   * up by opening a thread, a fresh GET of the folder (a used-up search is
+   * searched again). A fresh doc is shown at once.
+   */
   const listDocForWrite = useCallback(async (): Promise<{ doc: LoadedDoc; fromSearch: boolean } | null> => {
-    const doc = search?.doc ?? list.doc;
-    if (doc && !doc.consumed) return { doc, fromSearch: !!search && doc === search.doc };
     try {
-      const fresh = await lectio.getList(folderId, { force: true });
-      setList({ doc: fresh, loading: false, error: null });
-      return { doc: fresh, fromSearch: false };
-    } catch {
+      const base = await pickListDocForWrite(lectio, { folderDoc: list.doc, search, folderId });
+      if (base.fresh) {
+        if (base.fromSearch && search) setSearch({ query: search.query, doc: base.doc });
+        else setList({ doc: base.doc, loading: false, error: null });
+      }
+      return base;
+    } catch (err) {
+      if (err instanceof BeskederSessionLostError) throw err;
       return null;
     }
   }, [search, list.doc, lectio, folderId]);
@@ -408,27 +446,45 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
     }
   }, [search, lectio, folderId]);
 
+  /**
+   * One list postback. `selection` (thread ids) becomes checkbox fields on
+   * the doc actually posted: Lectio names the boxes by row position, so names
+   * read from another doc would tick other threads. If any selected thread
+   * has no row there, nothing is posted.
+   */
   const runListAction = useCallback(async (
     key: string,
     target: string,
     arg: string,
     fields: Record<string, string | null> = {},
     revert?: () => void,
+    selection?: readonly string[],
   ): Promise<LoadedDoc | null> => {
+    listActionGen.current += 1;
+    listActionsInFlight.current += 1;
     setListBusy(key);
     setListActionError(null);
     try {
       const base = await listDocForWrite();
       if (!base) throw new Error('no list');
+      let posted = fields;
+      if (selection?.length) {
+        const boxes = selectionFields(base.doc.doc, selection);
+        if (!boxes) throw new ListSelectionChangedError();
+        posted = { ...boxes, ...fields };
+      }
       lastActionFromSearch.current = base.fromSearch;
-      const answer = await lectio.act(base.doc, target, arg, fields);
+      const answer = await lectio.act(base.doc, target, arg, posted, { remember: !base.fromSearch });
       if (answer.kind !== 'list') throw new Error('not a list');
       return answer;
     } catch (err) {
       revert?.();
-      setListActionError(err instanceof BeskederSessionLostError ? t('beskeder.v3.loggedOut') : t('beskeder.v3.actionFailed'));
+      setListActionError(err instanceof BeskederSessionLostError ? t('beskeder.v3.loggedOut')
+        : err instanceof ListSelectionChangedError ? t('beskeder.v3.selectionChanged')
+          : t('beskeder.v3.actionFailed'));
       return null;
     } finally {
+      listActionsInFlight.current -= 1;
       setListBusy(null);
     }
   }, [listDocForWrite, lectio, t]);
@@ -466,30 +522,27 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
     if (answer) applyListAnswer(answer);
   }, [threads, patchRow, syncUnread, runListAction, applyListAnswer]);
 
-  const selectedFields = useCallback((doc: LoadedDoc | null) => {
-    const names = doc ? threadCheckboxNames(doc.doc) : new Map<string, string>();
-    const out: Record<string, string> = {};
-    for (const id of selected) { const name = names.get(id); if (name) out[name] = 'on'; }
-    return out;
-  }, [selected]);
-
   const onMarkAllRead = useCallback(async () => {
     const controls = shownListDoc ? readListControls(shownListDoc.doc) : null;
     const pb = controls?.markAllRead ?? { target: 's$m$Content$Content$MarkReadButton', arg: '' };
     const unreadInView = threads.filter((th) => th.isUnread).length;
-    const answer = await runListAction('markAllRead', pb.target, pb.arg, selectedFields(shownListDoc));
+    const answer = await runListAction('markAllRead', pb.target, pb.arg, {}, undefined, Array.from(selected));
     if (answer) {
       applyListAnswer(answer);
+      setSelected(new Set());
       if (unreadInView) syncUnread((n) => n - unreadInView);
     }
-  }, [shownListDoc, threads, runListAction, selectedFields, applyListAnswer, syncUnread]);
+  }, [shownListDoc, threads, selected, runListAction, applyListAnswer, syncUnread]);
 
   const onBulk = useCallback(async (value: string) => {
     const controls = shownListDoc ? readListControls(shownListDoc.doc) : null;
     const bulk = controls?.bulk ?? { target: 's$m$Content$Content$MarkChkDD', field: 's$m$Content$Content$MarkChkDD' };
-    const answer = await runListAction('bulk', bulk.target, '', { ...selectedFields(shownListDoc), [bulk.field]: value });
-    if (answer) applyListAnswer(answer);
-  }, [shownListDoc, runListAction, selectedFields, applyListAnswer]);
+    const answer = await runListAction('bulk', bulk.target, '', { [bulk.field]: value }, undefined, Array.from(selected));
+    if (answer) {
+      applyListAnswer(answer);
+      setSelected(new Set());
+    }
+  }, [shownListDoc, selected, runListAction, applyListAnswer]);
 
   const onServerSearch = useCallback(async (query: string) => {
     const q = query.trim();
@@ -498,11 +551,13 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
     const controls = base ? readListControls(base.doc) : null;
     const target = controls?.search?.target ?? 's$m$Content$Content$SPSearchBtn';
     const field = controls?.search?.field ?? 's$m$Content$Content$SPSearchText$tb';
+    listActionGen.current += 1;
     setListBusy('search');
     setListActionError(null);
     try {
       const doc = base && !base.consumed ? base : await lectio.getList(folderId, { force: true });
-      const answer = await lectio.act(doc, target, '', { [field]: q });
+      // A search result is not the folder: keep it out of the folder cache.
+      const answer = await lectio.act(doc, target, '', { [field]: q }, { remember: false });
       if (answer.kind !== 'list') throw new Error('not a list');
       setSearch({ query: q, doc: answer });
       setListPane('folder');

@@ -564,6 +564,7 @@ export const en = {
       writeTo: 'Write to {name}',
       replyRowNotOpened: 'Lectio did not open the reply field.',
       actionFailed: 'That did not work. Try again, or do it in Lectio.',
+      selectionChanged: 'The list changed, so nothing was done. Check your selection and try again.',
       close: 'Close',
       favorites: 'Favourites',
       recent: 'Recent',

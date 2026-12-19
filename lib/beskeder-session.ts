@@ -83,7 +83,9 @@ export interface SessionDeps {
 export function defaultSessionDeps(): SessionDeps {
   return {
     async get(url, lane) {
-      const resp = await lectioFetch(url, { credentials: 'include', lane, cache: 'no-store' });
+      // The session keeps its own per-folder cache; the queue's short
+      // background cache would hand a poll a list from before a postback.
+      const resp = await lectioFetch(url, { credentials: 'include', lane, cache: 'no-store', cacheTtlMs: 0 });
       const html = await resp.text();
       return { status: resp.status, url: resp.url || url, html };
     },
@@ -276,6 +278,7 @@ export class BeskederSession {
     target: string,
     arg = '',
     fields: Record<string, string | null> = {},
+    opts: { remember?: boolean } = {},
   ): Promise<LoadedDoc> {
     const action = resolveFormAction(loaded.doc, loaded.url);
     const entries = buildPostFields(loaded.doc, {
@@ -286,8 +289,9 @@ export class BeskederSession {
     const doc = await withDeadline(this.deps.post(action, entries), this.deadline);
     if (isLoginDoc(doc)) throw new BeskederSessionLostError();
     const next = this.load(doc, action);
-    // A list answer replaces that folder's cache (flag/read/delete/search).
-    if (next.kind === 'list' && loaded.kind === 'list') {
+    // A list answer replaces that folder's cache (flag/read/delete). A search
+    // result is not the folder, so search postbacks pass `remember: false`.
+    if (next.kind === 'list' && loaded.kind === 'list' && opts.remember !== false) {
       const key = selectedFolderOf(next);
       if (key) this.lists.set(key, next);
     }
