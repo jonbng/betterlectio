@@ -228,6 +228,16 @@
       "description": "Schedule compare (exact key or schedule)"
     },
     {
+      "key": "fravaer-multi",
+      "kind": "feature",
+      "sinceVersion": "0.0.51",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Fravær: one cause for several registrations (hides the checkboxes)"
+    },
+    {
       "key": "offlineCopy",
       "kind": "step",
       "sinceVersion": "0.0.50",

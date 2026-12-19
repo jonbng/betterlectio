@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'preact/hooks';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'preact/hooks';
 import { useTranslation } from '@/lib/i18n';
 import {
   AlertTriangle,
@@ -11,6 +11,8 @@ import {
   Info,
   Loader2,
   PartyPopper,
+  Check,
+  ExternalLink,
 } from 'lucide-react';
 import { getHoldHue, getHoldDisplayName, getSubjectIdentityKey, registerHold } from '@/lib/hold-mapping';
 import {
@@ -19,9 +21,18 @@ import {
   type FravaerHoldEntry,
   type FravaerRecord,
   type FravaerWarning,
+  type FravaerViewOptionKey,
+  type FravaerViewToggle,
+  type FravaerWeek,
+  type FravaerDot,
   submitPeriodChange,
+  submitViewToggle,
 } from '@/lib/fravaer-parse';
-import { FravaerEditSheet } from '@/components/FravaerEditSheet';
+import { FravaerBatchSheet, FravaerEditSheet } from '@/components/FravaerEditSheet';
+import { Checkbox } from '@/components/ui/checkbox';
+import type { BatchResult } from '@/lib/fravaer-batch';
+import { isRemoteNative } from '@/lib/remote-config';
+import { armBypass } from '@/lib/bypass-redesigns';
 import { FravaerForecast } from '@/components/FravaerForecast';
 import { cn } from '@/lib/utils';
 import { saveScheduleAbsence } from '@/lib/schedule-absence';
@@ -215,6 +226,17 @@ export function FravaerPage({ data: initialData, schoolId }: FravaerPageProps) {
   const [editRecord, setEditRecord] = useState<FravaerRecord | null>(null);
   const [editSheetOpen, setEditSheetOpen] = useState(false);
 
+  // One cause for several registrations (remote kill switch: `fravaer-multi`).
+  const multiSelectEnabled = useMemo(() => {
+    try { return !isRemoteNative('fravaer-multi'); } catch { return false; }
+  }, []);
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
+  const [batchOpen, setBatchOpen] = useState(false);
+
+  // Lectio's own view options (Vis detaljer, Kun dette skoleår, Vis alle uger).
+  const [viewBusy, setViewBusy] = useState<FravaerViewOptionKey | null>(null);
+  const [viewError, setViewError] = useState(false);
+
   // Visiting Fravær refreshes the schedule's absence chips for free.
   useEffect(() => {
     try {
@@ -250,6 +272,23 @@ export function FravaerPage({ data: initialData, schoolId }: FravaerPageProps) {
       setLoading(false);
     }
   }, [data.period]);
+
+  const handleViewToggle = useCallback(async (key: FravaerViewOptionKey, toggle: FravaerViewToggle) => {
+    if (loading || viewBusy) return;
+    setViewBusy(key);
+    setViewError(false);
+    setLoading(true);
+    try {
+      const result = await submitViewToggle(key, toggle, !toggle.checked, data.period);
+      if (result) setData(result);
+      else setViewError(true);
+    } catch {
+      setViewError(true);
+    } finally {
+      setViewBusy(null);
+      setLoading(false);
+    }
+  }, [data.period, loading, viewBusy]);
 
   const handlePeriodChange = useCallback(async (start: string, end: string) => {
     if (!start || !end) return;
@@ -295,6 +334,39 @@ export function FravaerPage({ data: initialData, schoolId }: FravaerPageProps) {
     : subjectsWithAbsence;
 
   const hasMissingReasons = data.missingReasons.length > 0;
+
+  // Only registrations that are still missing a cause and can be edited.
+  const selectableMissing = multiSelectEnabled ? data.missingReasons.filter(r => !!r.editUrl) : [];
+  const selectedRecords = selectableMissing.filter(r => selectedKeys.has(absenceRecordKey(r)));
+  const toggleSelected = (record: FravaerRecord) => {
+    const key = absenceRecordKey(record);
+    setSelectedKeys(prev => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  };
+  const setAllSelected = (all: boolean) => {
+    setSelectedKeys(all ? new Set(selectableMissing.map(absenceRecordKey)) : new Set());
+  };
+  const handleGiveCause = () => {
+    if (selectedRecords.length === 1) {
+      // One registration: the ordinary sheet, exactly as without selection.
+      handleEditClick(selectedRecords[0]);
+      return;
+    }
+    if (selectedRecords.length > 1) setBatchOpen(true);
+  };
+  const handleBatchFinished = useCallback((result: BatchResult<FravaerRecord>) => {
+    // Keep what wasn't saved selected so the student can try again; an
+    // unknown outcome is deselected: it must be checked first.
+    setSelectedKeys(new Set([...result.failed.map(r => r.item), ...result.notTried].map(absenceRecordKey)));
+    if (result.landed.length > 0 || result.unknown) void handleEditSaved();
+  }, [handleEditSaved]);
+
+  const viewOptions = data.viewOptions;
+  const detailsOpen = !!viewOptions?.udvid?.checked;
+  const weeks = data.weeks ?? [];
 
   const distribution = buildDistribution(data.holds);
 
@@ -365,11 +437,19 @@ export function FravaerPage({ data: initialData, schoolId }: FravaerPageProps) {
         )}
       </div>
 
+      {viewError && (
+        <ViewErrorBanner onDismiss={() => setViewError(false)} />
+      )}
+
       {/* ── Missing reasons banner ────────────── */}
       {hasMissingReasons && (
         <MissingReasonsBanner
           records={data.missingReasons}
           onEdit={handleEditClick}
+          selectable={selectableMissing.length > 1}
+          selectedKeys={selectedKeys}
+          onToggle={toggleSelected}
+          onToggleAll={setAllSelected}
         />
       )}
 
@@ -426,9 +506,21 @@ export function FravaerPage({ data: initialData, schoolId }: FravaerPageProps) {
       {/* ── Per-subject breakdown ─────────────── */}
       {data.holds.length > 0 && (
         <section className="mb-8 space-y-3 animate-[bl-fade-in_350ms_var(--ease-out)_100ms_both]">
-          <h2 className="text-xs font-semibold uppercase tracking-[0.05em] text-muted-foreground">
-            {t('fravaerPage.absencePerSubject')}
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-xs font-semibold uppercase tracking-[0.05em] text-muted-foreground">
+              {t('fravaerPage.absencePerSubject')}
+            </h2>
+            {viewOptions?.udvid && (
+              <ViewTogglePill
+                label={t('fravaerView.showDetails')}
+                hint={t('fravaerView.showDetailsHint')}
+                toggle={viewOptions.udvid}
+                busy={viewBusy === 'udvid'}
+                disabled={loading}
+                onToggle={() => void handleViewToggle('udvid', viewOptions.udvid!)}
+              />
+            )}
+          </div>
 
           <div className="space-y-1.5">
             {visibleSubjects.map((hold, i) => (
@@ -436,7 +528,7 @@ export function FravaerPage({ data: initialData, schoolId }: FravaerPageProps) {
                 key={hold.hold}
                 hold={hold}
                 hasSkr={hasSkr}
-                isExpanded={expandedSubject === hold.hold}
+                isExpanded={detailsOpen || expandedSubject === hold.hold}
                 onToggle={() =>
                   setExpandedSubject(expandedSubject === hold.hold ? null : hold.hold)
                 }
@@ -464,9 +556,26 @@ export function FravaerPage({ data: initialData, schoolId }: FravaerPageProps) {
         </section>
       )}
 
+      {/* ── Uge for uge (Lectio's dot overview) ─ */}
+      {weeks.length > 0 && (
+        <WeeksSection
+          weeks={weeks}
+          allWeeks={viewOptions?.alleUger ?? null}
+          busy={viewBusy === 'alleUger'}
+          disabled={loading}
+          onToggleAll={() => viewOptions?.alleUger && void handleViewToggle('alleUger', viewOptions.alleUger)}
+        />
+      )}
+
       {/* ── Bemærkninger ──────────────────────── */}
-      {data.warnings.length > 0 && (
-        <WarningsSection warnings={data.warnings} />
+      {(data.warnings.length > 0 || viewOptions?.kunAktuelle) && (
+        <WarningsSection
+          warnings={data.warnings}
+          onlyCurrent={viewOptions?.kunAktuelle ?? null}
+          busy={viewBusy === 'kunAktuelle'}
+          disabled={loading}
+          onToggleOnlyCurrent={() => viewOptions?.kunAktuelle && void handleViewToggle('kunAktuelle', viewOptions.kunAktuelle)}
+        />
       )}
 
       {/* ── Records ───────────────────────────── */}
@@ -568,6 +677,15 @@ export function FravaerPage({ data: initialData, schoolId }: FravaerPageProps) {
         )}
       </section>
 
+      {/* ── Selection bar ──────────────────────── */}
+      {selectedRecords.length > 0 && (
+        <SelectionBar
+          count={selectedRecords.length}
+          onGiveCause={handleGiveCause}
+          onClear={() => setAllSelected(false)}
+        />
+      )}
+
       {/* ── Edit Sheet ─────────────────────────── */}
       <FravaerEditSheet
         open={editSheetOpen}
@@ -575,6 +693,15 @@ export function FravaerPage({ data: initialData, schoolId }: FravaerPageProps) {
         record={editRecord}
         onSaved={handleEditSaved}
       />
+
+      {multiSelectEnabled && (
+        <FravaerBatchSheet
+          open={batchOpen}
+          onOpenChange={setBatchOpen}
+          records={selectedRecords}
+          onFinished={handleBatchFinished}
+        />
+      )}
 
       {loading && (
         <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[oklch(1_0_0/0.4)] dark:bg-[oklch(0.1_0_0/0.5)]">
@@ -923,12 +1050,24 @@ function MoreSubjectsLabel({ count }: { count: number }) {
 function MissingReasonsBanner({
   records,
   onEdit,
+  selectable,
+  selectedKeys,
+  onToggle,
+  onToggleAll,
 }: {
   records: FravaerRecord[];
   onEdit: (r: FravaerRecord) => void;
+  /** Row checkboxes + "Vælg alle" (several editable registrations, kill switch off). */
+  selectable: boolean;
+  selectedKeys: Set<string>;
+  onToggle: (r: FravaerRecord) => void;
+  onToggleAll: (all: boolean) => void;
 }) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
+  const editable = records.filter(r => !!r.editUrl);
+  const selectedCount = editable.filter(r => selectedKeys.has(absenceRecordKey(r))).length;
+  const allSelected = selectable && editable.length > 0 && selectedCount === editable.length;
   const sorted = [...records].sort((a, b) => {
     if (a.dateISO && b.dateISO && a.dateISO !== b.dateISO) return b.dateISO.localeCompare(a.dateISO);
     if (a.dateISO && !b.dateISO) return -1;
@@ -953,25 +1092,52 @@ function MissingReasonsBanner({
             </p>
             <p className="text-sm text-muted-foreground">{t('fravaerPage.requiresAction')}</p>
           </div>
+          {selectable && (
+            <label className="inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-medium text-foreground transition-colors hover:bg-[oklch(0.96_0.01_50)] dark:hover:bg-[oklch(0.20_0.01_50)]">
+              <Checkbox
+                checked={allSelected ? true : selectedCount > 0 ? 'indeterminate' : false}
+                onCheckedChange={() => {
+                  const selectAll = !allSelected;
+                  onToggleAll(selectAll);
+                  if (selectAll) setExpanded(true);
+                }}
+                aria-label={allSelected ? t('fravaerBatch.deselectAll') : t('fravaerBatch.selectAll')}
+              />
+              {t('fravaerBatch.selectAll')}
+            </label>
+          )}
         </div>
 
         <div className="border-t border-[oklch(0.90_0.04_50)] px-3 pb-2.5 dark:border-[oklch(0.25_0.03_50)]">
           {preview.map((record, i) => {
             const hue = record.hold ? getHoldHue(record.hold) : 200;
             const holdName = record.hold ? getHoldDisplayName(record.hold) : '';
+            const canSelect = selectable && !!record.editUrl;
+            const isSelected = canSelect && selectedKeys.has(absenceRecordKey(record));
+            const dateLabel = formatFullDate(record.dateISO, record.date || record.uge);
             return (
               <div
                 key={`${record.absid}-${i}`}
-                className="flex items-center justify-between gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-[oklch(0.96_0.01_50)] dark:hover:bg-[oklch(0.20_0.01_50)]"
+                className={cn(
+                  'flex items-center justify-between gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-[oklch(0.96_0.01_50)] dark:hover:bg-[oklch(0.20_0.01_50)]',
+                  isSelected && 'bg-[oklch(0.96_0.02_265)] dark:bg-[oklch(0.22_0.02_265)]',
+                )}
               >
                 <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                  {canSelect && (
+                    <Checkbox
+                      checked={isSelected}
+                      onCheckedChange={() => onToggle(record)}
+                      aria-label={t('fravaerBatch.selectRow', { label: `${dateLabel}${record.module ? `, ${record.module}` : ''}` })}
+                    />
+                  )}
                   <span
                     className="size-2.5 shrink-0 rounded-full"
                     style={{ background: `oklch(0.65 0.16 ${hue})` }}
                   />
                   <div className="min-w-0">
                     <span className="text-sm font-medium text-foreground">
-                      {formatFullDate(record.dateISO, record.date || record.uge)}
+                      {dateLabel}
                     </span>
                     <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                       {holdName && <span className="font-medium">{holdName}</span>}
@@ -1138,14 +1304,43 @@ function DetailCell({ label, value, detail }: { label: string; value: string; de
   );
 }
 
-function WarningsSection({ warnings }: { warnings: FravaerWarning[] }) {
+function WarningsSection({
+  warnings,
+  onlyCurrent,
+  busy,
+  disabled,
+  onToggleOnlyCurrent,
+}: {
+  warnings: FravaerWarning[];
+  onlyCurrent: FravaerViewToggle | null;
+  busy: boolean;
+  disabled: boolean;
+  onToggleOnlyCurrent: () => void;
+}) {
   const { t } = useTranslation();
   return (
     <section className="mb-8 space-y-2 animate-[bl-fade-in_350ms_var(--ease-out)_150ms_both]">
-      <h2 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.05em] text-muted-foreground">
-        <Info size={13} />
-        {t('fravaerPage.notes')}
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.05em] text-muted-foreground">
+          <Info size={13} />
+          {t('fravaerPage.notes')}
+        </h2>
+        {onlyCurrent && (
+          <ViewTogglePill
+            label={t('fravaerView.onlyCurrent')}
+            hint={t('fravaerView.onlyCurrentHint')}
+            toggle={onlyCurrent}
+            busy={busy}
+            disabled={disabled}
+            onToggle={onToggleOnlyCurrent}
+          />
+        )}
+      </div>
+      {warnings.length === 0 && (
+        <p className="rounded-xl border border-dashed border-border px-5 py-3.5 text-sm text-muted-foreground">
+          {onlyCurrent?.checked ? t('fravaerView.noNotesThisYear') : t('fravaerView.noNotes')}
+        </p>
+      )}
       {warnings.map((w, i) => (
         <div key={i} className="rounded-xl border border-border bg-card px-5 py-3.5">
           <div className="flex flex-wrap items-center gap-2">
@@ -1339,6 +1534,228 @@ function RecordCard({
             )}
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Lectio's own view options ──────────────────────────────────────────
+
+function ViewTogglePill({
+  label,
+  hint,
+  toggle,
+  busy,
+  disabled,
+  onToggle,
+}: {
+  label: string;
+  hint: string;
+  toggle: FravaerViewToggle;
+  busy: boolean;
+  disabled: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={toggle.checked}
+      disabled={disabled}
+      title={hint}
+      className={cn(
+        'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-medium transition-[background-color,transform] duration-150 active:scale-[0.97] disabled:opacity-70',
+        toggle.checked
+          ? 'border-primary/30 bg-primary/10 text-foreground'
+          : 'border-dashed border-border text-muted-foreground hover:bg-accent hover:text-foreground',
+      )}
+      onClick={onToggle}
+    >
+      {busy
+        ? <Loader2 size={14} className="animate-spin" />
+        : toggle.checked ? <Check size={14} /> : null}
+      {label}
+    </button>
+  );
+}
+
+function ViewErrorBanner({ onDismiss }: { onDismiss: () => void }) {
+  const { t } = useTranslation();
+  const openInLectio = () => {
+    // Lectio's own Oversigt page, without the redesign (the usual escape hatch).
+    const path = window.location.pathname.replace(/fravaerelev_fravaersaarsager/i, 'fravaerelev');
+    armBypass();
+    window.location.href = new URL(path + window.location.search, window.location.origin).href;
+  };
+  return (
+    <div
+      role="alert"
+      className="mb-6 flex flex-wrap items-center gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3"
+    >
+      <AlertTriangle size={16} className="shrink-0 text-destructive" />
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-semibold text-foreground">{t('fravaerView.switchError')}</p>
+        <p className="text-sm text-muted-foreground">{t('fravaerView.switchErrorBody')}</p>
+      </div>
+      <button
+        type="button"
+        className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+        onClick={openInLectio}
+      >
+        <ExternalLink size={13} />
+        {t('fravaerView.openInLectio')}
+      </button>
+      <button
+        type="button"
+        className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        onClick={onDismiss}
+        aria-label={t('fravaerView.dismiss')}
+      >
+        <X size={15} />
+      </button>
+    </div>
+  );
+}
+
+// ── Uge for uge ────────────────────────────────────────────────────────
+
+const DOT_CLASS: Record<FravaerDot, string> = {
+  none: 'border border-border/80 bg-transparent',
+  present: 'bg-[oklch(0.78_0.12_145)] dark:bg-[oklch(0.60_0.12_145)]',
+  partial: 'bg-[oklch(0.80_0.15_80)] dark:bg-[oklch(0.70_0.14_80)]',
+  absent: 'bg-[oklch(0.62_0.2_25)] dark:bg-[oklch(0.62_0.18_25)]',
+};
+
+function dayTitle(day: FravaerWeek['days'][number], noLessons: string): string {
+  if (day.lessons.length === 0) return day.date ? `${day.date}\n${noLessons}` : noLessons;
+  const lines = day.lessons.map(l => `${l.time} ${l.hold} · ${formatNumber(l.pct)} %${l.note ? ` · ${l.note}` : ''}`);
+  return [day.date, ...lines].filter(Boolean).join('\n');
+}
+
+function WeeksSection({
+  weeks,
+  allWeeks,
+  busy,
+  disabled,
+  onToggleAll,
+}: {
+  weeks: FravaerWeek[];
+  allWeeks: FravaerViewToggle | null;
+  busy: boolean;
+  disabled: boolean;
+  onToggleAll: () => void;
+}) {
+  const { t } = useTranslation();
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const letters = t('fravaerView.weekdayLetters').split(' ');
+
+  // Newest week last, like Lectio: start scrolled to it.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollLeft = el.scrollWidth;
+  }, [weeks.length]);
+
+  return (
+    <section className="mb-8 space-y-3 animate-[bl-fade-in_350ms_var(--ease-out)_120ms_both]">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-xs font-semibold uppercase tracking-[0.05em] text-muted-foreground">
+          {t('fravaerView.weeksTitle')}
+        </h2>
+        {allWeeks && (
+          <ViewTogglePill
+            label={t('fravaerView.allWeeks')}
+            hint={t('fravaerView.allWeeksHint')}
+            toggle={allWeeks}
+            busy={busy}
+            disabled={disabled}
+            onToggle={onToggleAll}
+          />
+        )}
+      </div>
+
+      <div className="rounded-xl border border-border bg-card p-4">
+        <div ref={scrollRef} className="flex gap-4 overflow-x-auto pb-1">
+          {weeks.map((week, wi) => (
+            <div key={`${week.label}-${wi}`} className="shrink-0">
+              <div className="mb-1.5 text-xs font-semibold tabular-nums text-muted-foreground">{week.label}</div>
+              <div className="flex gap-1">
+                {week.days.map((day, di) => (
+                  <div
+                    key={di}
+                    className="flex flex-col items-center gap-1"
+                    title={dayTitle(day, t('fravaerView.noLessons'))}
+                  >
+                    <span className="text-[0.65rem] font-medium uppercase text-muted-foreground/70">{letters[di] ?? ''}</span>
+                    {day.dots.map((dot, i) => (
+                      <span key={i} className={cn('size-2.5 rounded-full', DOT_CLASS[dot])} />
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border/60 pt-3 text-xs text-muted-foreground">
+          {(['present', 'partial', 'absent', 'none'] as const).map(dot => (
+            <span key={dot} className="inline-flex items-center gap-1.5">
+              <span className={cn('size-2.5 rounded-full', DOT_CLASS[dot])} />
+              {t(DOT_LEGEND_KEYS[dot])}
+            </span>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+const DOT_LEGEND_KEYS = {
+  present: 'fravaerView.legendPresent',
+  partial: 'fravaerView.legendPartial',
+  absent: 'fravaerView.legendAbsent',
+  none: 'fravaerView.legendNone',
+} as const;
+
+// ── Selection bar ──────────────────────────────────────────────────────
+
+function SelectionBar({
+  count,
+  onGiveCause,
+  onClear,
+}: {
+  count: number;
+  onGiveCause: () => void;
+  onClear: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="pointer-events-none sticky bottom-4 z-30 mt-4 flex justify-center">
+      <div
+        role="region"
+        aria-label={t('fravaerBatch.barLabel')}
+        className="pointer-events-auto flex items-center gap-1 rounded-full border border-border bg-popover py-1.5 pl-4 pr-1.5 shadow-lg animate-[bl-fade-in_200ms_var(--ease-out)_both]"
+      >
+        <span aria-live="polite" className="text-sm font-semibold tabular-nums text-foreground">
+          {t('fravaerBatch.selectedCount', { n: String(count) })}
+        </span>
+        <span className="px-1 text-muted-foreground" aria-hidden="true">&middot;</span>
+        <button
+          type="button"
+          className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-sm font-semibold text-primary-foreground transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.97]"
+          onClick={onGiveCause}
+        >
+          <Edit3 size={13} />
+          {t('fravaerBatch.giveCause')}
+        </button>
+        <button
+          type="button"
+          className="inline-flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          onClick={onClear}
+          aria-label={t('fravaerBatch.clearSelection')}
+          title={t('fravaerBatch.clearSelection')}
+        >
+          <X size={15} />
+        </button>
       </div>
     </div>
   );
