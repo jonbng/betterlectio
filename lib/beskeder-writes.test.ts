@@ -8,6 +8,8 @@ import {
   addRecipient,
   attachFile,
   recheckPending,
+  removeAttachment,
+  removeRecipient,
   sendNewMessage,
   sendReply,
   type WriteContext,
@@ -107,6 +109,79 @@ describe('attach (6.4)', () => {
   test('grid did not grow → failed (the send must stop)', async () => {
     const h = setup(() => composeHtml());
     expect((await attachFile(h.ctx, h.doc(composeHtml()), new File(['x'], 'a.png'), DRAFT)).kind).toBe('failed');
+  });
+});
+
+/** A Lectio stub that keeps the compose state and removes whatever row number DEL$<n> names. */
+function rowStub(state: { recipients: string[]; attachments: string[] }) {
+  return (target: string, fields: Record<string, string>) => {
+    const m = /^DEL\$(\d+)$/.exec(fields.__EVENTARGUMENT ?? '');
+    if (m && target.endsWith('ThreadRecipientsGV')) state.recipients = state.recipients.filter((_, i) => i !== Number(m[1]));
+    if (m && target.endsWith('AttachmentsGV')) state.attachments = state.attachments.filter((_, i) => i !== Number(m[1]));
+    return composeHtml({ recipients: state.recipients, attachments: state.attachments });
+  };
+}
+
+describe('remove recipient (6.3): DEL$<row> is a row number, not a person', () => {
+  test('two quick removals remove exactly the two people clicked', async () => {
+    const state = { recipients: ['Anna', 'Bo', 'Carl'], attachments: [] as string[] };
+    const h = setup(rowStub(state));
+    const start = h.doc(composeHtml({ recipients: state.recipients }));
+    // Both ✕ clicks happen on the same on-screen doc; the second write runs against Lectio's newer answer.
+    const r1 = await removeRecipient(h.ctx, start, { name: 'Anna', contextId: null }, DRAFT);
+    expect(r1.kind).toBe('ok');
+    if (r1.kind !== 'ok') return;
+    const r2 = await removeRecipient(h.ctx, r1.doc, { name: 'Bo', contextId: null }, DRAFT);
+    expect(r2.kind).toBe('ok');
+    expect(state.recipients).toEqual(['Carl']);
+    expect(h.posts.map((p) => p.__EVENTARGUMENT)).toEqual(['DEL$0', 'DEL$0']);
+    expect(h.posts[0][`${N}$MessagesGV$ctl02$EditModeHeaderTitleTB$tb`]).toBe('Fravær');
+  });
+
+  test('already gone: nothing is posted', async () => {
+    const h = setup(() => { throw new Error('must not post'); });
+    const res = await removeRecipient(h.ctx, h.doc(composeHtml({ recipients: ['Bo', 'Carl'] })), { name: 'Anna', contextId: null }, DRAFT);
+    expect(res.kind).toBe('ok');
+    expect(h.posts).toHaveLength(0);
+  });
+
+  test('Lectio removed someone else → failed, even though the list shrank', async () => {
+    const h = setup(() => composeHtml({ recipients: ['Anna', 'Bo'] }));
+    const res = await removeRecipient(h.ctx, h.doc(composeHtml({ recipients: ['Anna', 'Bo', 'Carl'] })), { name: 'Anna', contextId: null }, DRAFT);
+    expect(res.kind).toBe('failed');
+  });
+
+  test('answer is not compose → failed', async () => {
+    const h = setup(() => listHtml());
+    const res = await removeRecipient(h.ctx, h.doc(composeHtml({ recipients: ['Anna'] })), { name: 'Anna', contextId: null }, DRAFT);
+    expect(res.kind).toBe('failed');
+  });
+});
+
+describe('remove attachment (6.5): looked up by file name at run time', () => {
+  test('two quick removals remove exactly the two files clicked', async () => {
+    const state = { recipients: ['Anna'], attachments: ['a.pdf', 'b.pdf', 'c.pdf'] };
+    const h = setup(rowStub(state));
+    const start = h.doc(composeHtml(state));
+    const r1 = await removeAttachment(h.ctx, start, 'a.pdf', DRAFT);
+    expect(r1.kind).toBe('ok');
+    if (r1.kind !== 'ok') return;
+    const r2 = await removeAttachment(h.ctx, r1.doc, 'b.pdf', DRAFT);
+    expect(r2.kind).toBe('ok');
+    expect(state.attachments).toEqual(['c.pdf']);
+  });
+
+  test('already gone: nothing is posted', async () => {
+    const h = setup(() => { throw new Error('must not post'); });
+    const res = await removeAttachment(h.ctx, h.doc(composeHtml({ attachments: ['b.pdf'] })), 'a.pdf', null);
+    expect(res.kind).toBe('ok');
+    expect(h.posts).toHaveLength(0);
+  });
+
+  test('Lectio removed another file → failed', async () => {
+    const h = setup(() => composeHtml({ attachments: ['a.pdf', 'b.pdf'] }));
+    const res = await removeAttachment(h.ctx, h.doc(composeHtml({ attachments: ['a.pdf', 'b.pdf', 'c.pdf'] })), 'a.pdf', null);
+    expect(res.kind).toBe('failed');
   });
 });
 

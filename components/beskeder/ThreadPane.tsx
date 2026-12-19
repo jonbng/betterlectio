@@ -26,7 +26,7 @@ import { getCachedProfile, getLoggedInUserId } from '@/lib/profile-cache';
 import { pinsKey, togglePin, usePins } from '@/lib/beskeder-pins';
 import { insertTemplateBody } from '@/lib/message-templates-schema';
 import { readThreadActions, readThreadGroups, readAttachments } from '@/lib/beskeder-views';
-import { readWritingRow, type Postback } from '@/lib/beskeder-form';
+import { isThreadDoc, readWritingRow, type Postback } from '@/lib/beskeder-form';
 import { tabSendGate } from '@/lib/beskeder-outbox';
 import {
   attachFile,
@@ -238,7 +238,9 @@ function ThreadView({
   const [actionBusy, setActionBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [removingName, setRemovingName] = useState<string | null>(null);
+  /** Files with a removal queued or in flight. */
+  const [removingNames, setRemovingNames] = useState<ReadonlySet<string>>(() => new Set());
+  const removingRef = useRef(new Set<string>());
   const [refreshing, setRefreshing] = useState(false);
   const [editing, setEditing] = useState<{
     target: string;
@@ -315,12 +317,20 @@ function ThreadView({
 
   const removeAttached = useCallback((file: { name: string; remove: Postback | null }) => {
     if (!file.remove) return;
-    setRemovingName(file.name);
+    const name = file.name;
+    if (removingRef.current.has(name)) return;
+    removingRef.current.add(name);
+    setRemovingNames(new Set(removingRef.current));
     void runWrite(async (current) => {
-      const res = await removeAttachment(ctx, current, file.remove!, null);
-      setRemovingName(null);
+      // By file name against `current`: Lectio's DEL$<row> shifts when an earlier removal lands.
+      const res = await removeAttachment(ctx, current, name, null);
+      removingRef.current.delete(name);
+      setRemovingNames(new Set(removingRef.current));
       if (res.kind === 'ok') setDoc({ ...res.doc, url: current.url });
-      else setNotice({ kind: 'error', text: t('beskeder.errors.removeAttachment') });
+      else {
+        if (res.kind === 'failed' && res.doc && isThreadDoc(res.doc.doc)) setDoc({ ...res.doc, url: current.url });
+        setNotice({ kind: 'error', text: t('beskeder.errors.removeAttachment') });
+      }
     });
   }, [runWrite, ctx, setDoc, t]);
 
@@ -938,7 +948,7 @@ function ThreadView({
           <div className={cn(editing && 'hidden')}>
             <DraftRestoredNotice draft={replyDraft} className="mb-2" />
             {noticeView}
-            <AttachmentTray className="mb-2" attached={attached} queue={queue} onRemoveAttached={removeAttached} removingName={removingName} />
+            <AttachmentTray className="mb-2" attached={attached} queue={queue} onRemoveAttached={removeAttached} removingNames={removingNames} />
             <div
               className={cn('overflow-hidden rounded-2xl border border-border bg-background transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/20', sending && 'pointer-events-none')}
               aria-busy={sending}

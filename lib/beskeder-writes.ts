@@ -9,21 +9,21 @@
 
 import {
   attachmentAdded,
-  attachmentNames,
   checkComposeForm,
   checkReplyForm,
   classifySendAnswer,
   readNoReplyCheckbox,
   readWritingRow,
   recipientAdded,
-  recipientRowCount,
   replyRowOpened,
   replyThreadPostback,
   fieldNameBySuffix,
   postbackBySuffix,
+  isComposeDoc,
   isThreadDoc,
   type Postback,
 } from './beskeder-form';
+import { readAttachments, readComposeRecipients, type AttachmentView } from './beskeder-views';
 import {
   BeskederSessionLostError,
   isOutcomeUnknownError,
@@ -135,15 +135,45 @@ export async function addRecipient(
   }
 }
 
+/** Who the student clicked ✕ on. `contextId` is the doc's own id for the row (null when Lectio gives none). */
+export interface RecipientRef {
+  name: string;
+  contextId: string | null;
+}
+
+function foldName(name: string): string {
+  return name.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+function recipientMatches(doc: Document, who: RecipientRef) {
+  const want = foldName(who.name);
+  return readComposeRecipients(doc).filter((r) => (who.contextId ? r.contextId === who.contextId : !r.contextId && foldName(r.name) === want));
+}
+
+/**
+ * Lectio's remove postback names a row number (DEL$<row>), not a person, and
+ * earlier queued writes may have shifted the rows since the student clicked.
+ * So the postback is looked up in the doc we are about to post, by who it is.
+ * Not there any more: nothing is posted. The answer must have lost exactly
+ * that recipient and nobody else.
+ */
 export async function removeRecipient(
   ctx: WriteContext,
   loaded: LoadedDoc,
-  remove: Postback,
+  who: RecipientRef,
   draft: ComposeDraftFields,
 ): Promise<StepResult> {
+  const before = recipientMatches(loaded.doc, who);
+  if (before.length === 0) return { kind: 'ok', doc: loaded };
+  const remove = before[0].remove;
+  if (!remove) return { kind: 'unexpected', missing: ['ThreadRecipientsGV_DEL'] };
+  const totalBefore = readComposeRecipients(loaded.doc).length;
   try {
     const next = await ctx.session.act(loaded, remove.target, remove.arg, composeKeepFields(loaded.doc, draft));
-    return recipientRowCount(next.doc) < recipientRowCount(loaded.doc) ? { kind: 'ok', doc: next } : { kind: 'failed', doc: next };
+    const ok = isComposeDoc(next.doc)
+      && readComposeRecipients(next.doc).length === totalBefore - 1
+      && recipientMatches(next.doc, who).length === before.length - 1;
+    return ok ? { kind: 'ok', doc: next } : { kind: 'failed', doc: next };
   } catch (err) {
     return stepError(err);
   }
@@ -180,15 +210,33 @@ export async function attachFile(
   }
 }
 
+function writingRowAttachments(doc: Document): AttachmentView[] {
+  const row = readWritingRow(doc);
+  return readAttachments(row?.row ?? doc);
+}
+
+function attachmentMatches(doc: Document, fileName: string): AttachmentView[] {
+  const want = foldName(fileName);
+  return writingRowAttachments(doc).filter((a) => foldName(a.name) === want);
+}
+
+/** Same rule as removeRecipient: the DEL$<row> postback is looked up at run time, by file name. */
 export async function removeAttachment(
   ctx: WriteContext,
   loaded: LoadedDoc,
-  remove: Postback,
+  fileName: string,
   draft: ComposeDraftFields | null,
 ): Promise<StepResult> {
+  const before = attachmentMatches(loaded.doc, fileName);
+  if (before.length === 0) return { kind: 'ok', doc: loaded };
+  const remove = before[0].remove;
+  if (!remove) return { kind: 'unexpected', missing: ['AttachmentsGV_DEL'] };
+  const totalBefore = writingRowAttachments(loaded.doc).length;
   try {
     const next = await ctx.session.act(loaded, remove.target, remove.arg, draft ? composeKeepFields(loaded.doc, draft) : {});
-    return attachmentNames(next.doc).length < attachmentNames(loaded.doc).length ? { kind: 'ok', doc: next } : { kind: 'failed', doc: next };
+    const ok = writingRowAttachments(next.doc).length === totalBefore - 1
+      && attachmentMatches(next.doc, fileName).length === before.length - 1;
+    return ok ? { kind: 'ok', doc: next } : { kind: 'failed', doc: next };
   } catch (err) {
     return stepError(err);
   }

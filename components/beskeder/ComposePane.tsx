@@ -23,7 +23,7 @@ import {
   type Kladde,
   type SavedRecipient,
 } from '@/lib/beskeder-local';
-import { checkComposeForm } from '@/lib/beskeder-form';
+import { checkComposeForm, isComposeDoc } from '@/lib/beskeder-form';
 import { readComposeView, type AttachmentView } from '@/lib/beskeder-views';
 import { tabSendGate } from '@/lib/beskeder-outbox';
 import {
@@ -34,6 +34,7 @@ import {
   removeRecipient,
   sendNewMessage,
   type ComposeDraftFields,
+  type RecipientRef,
   type WriteContext,
 } from '@/lib/beskeder-writes';
 import { trackFormUnexpected } from '@/lib/beskeder-telemetry';
@@ -158,8 +159,11 @@ function ComposeView({
   const [sendAnywayArmed, setSendAnywayArmed] = useState(false);
   const [confirmAudience, setConfirmAudience] = useState<string | null>(null);
   const [pending, setPending] = useState<SavedRecipient[]>([]);
-  const [removing, setRemoving] = useState<string | null>(null);
-  const [removingFile, setRemovingFile] = useState<string | null>(null);
+  /** Rows with a removal queued or in flight (several can be queued; each is resolved by identity at run time). */
+  const [removing, setRemoving] = useState<ReadonlySet<string>>(() => new Set());
+  const [removingFiles, setRemovingFiles] = useState<ReadonlySet<string>>(() => new Set());
+  const removingRef = useRef(new Set<string>());
+  const removingFilesRef = useRef(new Set<string>());
   const [kladdeId] = useState(() => kladde?.id ?? newKladdeId());
   const subjectRef = useRef(subject);
   subjectRef.current = subject;
@@ -231,8 +235,8 @@ function ComposeView({
         name: r.name,
         kind,
         contextId,
-        removing: removing === (contextId || r.name),
-        onRemove: r.remove ? () => onRemoveRecipient(r.name, contextId, r.remove!) : undefined,
+        removing: removing.has(r.contextId || r.name),
+        onRemove: r.remove ? () => onRemoveRecipient({ name: r.name, contextId: r.contextId }) : undefined,
       };
     });
     for (const p of pending) out.push({ key: `pending-${p.key}`, name: p.title, kind: p.kind, contextId: p.key, pending: true });
@@ -260,14 +264,22 @@ function ComposeView({
     });
   }, [formCheck.ok, chips, runWrite, ctx, draftFields, setDoc, schoolId, t]);
 
-  function onRemoveRecipient(name: string, contextId: string | null, remove: { target: string; arg: string }) {
-    setRemoving(contextId || name);
+  function onRemoveRecipient(who: RecipientRef) {
+    const key = who.contextId || who.name;
+    if (removingRef.current.has(key)) return;
+    removingRef.current.add(key);
+    setRemoving(new Set(removingRef.current));
     void runWrite(async (current) => {
-      const res = await removeRecipient(ctx, current, remove, draftFields());
-      setRemoving(null);
-      if (res.kind === 'ok') setDoc(res.doc);
-      else if (res.kind === 'session_lost') setNotice({ kind: 'session' });
-      else setNotice({ kind: 'error', text: t('beskeder.v3.removeFailed', { name }) });
+      // Resolved against `current`, not the doc on screen when ✕ was clicked:
+      // Lectio's DEL$<row> points at a row number, and earlier writes shift rows.
+      const res = await removeRecipient(ctx, current, who, draftFields());
+      removingRef.current.delete(key);
+      setRemoving(new Set(removingRef.current));
+      if (res.kind === 'ok') { setDoc(res.doc); return; }
+      // Show what Lectio actually holds now (the list may differ from what we expected).
+      if (res.kind === 'failed' && res.doc && isComposeDoc(res.doc.doc)) setDoc(res.doc);
+      if (res.kind === 'session_lost') setNotice({ kind: 'session' });
+      else setNotice({ kind: 'error', text: t('beskeder.v3.removeFailed', { name: who.name }) });
     });
   }
 
@@ -300,12 +312,20 @@ function ComposeView({
   const dragging = useFileDrop(paneRef, queue.add, canAttach);
   const removeAttached = useCallback((file: AttachmentView) => {
     if (!file.remove) return;
-    setRemovingFile(file.name);
+    const name = file.name;
+    if (removingFilesRef.current.has(name)) return;
+    removingFilesRef.current.add(name);
+    setRemovingFiles(new Set(removingFilesRef.current));
     void runWrite(async (current) => {
-      const res = await removeAttachment(ctx, current, file.remove!, draftFields());
-      setRemovingFile(null);
+      // By file name against `current` (DEL$<row> shifts when an earlier removal lands).
+      const res = await removeAttachment(ctx, current, name, draftFields());
+      removingFilesRef.current.delete(name);
+      setRemovingFiles(new Set(removingFilesRef.current));
       if (res.kind === 'ok') setDoc(res.doc);
-      else setNotice({ kind: 'error', text: t('beskeder.errors.removeAttachment') });
+      else {
+        if (res.kind === 'failed' && res.doc && isComposeDoc(res.doc.doc)) setDoc(res.doc);
+        setNotice({ kind: 'error', text: t('beskeder.errors.removeAttachment') });
+      }
     });
   }, [runWrite, ctx, draftFields, setDoc, t]);
 
@@ -545,7 +565,7 @@ function ComposeView({
             {missing === 'body' && <p className="mt-1.5 text-base text-destructive">{missingText}</p>}
           </div>
 
-          <AttachmentTray attached={view.attachments} queue={queue} onRemoveAttached={removeAttached} removingName={removingFile} />
+          <AttachmentTray attached={view.attachments} queue={queue} onRemoveAttached={removeAttached} removingNames={removingFiles} />
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-4">
             <div className="inline-flex items-center gap-2">

@@ -93,13 +93,14 @@ export function AttachmentTray({
   attached,
   queue,
   onRemoveAttached,
-  removingName,
+  removingNames,
   className,
 }: {
   attached: AttachmentView[];
   queue: AttachmentQueue;
   onRemoveAttached: (file: AttachmentView) => void;
-  removingName?: string | null;
+  /** Files with a removal queued or in flight. */
+  removingNames?: ReadonlySet<string>;
   className?: string;
 }) {
   const { t } = useTranslation();
@@ -113,7 +114,7 @@ export function AttachmentTray({
             key={`a-${file.name}`}
             name={file.name}
             preview={queue.previewFor(file.name)}
-            busy={removingName === file.name}
+            busy={!!removingNames?.has(file.name)}
             onRemove={file.remove ? () => onRemoveAttached(file) : undefined}
             removeLabel={t('beskeder.v3.removeFile', { name: file.name })}
           />
