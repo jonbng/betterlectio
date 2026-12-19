@@ -33,7 +33,9 @@ import {
 import { parseBeskederFromDOM } from "@/lib/beskeder-parser";
 import { BeskederApp } from "@/components/beskeder/BeskederApp";
 import { clearLegacyComposeKeys } from "@/lib/beskeder-compose-nav";
-import { consumeNativeOnce } from "@/lib/beskeder-route";
+import { continueNativeFlow, leaveNativeFlow } from "@/lib/beskeder-route";
+import { beskederNativeDecision } from "@/lib/beskeder-native-state";
+import { resolveFormAction } from "@/lib/beskeder-form";
 import { readMessagesDomState, readPostbackMarker, shouldRedirectMessagesToNewest } from "@/lib/beskeder-navigation";
 import {
   isThreadViewState,
@@ -1825,9 +1827,30 @@ function layoutAfterRender(
               : isComposeState()
                 ? "beskeder-compose"
                 : "beskeder";
-          // "Åbn i Lectio": the redesign is skipped for exactly this one load.
-          if (consumeNativeOnce(window.location.href)) {
+          const beskederState = isThreadViewState() ? "thread" : isComposeState() ? "compose" : "list";
+          // Pages the redesign could only answer with "do it in Lectio"
+          // (send/reply killed, unexpected form) stay native, also on the
+          // answer to every native postback (add recipient, Besvar).
+          const nativeDecision = beskederNativeDecision(
+            document,
+            window.location.href,
+            schoolId,
+            beskederState,
+            isRemoteNative,
+          );
+          // "Åbn i Lectio": native for the rest of that flow (its postbacks too).
+          if (continueNativeFlow(window.location.href, resolveFormAction(document, window.location.href))) {
             fallBackToNative(beskederKey, "user", "user:open_in_lectio");
+            watchNativeFlowExit();
+          } else if (nativeDecision?.kind === "killed") {
+            fallBackRemotely(
+              beskederKey,
+              nativeDecision.key === "beskeder-send"
+                ? getRemoteOverride("beskeder-send")
+                : getRemoteOverride("beskeder-reply"),
+            );
+          } else if (nativeDecision?.kind === "form" && !hasShowAnywayOverride(beskederKey)) {
+            fallBackToNative(beskederKey, "guard", nativeDecision.reason);
           } else {
             safeInject(beskederKey, () => injectBeskederPage(schoolId));
           }
@@ -3705,6 +3728,34 @@ function injectMembersPage(schoolId: string) {
     "[BetterLectio] Members page injected with",
     members.length,
     "members",
+  );
+}
+
+/**
+ * On a native "Åbn i Lectio" page: tell the flow whether the student leaves
+ * through a postback (Lectio's __doPostBack fills __EVENTTARGET; submit
+ * buttons fire "submit") or through a plain navigation, which ends it.
+ */
+function watchNativeFlowExit() {
+  let submitted = false;
+  document.addEventListener(
+    "submit",
+    (event) => {
+      submitted = true;
+      // A handler that cancels the submit (validation) means no postback.
+      setTimeout(() => {
+        if (event.defaultPrevented) submitted = false;
+      }, 0);
+    },
+    true,
+  );
+  window.addEventListener(
+    "pagehide",
+    () => {
+      const target = document.querySelector<HTMLInputElement>('input[name="__EVENTTARGET"]')?.value ?? "";
+      leaveNativeFlow(submitted || target.trim() !== "");
+    },
+    { once: true },
   );
 }
 

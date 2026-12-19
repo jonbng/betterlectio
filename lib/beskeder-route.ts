@@ -80,9 +80,18 @@ export function landingFolder(route: BeskederRoute, autoRedirect: boolean): stri
   return autoRedirect ? NEWEST_FOLDER_ID : null;
 }
 
-// ── "Åbn i Lectio": the redesign skipped for exactly one load ──────────
+// ── "Åbn i Lectio": native Lectio for the rest of that flow ─────────────
+//
+// In native Lectio, adding a recipient, "Besvar", opening a thread from the
+// list and sending are full-page postbacks to the form's action. A one-load
+// flag would mount the redesign again on the postback answer and the student
+// could never finish there. So the flag follows the flow: the armed URL is
+// native, and while a native page is left through a postback, the answer
+// (loaded at that page's form action) is native too. Leaving through a plain
+// GET (a link, our own navigation) or 15 idle minutes ends it.
 
-export const NATIVE_ONCE_KEY = 'bl-native-once';
+export const NATIVE_FLOW_KEY = 'bl-native-once';
+export const NATIVE_FLOW_IDLE_MS = 15 * 60_000;
 
 interface SessionLike {
   getItem(key: string): string | null;
@@ -110,41 +119,86 @@ function comparable(href: string): string {
   }
 }
 
-export function armNativeOnce(url: string, store: SessionLike | null = session()): void {
+function writeFlow(store: SessionLike | null, urls: string[], now: number): void {
   try {
-    store?.setItem(NATIVE_ONCE_KEY, JSON.stringify({ url, at: Date.now() }));
+    store?.setItem(NATIVE_FLOW_KEY, JSON.stringify({ urls: [...new Set(urls.map(comparable))], at: now }));
   } catch {
     // Without storage the native page just shows the redesign again.
   }
 }
 
+export function armNativeFlow(url: string, store: SessionLike | null = session(), now = Date.now()): void {
+  writeFlow(store, [url], now);
+}
+
 /**
- * True (and the flag is cleared) when this load is the one "Åbn i Lectio"
- * asked for. The flag only counts for the same canonical URL within 2 min.
+ * True when this load belongs to a flow the student opened with "Åbn i
+ * Lectio". A match restarts the idle timer and expects the next load at
+ * `formActionHref`, where this native page's postbacks land (see
+ * `leaveNativeFlow`). Anything else clears the flag.
  */
-export function consumeNativeOnce(currentHref: string, store: SessionLike | null = session(), now = Date.now()): boolean {
+export function continueNativeFlow(
+  currentHref: string,
+  formActionHref: string | null,
+  store: SessionLike | null = session(),
+  now = Date.now(),
+): boolean {
   if (!store) return false;
   let raw: string | null = null;
   try {
-    raw = store.getItem(NATIVE_ONCE_KEY);
-    if (raw) store.removeItem(NATIVE_ONCE_KEY);
+    raw = store.getItem(NATIVE_FLOW_KEY);
   } catch {
     return false;
   }
   if (!raw) return false;
+  let match = false;
   try {
-    const parsed = JSON.parse(raw) as { url?: unknown; at?: unknown };
-    if (typeof parsed.url !== 'string' || typeof parsed.at !== 'number') return false;
-    if (now - parsed.at > 120_000 || now < parsed.at) return false;
-    return comparable(parsed.url) === comparable(currentHref);
+    const parsed = JSON.parse(raw) as { urls?: unknown; at?: unknown };
+    const urls = Array.isArray(parsed.urls) ? parsed.urls.filter((u): u is string => typeof u === 'string') : [];
+    const fresh = typeof parsed.at === 'number' && now >= parsed.at && now - parsed.at <= NATIVE_FLOW_IDLE_MS;
+    match = fresh && urls.includes(comparable(currentHref));
   } catch {
-    return false;
+    match = false;
+  }
+  if (match) writeFlow(store, [formActionHref ?? currentHref], now);
+  else clearFlow(store);
+  return match;
+}
+
+/**
+ * A native flow page is being left. Through a postback the flow goes on (the
+ * answer loads at the stored form action); through anything else it ends, so
+ * a GET of the same URL shows the redesign again.
+ */
+export function leaveNativeFlow(viaPostback: boolean, store: SessionLike | null = session(), now = Date.now()): void {
+  if (!store) return;
+  if (!viaPostback) {
+    clearFlow(store);
+    return;
+  }
+  try {
+    const raw = store.getItem(NATIVE_FLOW_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as { urls?: unknown };
+    const urls = Array.isArray(parsed.urls) ? parsed.urls.filter((u): u is string => typeof u === 'string') : [];
+    writeFlow(store, urls, now);
+  } catch {
+    clearFlow(store);
   }
 }
 
-/** Open `url` once in native Lectio (the content script skips the redesign for that load). */
+function clearFlow(store: SessionLike): void {
+  try {
+    store.removeItem(NATIVE_FLOW_KEY);
+  } catch {
+    // Nothing to clean up without storage.
+  }
+}
+
+/** Open `url` in native Lectio; the content script skips the redesign for the rest of that flow. */
 export function openInLectio(url: string): void {
-  armNativeOnce(url);
-  if (comparable(url) === comparable(window.location.href)) window.location.reload();
-  else window.location.href = url;
+  armNativeFlow(url);
+  // A GET even for the current URL: never re-submit the postback that may
+  // have produced this page.
+  window.location.assign(url);
 }

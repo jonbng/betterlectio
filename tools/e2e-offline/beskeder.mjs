@@ -7,7 +7,7 @@
 //   node tools/e2e-offline/beskeder.mjs [scenario|all]
 //
 // Scenarios: new-message, folder, parent-folder, deeplink, layout, send,
-// send-reload, send-timeout, reply, mutated.
+// send-reload, send-timeout, reply, mutated, native-flow.
 //
 // Fixtures are private real Lectio HTML and are never committed. Point the
 // harness at them with env vars (defaults are the owner's local paths):
@@ -451,6 +451,71 @@ scenarios.mutated = async () => {
     const ours = await page.locator('[data-bl-compose-pane]').count();
     check('mutated compose (page load): our compose is not shown (native Lectio instead)', ours === 0);
     check('mutated compose (page load): zero POSTs', mock.posts().length === 0, describeRequests(mock.posts()));
+  });
+};
+
+/** Native Lectio's postback, as Lectio's own __doPostBack would submit it. */
+async function nativePostback(page, target) {
+  await Promise.all([
+    page.waitForNavigation({ timeout: 10000 }).catch(() => {}),
+    page.evaluate((t) => {
+      const form = document.getElementById('aspnetForm');
+      const field = (name) => {
+        let el = form.querySelector(`input[name="${name}"]`);
+        if (!el) { el = document.createElement('input'); el.type = 'hidden'; el.name = name; form.appendChild(el); }
+        return el;
+      };
+      field('__EVENTTARGET').value = t;
+      field('__EVENTARGUMENT').value = '';
+      HTMLFormElement.prototype.submit.call(form);
+    }, target),
+  ]);
+}
+
+/**
+ * "Skriv i Lectio" / "Åbn i Lectio" stay native for the whole flow: the
+ * answer to a native postback (add recipient, Besvar) never mounts the app.
+ */
+scenarios['native-flow'] = async () => {
+  await withPage(1440, async (page, mock) => {
+    await page.goto(`${BASE}?mappeid=-70`);
+    await settle(page);
+    mock.hooks.push(({ method, url }) => (method === 'GET' && url.searchParams.get('type') === 'nybesked' ? { html: composeMutated } : null));
+    await page.locator('[data-bl-thread-list] [data-bl-new-message]').first().click();
+    await page.locator('[data-bl-compose-pane] button', { hasText: /Skriv i Lectio/ }).first().waitFor({ timeout: 8000 }).catch(() => {});
+    await Promise.all([
+      page.waitForNavigation({ timeout: 10000 }).catch(() => {}),
+      page.locator('[data-bl-compose-pane] button', { hasText: /Skriv i Lectio/ }).first().click(),
+    ]);
+    await settle(page);
+    check('native flow: "Skriv i Lectio" shows Lectio\'s compose', (await page.locator('[data-bl-compose-pane]').count()) === 0);
+    mock.reset();
+    // The postback answer is a compose form we could handle: still native.
+    await nativePostback(page, 's$m$Content$Content$MessageThreadCtrl$AddRecipientBtn');
+    await settle(page);
+    check('native flow: add-recipient postback was sent natively', mock.posts().some((r) => /AddRecipientBtn$/.test(r.target || '')), describeRequests(mock.posts()));
+    check('native flow: compose stays native after the postback', (await page.locator('[data-bl-compose-pane]').count()) === 0);
+    check('native flow: no fresh compose GET (recipients kept)', !mock.documentGets().some((r) => /type=nybesked/.test(r.url)), describeRequests(mock.documentGets()));
+  });
+  await withPage(1440, async (page, mock) => {
+    await page.goto(`${BASE}?type=visbesked&id=${THREAD_ID}`);
+    await settle(page);
+    await page.locator('[data-bl-chat-main] button[aria-label="Flere handlinger"]').first().click().catch(() => {});
+    await Promise.all([
+      page.waitForNavigation({ timeout: 10000 }).catch(() => {}),
+      page.locator('[role="menu"] >> text=Åbn i Lectio').first().click().catch(() => {}),
+    ]);
+    await settle(page);
+    check('native flow: "Åbn i Lectio" shows Lectio\'s thread', (await page.locator('[data-bl-reply-composer]').count()) === 0);
+    mock.reset();
+    mock.hooks.push(({ method, target }) => (method === 'POST' && /ReplyThreadBtn$/.test(target) ? { html: fx.thread } : null));
+    await nativePostback(page, 's$m$Content$Content$MessageThreadCtrl$ReplyThreadBtn');
+    await settle(page);
+    check('native flow: Besvar postback answer stays native', (await page.locator('[data-bl-chat-main]').count()) === 0, describeRequests(mock.requests));
+    // Leaving the flow with a GET brings the redesign back.
+    await page.goto(`${BASE}?mappeid=-70`);
+    await settle(page);
+    check('native flow: a folder GET ends the flow', (await page.locator('[data-bl-thread-list]').count()) > 0);
   });
 };
 

@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import {
-  NATIVE_ONCE_KEY,
-  armNativeOnce,
-  consumeNativeOnce,
+  NATIVE_FLOW_IDLE_MS,
+  NATIVE_FLOW_KEY,
+  armNativeFlow,
+  continueNativeFlow,
+  leaveNativeFlow,
   landingFolder,
   routeFromUrl,
   routeUrl,
@@ -48,24 +50,57 @@ describe('canonical URL ↔ state', () => {
   });
 });
 
-describe('bl-native-once', () => {
+describe('bl-native-once (native flow)', () => {
   function store() {
     const data = new Map<string, string>();
     return { data, getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => { data.set(k, v); }, removeItem: (k: string) => { data.delete(k); } };
   }
-  test('counts once, for the same canonical URL only', () => {
+  const T0 = 1_000_000;
+  test("every postback answer stays native (it loads at the page's form action)", () => {
     const s = store();
-    armNativeOnce(`${B}?type=visbesked&id=5`, s);
-    expect(consumeNativeOnce(`${B}?id=5&type=visbesked`, s)).toBe(true);
-    expect(consumeNativeOnce(`${B}?id=5&type=visbesked`, s)).toBe(false);
-    armNativeOnce(`${B}?type=visbesked&id=5`, s);
-    expect(consumeNativeOnce(`${B}?mappeid=-70`, s)).toBe(false);
-    expect(s.data.has(NATIVE_ONCE_KEY)).toBe(false);
+    armNativeFlow(`${B}?type=nybesked&sendids=T1`, s, T0);
+    // The armed GET, canonical URL compare.
+    expect(continueNativeFlow(`${B}?sendids=T1&type=nybesked`, `${B}?mappeid=-70`, s, T0 + 1000)).toBe(true);
+    // Add recipient: a postback to the form action.
+    leaveNativeFlow(true, s, T0 + 2000);
+    expect(continueNativeFlow(`${B}?mappeid=-70`, `${B}?mappeid=-70`, s, T0 + 3000)).toBe(true);
+    leaveNativeFlow(true, s, T0 + 4000);
+    expect(continueNativeFlow(`${B}?mappeid=-70`, `${B}?mappeid=-70`, s, T0 + 5000)).toBe(true);
   });
-  test('expires after two minutes', () => {
+  test('leaving through a plain GET ends the flow, even to the form action URL', () => {
     const s = store();
-    armNativeOnce(B, s);
-    expect(consumeNativeOnce(B, s, Date.now() + 121_000)).toBe(false);
+    armNativeFlow(`${B}?type=visbesked&id=5`, s, T0);
+    expect(continueNativeFlow(`${B}?type=visbesked&id=5`, `${B}?mappeid=-70`, s, T0 + 1000)).toBe(true);
+    leaveNativeFlow(false, s, T0 + 2000);
+    expect(s.data.has(NATIVE_FLOW_KEY)).toBe(false);
+    expect(continueNativeFlow(`${B}?mappeid=-70`, null, s, T0 + 3000)).toBe(false);
+  });
+  test('a load at another URL ends the flow', () => {
+    const s = store();
+    armNativeFlow(`${B}?type=visbesked&id=5`, s, T0);
+    expect(continueNativeFlow(`${B}?mappeid=-80`, null, s, T0 + 1000)).toBe(false);
+    expect(s.data.has(NATIVE_FLOW_KEY)).toBe(false);
+    expect(continueNativeFlow(`${B}?type=visbesked&id=5`, null, s, T0 + 2000)).toBe(false);
+  });
+  test('ends after the idle window; every step restarts it', () => {
+    const s = store();
+    armNativeFlow(B, s, T0);
+    expect(continueNativeFlow(B, B, s, T0 + NATIVE_FLOW_IDLE_MS - 1)).toBe(true);
+    leaveNativeFlow(true, s, T0 + 2 * NATIVE_FLOW_IDLE_MS - 2);
+    expect(continueNativeFlow(B, B, s, T0 + 3 * NATIVE_FLOW_IDLE_MS - 3)).toBe(true);
+    expect(continueNativeFlow(B, B, s, T0 + 5 * NATIVE_FLOW_IDLE_MS)).toBe(false);
+    expect(s.data.has(NATIVE_FLOW_KEY)).toBe(false);
+  });
+  test('nothing armed, garbage, old format or no storage: not native', () => {
+    const s = store();
+    expect(continueNativeFlow(B, null, s)).toBe(false);
+    s.data.set(NATIVE_FLOW_KEY, '{not json');
+    expect(continueNativeFlow(B, null, s)).toBe(false);
+    s.data.set(NATIVE_FLOW_KEY, JSON.stringify({ url: B, at: Date.now() }));
+    expect(continueNativeFlow(B, null, s)).toBe(false);
+    expect(continueNativeFlow(B, null, null)).toBe(false);
+    leaveNativeFlow(true, s);
+    expect(s.data.has(NATIVE_FLOW_KEY)).toBe(false);
   });
 });
 
