@@ -15,9 +15,11 @@
 // - the slot is released as soon as the headers are in (the rotated key is a
 //   Set-Cookie header, so the browser has stored it by then); the body is
 //   read outside the slot, so a large attachment never blocks page loads;
-// - while the session may be stale (`isSessionKnownAlive()` is false), the
-//   send-until-headers step also holds the cross-tab Web Lock from
-//   `lib/session-lock.ts`, so two stale tabs never present the same key;
+// - while the session may be stale (`isSessionKnownAlive()` is false, which
+//   includes every moment after a login/redirect answer until a request sent
+//   later gets an authenticated answer), the send-until-headers step also
+//   holds the cross-tab Web Lock from `lib/session-lock.ts`, so two stale
+//   tabs never present the same key;
 // - priority lanes: `user` (the user just asked for it) > `page` (data the
 //   current page shows) > `background` (caches, sync, polling, prefetch);
 // - background work starts only after the page's own load has settled, only
@@ -26,7 +28,8 @@
 //   session may be stale;
 // - identical in-flight GETs are deduped, and successful GETs land in a
 //   short-TTL shared cache (notifications and calendar sync share SkemaNy
-//   week fetches);
+//   week fetches); a body that arrives after a POST or a pause cleared the
+//   cache is never cached or shared (cache generation taken at headers);
 // - redirects are never followed blindly: background requests use
 //   `redirect: 'manual'`, and any redirect/login answer pauses the
 //   background lane until the next authenticated page load;
@@ -283,7 +286,21 @@ interface InflightEntry {
   promise: Promise<Snapshot>;
   job: Job | null;
   waiters: number;
+  /** Cache generation when this GET's headers arrived (null = not yet). */
+  headersGen: number | null;
 }
+
+/** Response headers plus the bookkeeping taken at that moment. */
+interface HeadersResult {
+  resp: Response;
+  /** Send sequence number of this request. */
+  seq: number;
+  /** Cache generation right after the headers were inspected. */
+  cacheGen: number;
+}
+
+/** Pause reasons that mean Lectio may have dropped the session. */
+const STALE_PAUSE_REASONS = new Set(['login', 'redirect']);
 
 export interface LectioQueueDeps {
   fetch: (input: string, init: RequestInit) => Promise<Response>;
@@ -350,6 +367,19 @@ export class LectioRequestQueue {
   /** `TypeError`s thrown by the network itself (not by our own code). */
   private fetchFailures = new WeakSet<object>();
   private probe: { promise: Promise<SessionProbeOutcome>; settledAt: number | null } | null = null;
+  /** Bumped by every cache clear; a body read under an older one is not cached. */
+  private cacheGen = 0;
+  /** Sequence number of the last request sent (fetch or exclusive slot). */
+  private sendSeq = 0;
+  /** Highest send sequence number that got an authenticated answer. */
+  private verifiedSeq = 0;
+  /**
+   * Set by a login/redirect answer: from then on the session counts as stale
+   * until a request sent after it gets an authenticated answer, or Lectio's
+   * `LastAuthenticatedPageLoad2` cookie changes (another tab re-established
+   * it). `seq` is the last send at that moment, `cookie` the cookie value.
+   */
+  private staleMark: { seq: number; cookie: number | null } | null = null;
   /** Test/diagnostic counters. */
   readonly stats = { requests: 0, maxConcurrent: 0, current: 0, cacheHits: 0, deduped: 0, probes: 0, locked: 0 };
 
@@ -361,9 +391,12 @@ export class LectioRequestQueue {
 
   /** Stop background requests for the rest of this page (login/redirect seen). */
   pauseBackground(reason: string): void {
+    // Checked before the early return: a login answer after a 'redirect'
+    // pause (or after the session came back) must mark it stale again.
+    if (STALE_PAUSE_REASONS.has(reason)) this.markSessionStale();
     if (this.pausedReason) return;
     this.pausedReason = reason;
-    this.cache.clear();
+    this.dropCache();
     const dropped = this.jobs.filter((j) => j.lane === 'background');
     this.jobs = this.jobs.filter((j) => j.lane !== 'background');
     for (const job of dropped) job.fail(new LectioBackgroundPausedError(reason));
@@ -372,11 +405,22 @@ export class LectioRequestQueue {
   /** Called on an authenticated page load: background may run again. */
   resumeBackground(): void {
     this.pausedReason = null;
+    this.staleMark = null;
     this.pump();
   }
 
   clearCache(): void {
+    this.dropCache();
+  }
+
+  /** Clear the cache and invalidate every body still being read. */
+  private dropCache(): void {
+    this.cacheGen++;
     this.cache.clear();
+  }
+
+  private markSessionStale(): void {
+    this.staleMark = { seq: this.sendSeq, cookie: lastAuthenticatedPageLoad(this.deps.readCookie()) };
   }
 
   /** Serialized fetch. Same contract as `fetch`, plus lanes/dedupe/cache. */
@@ -403,6 +447,9 @@ export class LectioRequestQueue {
     }
 
     let entry = key ? this.inflight.get(key) : undefined;
+    // Its headers arrived before a POST/pause cleared the cache: that answer
+    // may predate the write, so do not share it.
+    if (entry && entry.headersGen !== null && entry.headersGen !== this.cacheGen) entry = undefined;
     if (entry) {
       this.stats.deduped++;
       entry.waiters++;
@@ -412,10 +459,13 @@ export class LectioRequestQueue {
         entry.job.lane = lane;
       }
     } else {
-      const created: InflightEntry = { promise: null as never, job: null, waiters: 1 };
+      const created: InflightEntry = { promise: null as never, job: null, waiters: 1, headersGen: null };
       created.promise = this.enqueue<Snapshot>(
         lane,
-        (job) => this.request(url, requestInit, job.lane, isGet ? key : null, job),
+        (job) =>
+          this.request(url, requestInit, job.lane, isGet ? key : null, job, (gen) => {
+            created.headersGen = gen;
+          }),
         (job) => {
           created.job = job;
         },
@@ -529,14 +579,23 @@ export class LectioRequestQueue {
     return this.enqueue(lane, async () => {
       await this.waitStartGap();
       const run = async () => {
-        this.lastStartAt = this.monotonic();
+        this.sendSeq++;
         this.enter();
         try {
-          return await task();
+          // Stamped once the task's synchronous part (the submit) has run, so
+          // the next start is at least the gap after the real one.
+          const pending = (() => {
+            try {
+              return task();
+            } finally {
+              this.lastStartAt = this.monotonic();
+            }
+          })();
+          return await pending;
         } finally {
           this.leave();
           // An iframe postback may change what pages show, like a fetched POST.
-          this.cache.clear();
+          this.dropCache();
         }
       };
       // A postback presents the autologin key like a fetch: while the
@@ -553,12 +612,23 @@ export class LectioRequestQueue {
    * Sources: Lectio's `LastAuthenticatedPageLoad2` cookie (set on every
    * authenticated answer, shared by all tabs), the document load, and our
    * own last authenticated answer.
+   *
+   * After a login/redirect answer none of those count any more (they all
+   * predate it): only an authenticated answer to a request sent after it,
+   * or a changed `LastAuthenticatedPageLoad2` cookie, makes the session
+   * known alive again.
    */
   isSessionKnownAlive(): boolean {
+    const now = this.deps.now();
+    const fresh = (t: number | null) => t !== null && t > 0 && now - t <= SESSION_STALE_MS;
     const cookie = lastAuthenticatedPageLoad(this.deps.readCookie());
+    const mark = this.staleMark;
+    if (mark) {
+      if (this.verifiedSeq > mark.seq && fresh(this.lastVerifiedAt)) return true;
+      return cookie !== mark.cookie && fresh(cookie);
+    }
     const pageLoad = cookie === null ? this.deps.pageLoadedAt?.() ?? null : null;
-    const last = Math.max(cookie ?? 0, pageLoad ?? 0, this.lastVerifiedAt);
-    return last > 0 && this.deps.now() - last <= SESSION_STALE_MS;
+    return fresh(Math.max(cookie ?? 0, pageLoad ?? 0, this.lastVerifiedAt));
   }
 
   /**
@@ -728,12 +798,18 @@ export class LectioRequestQueue {
     return typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
   }
 
-  /** Wait until `MIN_START_GAP_MS` passed since the previous start. */
+  /**
+   * Wait until `MIN_START_GAP_MS` passed since the previous start. Loops on
+   * the monotonic clock: timers may fire a few ms early under load.
+   */
   private async waitStartGap(): Promise<void> {
     const gap = this.deps.minStartGapMs ?? MIN_START_GAP_MS;
     if (gap <= 0 || this.lastStartAt === null) return;
-    const wait = this.lastStartAt + gap - this.monotonic();
-    if (wait > 0) await new Promise<void>((resolve) => setTimeout(resolve, wait));
+    for (;;) {
+      const wait = this.lastStartAt + gap - this.monotonic();
+      if (wait <= 0) return;
+      await new Promise<void>((resolve) => setTimeout(resolve, Math.max(1, Math.ceil(wait))));
+    }
   }
 
   /** The cross-tab lock manager while the session may be stale, else null. */
@@ -748,10 +824,12 @@ export class LectioRequestQueue {
     lane: LectioLane,
     cacheKey: string | null,
     job?: Job,
+    onHeaders?: (cacheGen: number) => void,
   ): Promise<Snapshot> {
     // Re-check: the lane may have been paused while this job waited.
     if (lane === 'background' && this.pausedReason) throw new LectioBackgroundPausedError(this.pausedReason);
-    const resp = await this.sendUntilHeaders(url, init, job);
+    const { resp, seq, cacheGen } = await this.sendUntilHeaders(url, init, job);
+    onHeaders?.(cacheGen);
     // The slot is free now; read the body outside it.
     this.bodiesInFlight++;
     try {
@@ -766,7 +844,7 @@ export class LectioRequestQueue {
         type: resp.type,
         fetchedAt: this.deps.now(),
       };
-      this.inspectBody(snap, cacheKey);
+      this.inspectBody(snap, cacheKey, seq, cacheGen);
       return snap;
     } finally {
       this.bodiesInFlight--;
@@ -783,7 +861,7 @@ export class LectioRequestQueue {
    * arrive (capped by `maxHeaderHoldMs`). A request still waiting for the
    * lock when the timeout fires is never sent.
    */
-  private sendUntilHeaders(url: string, init: RequestInit, job?: Job): Promise<Response> {
+  private sendUntilHeaders(url: string, init: RequestInit, job?: Job): Promise<HeadersResult> {
     const maxMs = this.deps.maxRequestMs ?? MAX_REQUEST_MS;
     const capMs = this.deps.maxHeaderHoldMs ?? MAX_HEADER_HOLD_MS;
     return (async () => {
@@ -802,12 +880,22 @@ export class LectioRequestQueue {
 
       let sent: Promise<Response> | null = null;
       let abandoned = false;
+      let seq = 0;
       // Called with the lock held (or without a lock while the session is alive).
       const send = (): Promise<Response> | null => {
         if (abandoned) return null;
-        this.lastStartAt = this.monotonic();
+        seq = ++this.sendSeq;
         this.stats.requests++;
-        sent = Promise.resolve().then(() => this.deps.fetch(url, init));
+        // Stamped right after `fetch` was called (it starts the request
+        // synchronously), so the next start is at least the gap after the
+        // real one; the executor turns a synchronous throw into a rejection.
+        sent = new Promise<Response>((resolve) => {
+          try {
+            resolve(this.deps.fetch(url, init));
+          } finally {
+            this.lastStartAt = this.monotonic();
+          }
+        });
         return sent;
       };
 
@@ -840,8 +928,11 @@ export class LectioRequestQueue {
         // Headers are in: pause background on a redirect/login answer before
         // anything else may start, then free the slot and the lock.
         this.inspectHeaders(resp, url, init);
+        // Taken before the slot is freed: a POST sent after this point
+        // bumps it, so this GET's body is then not cached.
+        const cacheGen = this.cacheGen;
         free();
-        return resp;
+        return { resp, seq, cacheGen };
       } catch (err) {
         const inFlight = sent as Promise<Response> | null;
         if (err instanceof LectioRequestTimeoutError && inFlight) {
@@ -876,7 +967,7 @@ export class LectioRequestQueue {
   /** Checks that need only the status line and headers. */
   private inspectHeaders(resp: Response, requestUrl: string, init: RequestInit): void {
     const method = (init.method || 'GET').toUpperCase();
-    if (method !== 'GET') this.cache.clear(); // a postback may change what pages show
+    if (method !== 'GET') this.dropCache(); // a postback may change what pages show
     if (resp.type === 'opaqueredirect' || (resp.status >= 300 && resp.status < 400)) {
       this.pauseBackground('redirect');
     } else if (isLoginUrl(resp.url || requestUrl)) {
@@ -884,15 +975,26 @@ export class LectioRequestQueue {
     }
   }
 
-  private inspectBody(snap: Snapshot, cacheKey: string | null): void {
+  private inspectBody(snap: Snapshot, cacheKey: string | null, seq: number, cacheGen: number): void {
     if (snap.type === 'opaqueredirect' || (snap.status >= 300 && snap.status < 400) || isLoginUrl(snap.url)) return;
     const html = sniffHtml(snap);
     if (html !== null && isLoginHtml(html)) {
       this.pauseBackground('login');
       return;
     }
-    if (snap.status === 200) this.lastVerifiedAt = this.deps.now();
-    if (cacheKey && snap.status === 200 && !snap.redirected && snap.body.byteLength <= MAX_CACHE_BODY_BYTES) {
+    if (snap.status === 200) {
+      this.lastVerifiedAt = this.deps.now();
+      this.verifiedSeq = Math.max(this.verifiedSeq, seq);
+    }
+    // Skip when a POST or a pause cleared the cache after these headers:
+    // this body may predate that write.
+    if (
+      cacheKey
+      && cacheGen === this.cacheGen
+      && snap.status === 200
+      && !snap.redirected
+      && snap.body.byteLength <= MAX_CACHE_BODY_BYTES
+    ) {
       this.cache.delete(cacheKey);
       this.cache.set(cacheKey, snap);
       while (this.cache.size > MAX_CACHE_ENTRIES) {
