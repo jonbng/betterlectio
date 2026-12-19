@@ -57,3 +57,25 @@ export async function prepareFeedbackImage(file: File): Promise<File> {
   }
   throw new Error('image_too_large');
 }
+
+/** At most this many images per feedback message (one attachment row each). */
+export const FEEDBACK_MAX_IMAGE_COUNT = 3;
+
+/**
+ * Which of `incoming` (picked, pasted, dropped or captured) can be added to a
+ * message that already has `currentCount` images: images only, never more
+ * than `max` in total. Flags say why something was left out.
+ */
+export function takeFeedbackImages<T extends { type: string }>(
+  currentCount: number,
+  incoming: readonly T[],
+  max = FEEDBACK_MAX_IMAGE_COUNT,
+): { accepted: T[]; rejectedType: boolean; overLimit: boolean } {
+  const images = incoming.filter((file) => file.type.startsWith('image/'));
+  const room = Math.max(0, max - currentCount);
+  return {
+    accepted: images.slice(0, room),
+    rejectedType: images.length < incoming.length,
+    overLimit: images.length > room,
+  };
+}
