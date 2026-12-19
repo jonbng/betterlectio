@@ -38,6 +38,12 @@ import {
   EyeOff,
   Calculator,
   Smartphone,
+  IdCard,
+  LifeBuoy,
+  Mail,
+  MessageCircle,
+  PanelLeftOpen,
+  PanelLeftClose,
 } from 'lucide-react';
 import { Avatar, FallbackAvatarImage, AvatarFallback } from '@/components/ui/avatar';
 
@@ -79,6 +85,9 @@ import { SupabaseAuthDot } from './SupabaseAuthDot';
 import { keyEventRoot } from '@/lib/key-events';
 import { lectioFetch } from '@/lib/lectio-fetch';
 import { LectioImg } from '@/components/LectioImg';
+import { PaletteSearchButton, SkipToContentLink } from '@/components/NavShellControls';
+import { useIsNarrowWindow } from '@/hooks/use-mobile';
+import { cn } from '@/lib/utils';
 
 function getSchoolIdFromUrl(): string {
   const match = window.location.pathname.match(/\/lectio\/(\d+)\//);
@@ -301,6 +310,12 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [imageEnlarged, setImageEnlarged] = useState(false);
+  // Below 900 px the sidebar is an icon rail; the toggle expands it over the
+  // page (never an offcanvas sheet, so navigation always stays visible).
+  const narrow = useIsNarrowWindow();
+  const [railOpen, setRailOpen] = useState(false);
+  const rail = narrow && !railOpen;
+  const overlayOpen = narrow && railOpen;
   const [findSkemaOpen, setFindSkemaOpen] = useState(false);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [isDark, setIsDark] = useState(() => settings.visual?.darkMode ?? false);
@@ -352,6 +367,32 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
   const currentPage = getCurrentPage();
 
   const baseUrl = `/lectio/${schoolId}`;
+
+  useEffect(() => {
+    if (!narrow) setRailOpen(false);
+  }, [narrow]);
+
+  // The expanded rail closes on Esc and when instant navigation swaps the page.
+  useEffect(() => {
+    if (!overlayOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || imageEnlarged) return;
+      setRailOpen(false);
+      setMenuOpen(false);
+    };
+    const onNavigated = () => setRailOpen(false);
+    keyEventRoot().addEventListener('keydown', onKey);
+    window.addEventListener('betterlectio:navigated', onNavigated);
+    return () => {
+      keyEventRoot().removeEventListener('keydown', onKey);
+      window.removeEventListener('betterlectio:navigated', onNavigated);
+    };
+  }, [overlayOpen, imageEnlarged]);
+
+  /** In the rail, things that need room (sub-menus, the user menu) expand it first. */
+  const expandRail = () => {
+    if (rail) setRailOpen(true);
+  };
 
   // Close menu when clicking outside
   useEffect(() => {
@@ -440,10 +481,28 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
     return false;
   };
 
+  const openFeedback = () => {
+    window.dispatchEvent(new CustomEvent('betterlectio:openFeedback'));
+    setMenuOpen(false);
+    setRailOpen(false);
+  };
+  const footerIconClass = 'flex items-center justify-center size-9 shrink-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/80 transition-[color,background-color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring';
+  const menuItemClass = 'flex w-full items-center gap-3 px-3 py-2.5 text-sm rounded-lg hover:bg-accent/80 transition-[color,background-color] duration-150 text-left';
+  const navButtonClass = cn(
+    'text-[1rem]! rounded-lg! data-[active=true]:bg-sidebar-accent! data-[active=true]:font-medium!',
+    rail ? 'size-10! justify-center p-0! mx-auto' : 'py-2.5! h-auto!',
+  );
+
   return (
-    <Sidebar {...props}>
-      <SidebarHeader className="p-4">
-        <div className="flex items-center gap-3">
+    <Sidebar
+      {...props}
+      collapsed={rail}
+      overlayOpen={overlayOpen}
+      onScrimClick={() => { setRailOpen(false); setMenuOpen(false); }}
+    >
+      <SkipToContentLink />
+      <SidebarHeader className={rail ? 'items-center gap-2 px-2 pt-4 pb-2' : 'gap-3 p-4 pb-2'}>
+        <div className={cn('flex items-center', rail ? 'flex-col gap-2' : 'gap-3')}>
           {schoolId === '94' ? (
             <img
               src={soroeLogoUrl}
@@ -461,13 +520,28 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
               className="size-8 shrink-0 dark:invert dark:brightness-110"
             />
           )}
-          <span className="text-[1.35rem] font-semibold truncate text-sidebar-foreground">
-            {schoolName}
-          </span>
+          {!rail && (
+            <span className="min-w-0 flex-1 text-[1.35rem] font-semibold truncate text-sidebar-foreground">
+              {schoolName}
+            </span>
+          )}
+          {narrow && (
+            <button
+              type="button"
+              onClick={() => setRailOpen((open) => !open)}
+              aria-expanded={overlayOpen}
+              aria-label={overlayOpen ? t('navShell.collapseMenu') : t('navShell.expandMenu')}
+              title={overlayOpen ? t('navShell.collapseMenu') : t('navShell.expandMenu')}
+              className={footerIconClass}
+            >
+              {overlayOpen ? <PanelLeftClose className="size-[1.1rem]" /> : <PanelLeftOpen className="size-[1.1rem]" />}
+            </button>
+          )}
         </div>
+        <PaletteSearchButton compact={rail} />
       </SidebarHeader>
 
-      <SidebarContent className="px-1 [scrollbar-width:thin]">
+      <SidebarContent className={cn('[scrollbar-width:thin]', rail ? 'px-0' : 'px-1')}>
         <SidebarGroup className="py-2">
           <SidebarGroupContent>
             <SidebarMenu className="gap-0.5">
@@ -475,11 +549,14 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
                 const showBadge = item.page === 'beskeder2' && unreadCount !== 0;
                 return (
                   <SidebarMenuItem key={item.page}>
-                    <SidebarMenuButton asChild isActive={isActive(item.page)} tooltip={item.title} className="text-[1rem]! py-2.5! h-auto! rounded-lg! data-[active=true]:bg-sidebar-accent! data-[active=true]:font-medium!">
+                    <SidebarMenuButton asChild isActive={isActive(item.page)} tooltip={item.title} className={cn(navButtonClass, rail && 'relative overflow-visible')}>
                       <a href={`${baseUrl}/${item.page}.aspx`} data-tour={item.page === 'skemany' ? 'nav-skema' : undefined}>
                         <item.icon className="size-5! opacity-80" />
-                        <span>{item.title}</span>
-                        {showBadge && (
+                        <span className={rail ? 'sr-only' : undefined}>{item.title}</span>
+                        {showBadge && rail && (
+                          <span className="absolute top-1 right-1 size-2.5 rounded-full bg-primary ring-2 ring-sidebar" aria-hidden="true" />
+                        )}
+                        {showBadge && !rail && (
                           unreadCount > 0 ? (
                             <data className="ml-auto inline-flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full bg-primary text-primary-foreground text-xs font-semibold tabular-nums shrink-0" value={unreadCount}>
                               {unreadCount > 99 ? '99+' : unreadCount}
@@ -500,7 +577,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
         <SidebarSeparator className="my-2 opacity-50" />
 
         <SidebarGroup className="py-2">
-          <SidebarGroupLabel className="text-muted-foreground px-3 mb-1.5">{t('sidebar.more')}</SidebarGroupLabel>
+          {!rail && <SidebarGroupLabel className="text-muted-foreground px-3 mb-1.5">{t('sidebar.more')}</SidebarGroupLabel>}
           <SidebarGroupContent>
             <SidebarMenu className="gap-0.5">
               {visibleNavSecondary.map((item) => {
@@ -508,10 +585,10 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
                 const href = item.href ?? `${baseUrl}/${item.page}.aspx`;
                 return (
                   <SidebarMenuItem key={item.page}>
-                    <SidebarMenuButton asChild isActive={active} tooltip={item.title} className="text-[1rem]! py-2.5! h-auto! rounded-lg! data-[active=true]:bg-sidebar-accent! data-[active=true]:font-medium!">
+                    <SidebarMenuButton asChild isActive={active} tooltip={item.title} className={navButtonClass}>
                       <a href={href}>
                         <item.icon className="size-5! opacity-80" />
-                        <span>{item.title}</span>
+                        <span className={rail ? 'sr-only' : undefined}>{item.title}</span>
                       </a>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
@@ -525,7 +602,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
 
         {((sidebarSettings.showFindSkema ?? true) || (sidebarSettings.showAendringer ?? true)) && (
           <SidebarGroup className="py-2">
-            <SidebarGroupLabel className="text-muted-foreground px-3 mb-1.5">{t('sidebar.schedules')}</SidebarGroupLabel>
+            {!rail && <SidebarGroupLabel className="text-muted-foreground px-3 mb-1.5">{t('sidebar.schedules')}</SidebarGroupLabel>}
             <SidebarGroupContent>
               <SidebarMenu className="gap-0.5">
                 {/* Find Skema collapsible */}
@@ -533,10 +610,19 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
                   <Collapsible open={findSkemaOpen} onOpenChange={setFindSkemaOpen} className="group/collapsible">
                     <SidebarMenuItem>
                       <CollapsibleTrigger asChild>
-                        <SidebarMenuButton tooltip={t('sidebar.findSkema.tooltip')} className="text-[1rem]! py-2.5! h-auto! rounded-lg!">
+                        <SidebarMenuButton
+                          tooltip={t('sidebar.findSkema.tooltip')}
+                          className={navButtonClass}
+                          onClick={(event: { preventDefault(): void }) => {
+                            if (!rail) return;
+                            event.preventDefault();
+                            expandRail();
+                            setFindSkemaOpen(true);
+                          }}
+                        >
                           <FileSearch className="size-5! opacity-80" />
-                          <span>{t('sidebar.findSkema.label')}</span>
-                          <ChevronRight className="ml-auto size-4 opacity-50 transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90" />
+                          <span className={rail ? 'sr-only' : undefined}>{t('sidebar.findSkema.label')}</span>
+                          {!rail && <ChevronRight className="ml-auto size-4 opacity-50 transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90" />}
                         </SidebarMenuButton>
                       </CollapsibleTrigger>
                       <CollapsibleContent>
@@ -570,10 +656,19 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
                   <Collapsible open={calendarOpen} onOpenChange={setCalendarOpen} className="group/collapsible">
                     <SidebarMenuItem>
                       <CollapsibleTrigger asChild>
-                        <SidebarMenuButton tooltip={t('sidebar.aendringer.tooltip')} className="text-[1rem]! py-2.5! h-auto! rounded-lg!">
+                        <SidebarMenuButton
+                          tooltip={t('sidebar.aendringer.tooltip')}
+                          className={navButtonClass}
+                          onClick={(event: { preventDefault(): void }) => {
+                            if (!rail) return;
+                            event.preventDefault();
+                            expandRail();
+                            setCalendarOpen(true);
+                          }}
+                        >
                           <CalendarDays className="size-5! opacity-80" />
-                          <span>{t('sidebar.aendringer.label')}</span>
-                          <ChevronRight className="ml-auto size-4 opacity-50 transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90" />
+                          <span className={rail ? 'sr-only' : undefined}>{t('sidebar.aendringer.label')}</span>
+                          {!rail && <ChevronRight className="ml-auto size-4 opacity-50 transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90" />}
                         </SidebarMenuButton>
                       </CollapsibleTrigger>
                       <CollapsibleContent>
@@ -598,36 +693,38 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
         )}
       </SidebarContent>
 
-      <SidebarFooter className="px-2 pb-3">
-        {(settings.schedule.countdownBar ?? true) && (
+      <SidebarFooter className={rail ? 'items-center px-1.5 pb-3' : 'px-2 pb-3'}>
+        {!rail && (settings.schedule.countdownBar ?? true) && (
           <div className="px-1 pb-1">
             <ScheduleCountdown schoolId={schoolId} />
           </div>
         )}
-        <SidebarSeparator className="mb-2 opacity-50" />
-        {/* Quick actions row */}
-        <div className="flex items-center gap-1 px-2 mb-2">
-          <a
-            href={`${baseUrl}/indstillinger/studentIndstillinger.aspx`}
-            className="flex items-center justify-center size-9 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/80 transition-[color,background-color] duration-150"
-            title={t('sidebar.profileTitle')}
-          >
-            <User className="size-[1.1rem]" />
-          </a>
-          <NotificationCenter
-            side="top"
-            align="start"
-            triggerClassName="flex items-center justify-center size-9 cursor-pointer rounded-lg border-0 bg-transparent text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/80 transition-[color,background-color] duration-150"
-          />
+        <SidebarSeparator className={cn('mb-2 opacity-50', rail && 'mx-1 self-stretch')} />
+        {/* Quick actions: the settings gear carries a visible label; the rest
+            are icons with accessible names. */}
+        <div className={cn('mb-2 flex items-center gap-1', rail ? 'flex-col' : 'px-2')}>
           <button
             type="button"
-            onClick={() => window.dispatchEvent(new CustomEvent('betterlectio:openSettings'))}
+            onClick={() => {
+              window.dispatchEvent(new CustomEvent('betterlectio:openSettings'));
+              setRailOpen(false);
+            }}
             data-tour="open-settings"
-            className="flex items-center justify-center size-9 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/80 transition-[color,background-color] duration-150"
-            title={t('sidebar.settingsTitle')}
+            aria-label={rail ? t('navShell.settings') : undefined}
+            title={rail ? t('navShell.settings') : undefined}
+            className={cn(
+              footerIconClass,
+              !rail && 'w-auto min-w-0 flex-1 justify-start gap-2 px-2.5 text-sm font-medium text-sidebar-foreground/80',
+            )}
           >
-            <Settings className="size-[1.1rem]" />
+            <Settings className="size-[1.1rem] shrink-0" aria-hidden="true" />
+            {!rail && <span className="truncate">{t('navShell.settings')}</span>}
           </button>
+          <NotificationCenter
+            side={rail ? 'right' : 'top'}
+            align={rail ? 'end' : 'start'}
+            triggerClassName={cn(footerIconClass, 'cursor-pointer border-0 bg-transparent')}
+          />
           <button
             type="button"
             onClick={() => {
@@ -636,56 +733,49 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
               updateSetting('visual', 'darkMode', next);
               document.documentElement.classList.toggle('dark', next);
             }}
-            className="flex items-center justify-center size-9 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/80 transition-[color,background-color] duration-150"
+            aria-pressed={isDark}
+            aria-label={isDark ? t('sidebar.lightModeTitle') : t('sidebar.darkModeTitle')}
+            className={footerIconClass}
             title={isDark ? t('sidebar.lightModeTitle') : t('sidebar.darkModeTitle')}
           >
-            {isDark ? <Sun className="size-[1.1rem]" /> : <Moon className="size-[1.1rem]" />}
+            {isDark ? <Sun className="size-[1.1rem]" aria-hidden="true" /> : <Moon className="size-[1.1rem]" aria-hidden="true" />}
           </button>
-          <button
-            type="button"
-            onClick={async () => {
-              // Every press is a strong "something is broken" signal. Fire the
-              // rich analytics event (with page/context/any-visible-error
-              // popup) and await its flush so the HTTP request isn't killed by
-              // the reload that follows.
-              armBypass();
-              try {
-                toast.info(t('sidebar.bypassToast'), {
-                  description: t('sidebar.bypassToastDescription'),
-                });
-              } catch { /* non-critical */ }
-              // Race analytics flush against a 1500ms cap so a slow/hung
-              // PostHog request never strands the user on a broken page.
-              await Promise.race([
-                captureBypassEngaged(),
-                new Promise((r) => setTimeout(r, 1500)),
-              ]);
-              window.location.reload();
-            }}
-            className="flex items-center justify-center size-9 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/80 transition-[color,background-color] duration-150"
-            title={t('sidebar.bypassTitle')}
-          >
-            <EyeOff className="size-[1.1rem]" />
-          </button>
-          {sidebarStudent && (
+          {!rail && (
             <button
               type="button"
-              onClick={() => {
-                window.dispatchEvent(new CustomEvent(MOBILE_APP_INVITE_OPEN_EVENT, {
-                  detail: { source: 'sidebar' },
-                }));
+              onClick={async () => {
+                // Every press is a strong "something is broken" signal. Fire the
+                // rich analytics event (with page/context/any-visible-error
+                // popup) and await its flush so the HTTP request isn't killed by
+                // the reload that follows.
+                armBypass();
+                try {
+                  toast.info(t('sidebar.bypassToast'), {
+                    description: t('sidebar.bypassToastDescription'),
+                  });
+                } catch { /* non-critical */ }
+                // Race analytics flush against a 1500ms cap so a slow/hung
+                // PostHog request never strands the user on a broken page.
+                await Promise.race([
+                  captureBypassEngaged(),
+                  new Promise((r) => setTimeout(r, 1500)),
+                ]);
+                window.location.reload();
               }}
-              className="flex items-center justify-center size-9 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/80 transition-[color,background-color] duration-150"
-              title="Open mobile app invite popup"
+              aria-label={t('sidebar.bypassTitle')}
+              className={footerIconClass}
+              title={t('sidebar.bypassTitle')}
             >
-              <Smartphone className="size-[1.1rem]" />
+              <EyeOff className="size-[1.1rem]" aria-hidden="true" />
             </button>
           )}
         </div>
         <div className="relative" ref={menuRef}>
             {/* Dropdown menu - positioned above the trigger */}
-            {menuOpen && (
-              <div className="absolute bottom-full left-0 right-0 mb-2 bg-popover/95 backdrop-blur-xl border border-border/50 rounded-xl shadow-2xl overflow-hidden z-50">
+            {menuOpen && !rail && (
+              <div
+                className="absolute bottom-full left-0 right-0 z-50 mb-2 max-h-[calc(100svh-7rem)] overflow-y-auto overscroll-contain rounded-xl border border-border/50 bg-popover/95 shadow-2xl backdrop-blur-xl [scrollbar-width:thin]"
+              >
                 <div className="p-4 border-b border-border/50">
                   <div className="flex items-center gap-3">
                     <Avatar className="h-12 w-12 rounded-lg">
@@ -709,6 +799,10 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
                   >
                     <User className="size-[1.1rem] opacity-70" />
                     {t('sidebar.menu.profile')}
+                  </a>
+                  <a href={`${baseUrl}/digitaltStudiekort.aspx`} className={menuItemClass}>
+                    <IdCard className="size-[1.1rem] opacity-70" />
+                    {t('navShell.studiekort')}
                   </a>
                   {hasSps && (
                     <a
@@ -737,17 +831,48 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
                   </a>
                 </div>
                 <div className="p-1.5 border-t border-border/50">
+                  <a href={`${baseUrl}/help/mainhelp.aspx`} className={menuItemClass}>
+                    <LifeBuoy className="size-[1.1rem] opacity-70" />
+                    {t('navShell.help')}
+                  </a>
+                  <a href={`${baseUrl}/default.aspx?menu=kontakt`} className={menuItemClass}>
+                    <Mail className="size-[1.1rem] opacity-70" />
+                    {t('navShell.contactLectio')}
+                  </a>
+                </div>
+                <div className="p-1.5 border-t border-border/50">
                   <button
                     type="button"
                     onClick={() => {
                       window.dispatchEvent(new CustomEvent('betterlectio:openSettings'));
                       setMenuOpen(false);
+                      setRailOpen(false);
                     }}
-                    className="flex w-full items-center gap-3 px-3 py-2.5 text-sm rounded-lg hover:bg-accent/80 transition-[color,background-color] duration-150"
+                    className={menuItemClass}
                   >
                     <Settings className="size-[1.1rem] opacity-70" />
                     {t('sidebar.menu.settings')}
                   </button>
+                  <button type="button" onClick={openFeedback} className={menuItemClass}>
+                    <MessageCircle className="size-[1.1rem] opacity-70" />
+                    {t('navShell.helpFeedback')}
+                  </button>
+                  {sidebarStudent && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setRailOpen(false);
+                        window.dispatchEvent(new CustomEvent(MOBILE_APP_INVITE_OPEN_EVENT, {
+                          detail: { source: 'sidebar' },
+                        }));
+                      }}
+                      className={menuItemClass}
+                    >
+                      <Smartphone className="size-[1.1rem] opacity-70" />
+                      {t('horizontalNav.mobileApp')}
+                    </button>
+                  )}
                 </div>
                 <div className="p-1.5 border-t border-border/50">
                   <a
@@ -779,12 +904,26 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
             {/* Trigger button */}
             <button
               type="button"
-              onClick={() => setMenuOpen(!menuOpen)}
-              className="flex w-full items-center gap-3 rounded-lg p-2.5 hover:bg-sidebar-accent/80 transition-all text-left"
+              onClick={() => {
+                if (rail) {
+                  expandRail();
+                  setMenuOpen(true);
+                  return;
+                }
+                setMenuOpen(!menuOpen);
+              }}
+              aria-expanded={menuOpen}
+              aria-label={rail ? `${userName}${userClass ? `, ${userClass}` : ''}` : undefined}
+              title={rail ? userName : undefined}
+              className={cn(
+                'flex items-center rounded-lg hover:bg-sidebar-accent/80 transition-all text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring',
+                rail ? 'justify-center p-1' : 'w-full gap-3 p-2.5',
+              )}
             >
               <Avatar
                 className="h-10 w-10 rounded-lg cursor-pointer hover:ring-2 hover:ring-primary/30 transition-all"
                 onClick={(e) => {
+                  if (rail) return;
                   e.stopPropagation();
                   if (profilePic) setImageEnlarged(true);
                 }}
@@ -796,14 +935,18 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
                   {userName.charAt(0).toUpperCase()}
                 </AvatarFallback>
               </Avatar>
-              <div className="grid min-w-0 flex-1 text-left leading-snug">
-                <span className="truncate text-base font-medium">{userName}</span>
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <span className="truncate text-sm text-muted-foreground/80">{userClass}</span>
-                  <SupabaseAuthDot side="right" />
-                </span>
-              </div>
-              <ChevronUp className={`size-4 opacity-40 transition-transform duration-200 ${menuOpen ? '' : 'rotate-180'}`} />
+              {!rail && (
+                <>
+                  <div className="grid min-w-0 flex-1 text-left leading-snug">
+                    <span className="truncate text-base font-medium">{userName}</span>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span className="truncate text-sm text-muted-foreground/80">{userClass}</span>
+                      <SupabaseAuthDot side="right" />
+                    </span>
+                  </div>
+                  <ChevronUp className={`size-4 opacity-40 transition-transform duration-200 ${menuOpen ? '' : 'rotate-180'}`} />
+                </>
+              )}
             </button>
           </div>
       </SidebarFooter>

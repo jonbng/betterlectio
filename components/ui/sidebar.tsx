@@ -1,16 +1,15 @@
 
 import * as React from "react"
 import { Slot } from "@radix-ui/react-slot"
+import { createPortal } from "preact/compat"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 import { Input } from "@/components/ui/input"
 
 import { Skeleton } from "@/components/ui/skeleton"
 import {
-  Tooltip,
   TooltipContent,
   TooltipProvider,
-  TooltipTrigger,
 } from "@/components/ui/tooltip"
 
 const SIDEBAR_WIDTH = "16rem"
@@ -43,41 +42,84 @@ function SidebarProvider({
   )
 }
 
+/**
+ * `collapsed` turns the sidebar into its icon rail (`data-collapsible="icon"`,
+ * labels hidden, menu-button tooltips on). `overlayOpen` is the rail expanded
+ * on top of the page: the gap keeps the rail's width so the content does not
+ * jump, the panel takes the full width and a scrim closes it. Widths are set
+ * through `--sidebar-width` on the elements themselves, because globals.css
+ * sizes the gap and the container from that variable (and forces
+ * `[data-slot=sidebar]` to `display:block`).
+ */
+const SidebarStateContext = React.createContext<{ collapsed: boolean }>({ collapsed: false })
+
+export function useSidebarState() {
+  return React.useContext(SidebarStateContext)
+}
+
+const SIDEBAR_RAIL_WIDTH = "4.25rem"
+/** Inline `--sidebar-width` override (a custom property, which React's CSSProperties type lacks). */
+const RAIL_STYLE = { "--sidebar-width": SIDEBAR_RAIL_WIDTH } as Record<string, string>
+
 function Sidebar({
   className,
   children,
+  collapsed = false,
+  overlayOpen = false,
+  onScrimClick,
   ...props
-}: React.ComponentProps<"div">) {
+}: React.ComponentProps<"div"> & {
+  collapsed?: boolean
+  overlayOpen?: boolean
+  onScrimClick?: () => void
+}) {
+  const rail = collapsed || overlayOpen
+  const state = React.useMemo(() => ({ collapsed }), [collapsed])
   return (
-    <div
-      className="group peer text-sidebar-foreground"
-      data-state="expanded"
-      data-variant="sidebar"
-      data-side="left"
-      data-slot="sidebar"
-    >
-      {/* Gap element reserves space in flow for the fixed sidebar */}
+    <SidebarStateContext.Provider value={state}>
       <div
-        data-slot="sidebar-gap"
-        className="relative w-(--sidebar-width) bg-transparent"
-      />
-      <div
-        data-slot="sidebar-container"
-        className={cn(
-          "fixed inset-y-0 left-0 z-10 flex h-svh w-(--sidebar-width) border-r",
-          className
-        )}
-        {...props}
+        className="group peer text-sidebar-foreground"
+        data-state={collapsed ? "collapsed" : "expanded"}
+        data-collapsible={collapsed ? "icon" : undefined}
+        data-overlay={overlayOpen ? "open" : undefined}
+        data-variant="sidebar"
+        data-side="left"
+        data-slot="sidebar"
       >
+        {/* Gap element reserves space in flow for the fixed sidebar */}
         <div
-          data-sidebar="sidebar"
-          data-slot="sidebar-inner"
-          className="bg-sidebar flex h-full w-full flex-col"
+          data-slot="sidebar-gap"
+          className="relative w-(--sidebar-width) bg-transparent transition-[width] duration-200 ease-out motion-reduce:transition-none"
+          style={rail ? RAIL_STYLE : undefined}
+        />
+        {overlayOpen && (
+          <div
+            aria-hidden="true"
+            data-slot="sidebar-scrim"
+            className="fixed inset-0 z-40 bg-[oklch(0_0_0/0.28)] animate-in fade-in-0 duration-150"
+            onClick={onScrimClick}
+          />
+        )}
+        <div
+          data-slot="sidebar-container"
+          className={cn(
+            "fixed inset-y-0 left-0 z-10 flex h-svh w-(--sidebar-width) border-r transition-[width,box-shadow] duration-200 ease-out motion-reduce:transition-none",
+            overlayOpen && "shadow-[0_12px_40px_oklch(0_0_0/0.22)]",
+            className
+          )}
+          style={collapsed ? RAIL_STYLE : undefined}
+          {...props}
         >
-          {children}
+          <div
+            data-sidebar="sidebar"
+            data-slot="sidebar-inner"
+            className="bg-sidebar flex h-full w-full flex-col"
+          >
+            {children}
+          </div>
         </div>
       </div>
-    </div>
+    </SidebarStateContext.Provider>
   )
 }
 
@@ -280,6 +322,10 @@ function SidebarMenuButton({
   size = "default",
   tooltip,
   className,
+  onPointerEnter,
+  onPointerLeave,
+  onFocus,
+  onBlur,
   ...props
 }: React.ComponentProps<"button"> & {
   asChild?: boolean
@@ -287,38 +333,76 @@ function SidebarMenuButton({
   tooltip?: string | React.ComponentProps<typeof TooltipContent>
 } & VariantProps<typeof sidebarMenuButtonVariants>) {
   const Comp = asChild ? Slot : "button"
+  const { collapsed } = useSidebarState()
+  const label = typeof tooltip === "string"
+    ? tooltip
+    : typeof tooltip?.children === "string" ? tooltip.children : null
+  const [anchor, setAnchor] = React.useState<DOMRect | null>(null)
+  const railTip = collapsed && Boolean(label)
 
-  const button = (
-    <Comp
-      data-slot="sidebar-menu-button"
-      data-sidebar="menu-button"
-      data-size={size}
-      data-active={isActive}
-      className={cn(sidebarMenuButtonVariants({ variant, size }), className)}
-      {...props}
-    />
-  )
+  React.useEffect(() => {
+    if (!railTip) setAnchor(null)
+  }, [railTip])
 
-  if (!tooltip) {
-    return button
-  }
-
-  if (typeof tooltip === "string") {
-    tooltip = {
-      children: tooltip,
+  // WCAG 1.4.13: Esc dismisses the label without moving focus or the pointer.
+  React.useEffect(() => {
+    if (!anchor) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setAnchor(null)
     }
+    const hide = () => setAnchor(null)
+    document.addEventListener("keydown", onKey, true)
+    window.addEventListener("scroll", hide, true)
+    return () => {
+      document.removeEventListener("keydown", onKey, true)
+      window.removeEventListener("scroll", hide, true)
+    }
+  }, [anchor])
+
+  const show = (event: { currentTarget: EventTarget | null }) => {
+    const el = event.currentTarget
+    if (railTip && el instanceof Element) setAnchor(el.getBoundingClientRect())
   }
+  const hide = () => setAnchor(null)
 
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>{button}</TooltipTrigger>
-      <TooltipContent
-        side="right"
-        align="center"
-        hidden
-        {...tooltip}
+    <>
+      <Comp
+        data-slot="sidebar-menu-button"
+        data-sidebar="menu-button"
+        data-size={size}
+        data-active={isActive}
+        className={cn(sidebarMenuButtonVariants({ variant, size }), className)}
+        onPointerEnter={(event: any) => { onPointerEnter?.(event); if (event.pointerType !== "touch") show(event) }}
+        onPointerLeave={(event: any) => { onPointerLeave?.(event); hide() }}
+        onFocus={(event: any) => { onFocus?.(event); show(event) }}
+        onBlur={(event: any) => { onBlur?.(event); hide() }}
+        {...props}
       />
-    </Tooltip>
+      {railTip && anchor && <RailTooltip label={label!} anchor={anchor} />}
+    </>
+  )
+}
+
+/**
+ * The page name next to an icon-rail button (hover or keyboard focus). A
+ * plain positioned label instead of the Radix tooltip, which closes again
+ * right after opening in this preact/compat build (offline e2e). The
+ * button itself carries the accessible name, so this is aria-hidden.
+ */
+function RailTooltip({ label, anchor }: { label: string; anchor: DOMRect }) {
+  const host = typeof document !== "undefined" ? document.getElementById("il-root") ?? document.body : null
+  if (!host) return null
+  return createPortal(
+    <div
+      aria-hidden="true"
+      data-slot="sidebar-rail-tooltip"
+      className="pointer-events-none fixed z-[70] -translate-y-1/2 whitespace-nowrap rounded-md bg-foreground px-3 py-1.5 text-xs font-medium text-background shadow-md animate-in fade-in-0 zoom-in-95 duration-100 motion-reduce:animate-none"
+      style={{ left: `${Math.round(anchor.right + 10)}px`, top: `${Math.round(anchor.top + anchor.height / 2)}px` }}
+    >
+      {label}
+    </div>,
+    host,
   )
 }
 

@@ -39,3 +39,28 @@ describe('assignments.hiddenSubjectKeys', () => {
     assert.deepEqual(parsed.assignments.hiddenSubjectKeys, ['subject:fy', 'subject:ma']);
   });
 });
+
+describe('behavior.keyboardShortcuts (contract read by the schedule toolbar)', () => {
+  test('defaults to on for empty and older settings', () => {
+    assert.equal(FeatureSettingsSchema.parse({}).behavior.keyboardShortcuts, true);
+    assert.equal(FeatureSettingsSchema.parse({ version: 1, behavior: { offlineCopy: false } }).behavior.keyboardShortcuts, true);
+  });
+
+  test('preserves an explicit off value', () => {
+    const parsed = FeatureSettingsSchema.parse({ version: 1, behavior: { keyboardShortcuts: false } });
+    assert.equal(parsed.behavior.keyboardShortcuts, false);
+  });
+});
+
+describe('behavior.showFeedbackButton', () => {
+  test('defaults to on', () => {
+    assert.equal(FeatureSettingsSchema.parse({}).behavior.showFeedbackButton, true);
+  });
+
+  test('preserves an explicit off value without touching other behaviour settings', () => {
+    const parsed = FeatureSettingsSchema.parse({ version: 1, behavior: { showFeedbackButton: false } });
+    assert.equal(parsed.behavior.showFeedbackButton, false);
+    assert.equal(parsed.behavior.keyboardShortcuts, true);
+    assert.equal(parsed.behavior.offlineCopy, true);
+  });
+});

@@ -31,6 +31,10 @@ import {
   User,
   Users,
   ArrowLeft,
+  IdCard,
+  LifeBuoy,
+  Mail,
+  MessageCircle,
 } from 'lucide-react';
 import { Avatar, AvatarFallback, FallbackAvatarImage } from '@/components/ui/avatar';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -81,6 +85,7 @@ import { getRecentUrls } from '@/lib/url-history';
 import { keyEventRoot } from '@/lib/key-events';
 import { lectioFetch } from '@/lib/lectio-fetch';
 import { LectioImg } from '@/components/LectioImg';
+import { PaletteSearchButton, SkipToContentLink } from '@/components/NavShellControls';
 
 interface HorizontalNavbarProps {
   snapshot: LectioNavigationSnapshot;
@@ -389,6 +394,7 @@ export function HorizontalNavbar({ snapshot }: HorizontalNavbarProps) {
   }, [viewingOtherEntity, baseUrl, t]);
 
   const openSettings = () => window.dispatchEvent(new CustomEvent('betterlectio:openSettings'));
+  const openFeedback = () => window.dispatchEvent(new CustomEvent('betterlectio:openFeedback'));
   const toggleTheme = () => {
     const next = !isDark;
     setIsDark(next);
@@ -413,6 +419,7 @@ export function HorizontalNavbar({ snapshot }: HorizontalNavbarProps) {
 
   return (
     <header className="il-horizontal-navbar relative z-60 w-full shrink-0 bg-sidebar text-sidebar-foreground shadow-[0_1px_0_var(--sidebar-border)]" aria-label={t('horizontalNav.navigationLabel')}>
+      <SkipToContentLink />
       <div className="il-horizontal-navbar-main mx-auto flex h-15 w-full max-w-[1760px] min-w-0 items-center gap-3 px-5">
         <a href={`${baseUrl}/forside.aspx`} className="il-horizontal-brand flex min-w-32 max-w-60 flex-[0_1_15rem] items-center gap-2.5 text-sidebar-foreground no-underline" title={schoolName}>
           <img src={logoUrl} alt="" className={cn('il-horizontal-brand-logo size-8 shrink-0 object-contain', schoolId !== '94' && 'dark:invert')} />
@@ -495,6 +502,8 @@ export function HorizontalNavbar({ snapshot }: HorizontalNavbarProps) {
         </nav>
 
         <div className="il-horizontal-navbar-actions ml-auto flex min-w-0 items-center justify-end gap-1.5">
+          <PaletteSearchButton className="w-44 shrink-0 max-[1399px]:w-36 max-[1179px]:hidden" />
+          <PaletteSearchButton compact className="shrink-0 min-[1180px]:hidden" />
           {settings.schedule?.countdownBar !== false && (
             <div className="il-horizontal-countdown-slot min-w-0 [width:clamp(8rem,17vw,15.5rem)] max-[1279px]:hidden">
               <ScheduleCountdown schoolId={schoolId} variant="horizontal" />
@@ -511,9 +520,15 @@ export function HorizontalNavbar({ snapshot }: HorizontalNavbarProps) {
               </QuickActionButton>
             )}
             <NotificationCenter side="bottom" align="end" triggerClassName={QUICK_ACTION_CLASS} iconClassName="size-[1.05rem]" />
-            <QuickActionButton className="max-[1179px]:hidden" label={t('sidebar.settingsTitle')} onClick={openSettings} data-tour="open-settings">
-              <Settings className="size-[1.05rem]" />
-            </QuickActionButton>
+            <button
+              type="button"
+              onClick={openSettings}
+              data-tour="open-settings"
+              className={cn(QUICK_ACTION_CLASS, 'w-auto gap-1.5 px-2.5 text-sm font-medium max-[1023px]:hidden')}
+            >
+              <Settings className="size-[1.05rem]" aria-hidden="true" />
+              <span>{t('navShell.settings')}</span>
+            </button>
             <QuickActionButton
               className="max-[1179px]:hidden"
               label={isDark ? t('sidebar.lightModeTitle') : t('sidebar.darkModeTitle')}
@@ -542,7 +557,7 @@ export function HorizontalNavbar({ snapshot }: HorizontalNavbarProps) {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56 p-1.5">
                 <DropdownMenuLabel>{t('horizontalNav.quickActions')}</DropdownMenuLabel>
-                <DropdownMenuItem onSelect={openSettings}><Settings />{t('sidebar.menu.settings')}</DropdownMenuItem>
+                <DropdownMenuItem className="min-[1024px]:hidden" onSelect={openSettings}><Settings />{t('sidebar.menu.settings')}</DropdownMenuItem>
                 <DropdownMenuItem onSelect={toggleTheme}>{isDark ? <Sun /> : <Moon />}{isDark ? t('sidebar.lightModeTitle') : t('sidebar.darkModeTitle')}</DropdownMenuItem>
                 <DropdownMenuItem onSelect={showOriginal}><EyeOff />{t('horizontalNav.showOriginal')}</DropdownMenuItem>
                 {currentStudent && (
@@ -580,11 +595,16 @@ export function HorizontalNavbar({ snapshot }: HorizontalNavbarProps) {
               </div>
               <DropdownMenuSeparator />
               <DropdownMenuItem asChild><a href={`${baseUrl}/indstillinger/studentIndstillinger.aspx`}><User />{t('sidebar.menu.profile')}</a></DropdownMenuItem>
+              <DropdownMenuItem asChild><a href={`${baseUrl}/digitaltStudiekort.aspx`}><IdCard />{t('navShell.studiekort')}</a></DropdownMenuItem>
               {hasSps && <DropdownMenuItem asChild><a href={`${baseUrl}/Elev_SPS.aspx`}><ListChecks />{t('sidebar.menu.sps')}</a></DropdownMenuItem>}
               {hasBooks && <DropdownMenuItem asChild><a href={`${baseUrl}/bd/userreservations.aspx`}><Library />{t('sidebar.menu.books')}</a></DropdownMenuItem>}
               {(navSettings.showUVBeskrivelser ?? true) && <DropdownMenuItem asChild><a href={`${baseUrl}/studieplan/uvb_list_off.aspx`}><BookMarked />{t('sidebar.menu.uvDescriptions')}</a></DropdownMenuItem>}
               <DropdownMenuSeparator />
+              <DropdownMenuItem asChild><a href={`${baseUrl}/help/mainhelp.aspx`}><LifeBuoy />{t('navShell.help')}</a></DropdownMenuItem>
+              <DropdownMenuItem asChild><a href={`${baseUrl}/default.aspx?menu=kontakt`}><Mail />{t('navShell.contactLectio')}</a></DropdownMenuItem>
+              <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={openSettings}><Settings />{t('sidebar.menu.settings')}</DropdownMenuItem>
+              <DropdownMenuItem onSelect={openFeedback}><MessageCircle />{t('navShell.helpFeedback')}</DropdownMenuItem>
               <DropdownMenuItem onSelect={toggleTheme}>{isDark ? <Sun /> : <Moon />}{isDark ? t('sidebar.lightModeTitle') : t('sidebar.darkModeTitle')}</DropdownMenuItem>
               <DropdownMenuItem onSelect={showOriginal}><EyeOff />{t('horizontalNav.showOriginal')}</DropdownMenuItem>
               {currentStudent && (

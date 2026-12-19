@@ -40,7 +40,7 @@ betterlectio/
 │   ├── hide-flash.content.ts # FOUC prevention + CSS layer wrapping
 │   ├── elevfeedback-frame.content.ts # document_start chrome strip for Elevfeedback editor iframe
 │   ├── session-renew.content.ts # Session dialogs + renewal; draft-aware expiry reload
-│   ├── redirect-forside.content.ts # Redirects default.aspx to forside.aspx
+│   ├── redirect-forside.content.ts # Redirects bare default.aspx to forside.aspx (query-bearing Hovedmenu/Kontakt stay; lib/forside-redirect.ts)
 │   └── background.ts         # Background service worker
 ├── components/               # UI components (AppSidebar, FindSkemaPage, etc.)
 │   └── ui/                   # shadcn/ui components (20+)
