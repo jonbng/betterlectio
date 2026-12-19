@@ -1,0 +1,3311 @@
+[
+  {
+    "client": "android",
+    "ref": "f7b3a2c",
+    "kind": "rpc",
+    "name": "confirm_auth_attempt",
+    "args": ["p_completion_kind","p_request_id"],
+    "calls": [["p_completion_kind","p_request_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseAuthService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "f7b3a2c",
+    "kind": "rpc",
+    "name": "get_my_feedback_thread",
+    "args": ["p_feedback_id"],
+    "calls": [["p_feedback_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseFeedbackService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "f7b3a2c",
+    "kind": "rpc",
+    "name": "get_my_profile_picture_state",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseProfilePictureService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "f7b3a2c",
+    "kind": "rpc",
+    "name": "get_referral_stats",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseReferralService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "f7b3a2c",
+    "kind": "rpc",
+    "name": "get_student_homework_statuses",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseHomeworkService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "f7b3a2c",
+    "kind": "rpc",
+    "name": "get_student_lesson_mappings_v2",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseSubjectService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "f7b3a2c",
+    "kind": "rpc",
+    "name": "get_student_profile",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseStudentProfileService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "f7b3a2c",
+    "kind": "rpc",
+    "name": "list_my_feedback",
+    "args": [],
+    "calls": [[]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseFeedbackService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "f7b3a2c",
+    "kind": "rpc",
+    "name": "register_feedback_attachment",
+    "args": ["p_byte_size","p_feedback_id","p_height","p_kind","p_mime_type","p_storage_path","p_width"],
+    "calls": [["p_byte_size","p_feedback_id","p_height","p_kind","p_mime_type","p_storage_path","p_width"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseFeedbackService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "f7b3a2c",
+    "kind": "rpc",
+    "name": "reply_to_feedback",
+    "args": ["p_body","p_feedback_id"],
+    "calls": [["p_body","p_feedback_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseFeedbackService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "f7b3a2c",
+    "kind": "rpc",
+    "name": "reset_user_lesson_override_v2",
+    "args": ["p_client_updated_at","p_last_modified_by","p_mapping_id","p_school_id","p_student_id"],
+    "calls": [["p_client_updated_at","p_last_modified_by","p_mapping_id","p_school_id","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseSubjectService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "f7b3a2c",
+    "kind": "rpc",
+    "name": "submit_feedback",
+    "args": ["p_category","p_context","p_message","p_platform","p_school_id","p_student_id"],
+    "calls": [["p_category","p_context","p_message","p_platform","p_school_id","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseFeedbackService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "f7b3a2c",
+    "kind": "rpc",
+    "name": "sync_student_week",
+    "args": ["p_lessons","p_student_id","p_week_key"],
+    "calls": [["p_lessons","p_student_id","p_week_key"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseScheduleService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "f7b3a2c",
+    "kind": "rpc",
+    "name": "update_student_lesson_content",
+    "args": ["p_client_updated_at","p_content","p_lesson_key","p_student_id"],
+    "calls": [["p_client_updated_at","p_content","p_lesson_key","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseScheduleService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "f7b3a2c",
+    "kind": "rpc",
+    "name": "upsert_student_homework_status",
+    "args": ["p_client_updated_at","p_display_date","p_entry_id","p_hold","p_is_done","p_items_json","p_last_modified_by","p_lesson_date","p_note","p_room","p_school_id","p_student_id","p_teacher","p_title"],
+    "calls": [["p_client_updated_at","p_display_date","p_entry_id","p_hold","p_is_done","p_items_json","p_last_modified_by","p_lesson_date","p_note","p_room","p_school_id","p_student_id","p_teacher","p_title"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseHomeworkService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "f7b3a2c",
+    "kind": "rpc",
+    "name": "upsert_user_lesson_override_v2",
+    "args": ["p_client_updated_at","p_color_hue","p_display_name","p_icon","p_last_modified_by","p_mapping_id","p_school_id","p_student_id"],
+    "calls": [["p_client_updated_at","p_color_hue","p_display_name","p_icon","p_last_modified_by","p_mapping_id","p_school_id","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseSubjectService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "f7b3a2c",
+    "kind": "function",
+    "name": "lectio-auth",
+    "fields": ["client","qrId","schoolId","userId"],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseAuthService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "f7b3a2c",
+    "kind": "function",
+    "name": "profile-picture-submit",
+    "fields": ["file","lectioFile","platform","schoolId","studentId"],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseProfilePictureService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "f7b3a2c",
+    "kind": "function",
+    "name": "referral-finalize",
+    "fields": ["clientVersion","cookieId","platform","schoolId","studentId"],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseReferralService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "f7b3a2c",
+    "kind": "table",
+    "name": "schools",
+    "columns": ["name"],
+    "ops": ["select"],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseSchoolService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "5b151ef",
+    "kind": "rpc",
+    "name": "confirm_auth_attempt",
+    "args": ["p_completion_kind","p_request_id"],
+    "calls": [["p_completion_kind","p_request_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseAuthService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "5b151ef",
+    "kind": "rpc",
+    "name": "get_my_feedback_thread",
+    "args": ["p_feedback_id"],
+    "calls": [["p_feedback_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseFeedbackService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "5b151ef",
+    "kind": "rpc",
+    "name": "get_my_profile_picture_state",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseProfilePictureService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "5b151ef",
+    "kind": "rpc",
+    "name": "get_referral_stats",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseReferralService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "5b151ef",
+    "kind": "rpc",
+    "name": "get_student_homework_statuses",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseHomeworkService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "5b151ef",
+    "kind": "rpc",
+    "name": "get_student_lesson_mappings_v2",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseSubjectService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "5b151ef",
+    "kind": "rpc",
+    "name": "get_student_profile",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseStudentProfileService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "5b151ef",
+    "kind": "rpc",
+    "name": "list_my_feedback",
+    "args": [],
+    "calls": [[]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseFeedbackService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "5b151ef",
+    "kind": "rpc",
+    "name": "register_feedback_attachment",
+    "args": ["p_byte_size","p_feedback_id","p_height","p_kind","p_mime_type","p_storage_path","p_width"],
+    "calls": [["p_byte_size","p_feedback_id","p_height","p_kind","p_mime_type","p_storage_path","p_width"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseFeedbackService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "5b151ef",
+    "kind": "rpc",
+    "name": "reply_to_feedback",
+    "args": ["p_body","p_feedback_id"],
+    "calls": [["p_body","p_feedback_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseFeedbackService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "5b151ef",
+    "kind": "rpc",
+    "name": "reset_user_lesson_override_v2",
+    "args": ["p_client_updated_at","p_last_modified_by","p_mapping_id","p_school_id","p_student_id"],
+    "calls": [["p_client_updated_at","p_last_modified_by","p_mapping_id","p_school_id","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseSubjectService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "5b151ef",
+    "kind": "rpc",
+    "name": "submit_feedback",
+    "args": ["p_category","p_context","p_message","p_platform","p_school_id","p_student_id"],
+    "calls": [["p_category","p_context","p_message","p_platform","p_school_id","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseFeedbackService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "5b151ef",
+    "kind": "rpc",
+    "name": "sync_student_week",
+    "args": ["p_lessons","p_student_id","p_week_key"],
+    "calls": [["p_lessons","p_student_id","p_week_key"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseScheduleService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "5b151ef",
+    "kind": "rpc",
+    "name": "update_student_lesson_content",
+    "args": ["p_client_updated_at","p_content","p_lesson_key","p_student_id"],
+    "calls": [["p_client_updated_at","p_content","p_lesson_key","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseScheduleService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "5b151ef",
+    "kind": "rpc",
+    "name": "upsert_student_homework_status",
+    "args": ["p_client_updated_at","p_display_date","p_entry_id","p_hold","p_is_done","p_items_json","p_last_modified_by","p_lesson_date","p_note","p_room","p_school_id","p_student_id","p_teacher","p_title"],
+    "calls": [["p_client_updated_at","p_display_date","p_entry_id","p_hold","p_is_done","p_items_json","p_last_modified_by","p_lesson_date","p_note","p_room","p_school_id","p_student_id","p_teacher","p_title"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseHomeworkService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "5b151ef",
+    "kind": "rpc",
+    "name": "upsert_user_lesson_override_v2",
+    "args": ["p_client_updated_at","p_color_hue","p_display_name","p_icon","p_last_modified_by","p_mapping_id","p_school_id","p_student_id"],
+    "calls": [["p_client_updated_at","p_color_hue","p_display_name","p_icon","p_last_modified_by","p_mapping_id","p_school_id","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseSubjectService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "5b151ef",
+    "kind": "function",
+    "name": "lectio-auth",
+    "fields": ["client","qrId","schoolId","userId"],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseAuthService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "5b151ef",
+    "kind": "function",
+    "name": "profile-picture-submit",
+    "fields": ["file","lectioFile","platform","schoolId","studentId"],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseProfilePictureService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "5b151ef",
+    "kind": "function",
+    "name": "referral-finalize",
+    "fields": ["clientVersion","cookieId","platform","schoolId","studentId"],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseReferralService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "5b151ef",
+    "kind": "table",
+    "name": "schools",
+    "columns": ["name"],
+    "ops": ["select"],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseSchoolService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "9e4a9a2",
+    "kind": "rpc",
+    "name": "confirm_auth_attempt",
+    "args": ["p_completion_kind","p_request_id"],
+    "calls": [["p_completion_kind","p_request_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseAuthService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "9e4a9a2",
+    "kind": "rpc",
+    "name": "create_calendar_feed_token",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/calendarfeed/SupabaseCalendarFeedService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "9e4a9a2",
+    "kind": "rpc",
+    "name": "get_calendar_feed_status",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/calendarfeed/SupabaseCalendarFeedService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "9e4a9a2",
+    "kind": "rpc",
+    "name": "get_my_feedback_thread",
+    "args": ["p_feedback_id"],
+    "calls": [["p_feedback_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseFeedbackService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "9e4a9a2",
+    "kind": "rpc",
+    "name": "get_my_profile_picture_state",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseProfilePictureService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "9e4a9a2",
+    "kind": "rpc",
+    "name": "get_referral_stats",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseReferralService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "9e4a9a2",
+    "kind": "rpc",
+    "name": "get_student_homework_statuses",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseHomeworkService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "9e4a9a2",
+    "kind": "rpc",
+    "name": "get_student_lesson_mappings_v2",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseSubjectService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "9e4a9a2",
+    "kind": "rpc",
+    "name": "get_student_profile",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseStudentProfileService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "9e4a9a2",
+    "kind": "rpc",
+    "name": "list_my_feedback",
+    "args": [],
+    "calls": [[]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseFeedbackService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "9e4a9a2",
+    "kind": "rpc",
+    "name": "register_feedback_attachment",
+    "args": ["p_byte_size","p_feedback_id","p_height","p_kind","p_mime_type","p_storage_path","p_width"],
+    "calls": [["p_byte_size","p_feedback_id","p_height","p_kind","p_mime_type","p_storage_path","p_width"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseFeedbackService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "9e4a9a2",
+    "kind": "rpc",
+    "name": "reply_to_feedback",
+    "args": ["p_body","p_feedback_id"],
+    "calls": [["p_body","p_feedback_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseFeedbackService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "9e4a9a2",
+    "kind": "rpc",
+    "name": "reset_user_lesson_override_v2",
+    "args": ["p_client_updated_at","p_last_modified_by","p_mapping_id","p_school_id","p_student_id"],
+    "calls": [["p_client_updated_at","p_last_modified_by","p_mapping_id","p_school_id","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseSubjectService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "9e4a9a2",
+    "kind": "rpc",
+    "name": "revoke_calendar_feed",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/calendarfeed/SupabaseCalendarFeedService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "9e4a9a2",
+    "kind": "rpc",
+    "name": "submit_feedback",
+    "args": ["p_category","p_context","p_message","p_platform","p_school_id","p_student_id"],
+    "calls": [["p_category","p_context","p_message","p_platform","p_school_id","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseFeedbackService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "9e4a9a2",
+    "kind": "rpc",
+    "name": "sync_student_week",
+    "args": ["p_lessons","p_student_id","p_week_key"],
+    "calls": [["p_lessons","p_student_id","p_week_key"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseScheduleService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "9e4a9a2",
+    "kind": "rpc",
+    "name": "update_calendar_feed_extras",
+    "args": ["p_include_homework","p_school_id","p_student_id"],
+    "calls": [["p_include_homework","p_school_id","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/calendarfeed/SupabaseCalendarFeedService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "9e4a9a2",
+    "kind": "rpc",
+    "name": "update_student_lesson_content",
+    "args": ["p_client_updated_at","p_content","p_lesson_key","p_student_id"],
+    "calls": [["p_client_updated_at","p_content","p_lesson_key","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseScheduleService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "9e4a9a2",
+    "kind": "rpc",
+    "name": "upsert_student_homework_status",
+    "args": ["p_client_updated_at","p_display_date","p_entry_id","p_hold","p_is_done","p_items_json","p_last_modified_by","p_lesson_date","p_note","p_room","p_school_id","p_student_id","p_teacher","p_title"],
+    "calls": [["p_client_updated_at","p_display_date","p_entry_id","p_hold","p_is_done","p_items_json","p_last_modified_by","p_lesson_date","p_note","p_room","p_school_id","p_student_id","p_teacher","p_title"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseHomeworkService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "9e4a9a2",
+    "kind": "rpc",
+    "name": "upsert_user_lesson_override_v2",
+    "args": ["p_client_updated_at","p_color_hue","p_display_name","p_icon","p_last_modified_by","p_mapping_id","p_school_id","p_student_id"],
+    "calls": [["p_client_updated_at","p_color_hue","p_display_name","p_icon","p_last_modified_by","p_mapping_id","p_school_id","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseSubjectService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "9e4a9a2",
+    "kind": "function",
+    "name": "calendar-feed",
+    "fields": [],
+    "curated": true,
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/calendarfeed/CalendarFeedLinks.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "9e4a9a2",
+    "kind": "function",
+    "name": "lectio-auth",
+    "fields": ["client","qrId","schoolId","userId"],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseAuthService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "9e4a9a2",
+    "kind": "function",
+    "name": "profile-picture-submit",
+    "fields": ["file","lectioFile","platform","schoolId","studentId"],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseProfilePictureService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "9e4a9a2",
+    "kind": "function",
+    "name": "referral-finalize",
+    "fields": ["clientVersion","cookieId","platform","schoolId","studentId"],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseReferralService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "9e4a9a2",
+    "kind": "table",
+    "name": "schools",
+    "columns": ["name"],
+    "ops": ["select"],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseSchoolService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "9e4a9a2",
+    "kind": "table",
+    "name": "students",
+    "columns": ["id","lectio_first_name"],
+    "ops": ["select"],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseStudentProfileService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "confirm_auth_attempt",
+    "args": ["p_completion_kind","p_request_id"],
+    "calls": [["p_completion_kind","p_request_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseAuthService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "create_calendar_feed_token",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/calendarfeed/SupabaseCalendarFeedService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "get_app_remote_config",
+    "args": ["p_app_version","p_platform"],
+    "calls": [["p_app_version","p_platform"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/core/remoteconfig/RemoteConfigSource.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "get_calendar_feed_status",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/calendarfeed/SupabaseCalendarFeedService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "get_my_feedback_thread",
+    "args": ["p_feedback_id"],
+    "calls": [["p_feedback_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseFeedbackService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "get_my_profile_picture_state",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseProfilePictureService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "get_referral_stats",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseReferralService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "get_student_homework_statuses",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseHomeworkService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "get_student_lesson_mappings_v2",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseSubjectService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "get_student_profile",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseStudentProfileService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "list_my_feedback",
+    "args": [],
+    "calls": [[]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseFeedbackService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "register_feedback_attachment",
+    "args": ["p_byte_size","p_feedback_id","p_height","p_kind","p_mime_type","p_storage_path","p_width"],
+    "calls": [["p_byte_size","p_feedback_id","p_height","p_kind","p_mime_type","p_storage_path","p_width"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseFeedbackService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "reply_to_feedback",
+    "args": ["p_body","p_feedback_id"],
+    "calls": [["p_body","p_feedback_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseFeedbackService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "reset_user_lesson_override_v2",
+    "args": ["p_client_updated_at","p_last_modified_by","p_mapping_id","p_school_id","p_student_id"],
+    "calls": [["p_client_updated_at","p_last_modified_by","p_mapping_id","p_school_id","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseSubjectService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "revoke_calendar_feed",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/calendarfeed/SupabaseCalendarFeedService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "submit_feedback",
+    "args": ["p_category","p_context","p_message","p_platform","p_school_id","p_student_id"],
+    "calls": [["p_category","p_context","p_message","p_platform","p_school_id","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseFeedbackService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "sync_student_week",
+    "args": ["p_lessons","p_student_id","p_week_key"],
+    "calls": [["p_lessons","p_student_id","p_week_key"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseScheduleService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "update_calendar_feed_extras",
+    "args": ["p_include_homework","p_school_id","p_student_id"],
+    "calls": [["p_include_homework","p_school_id","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/calendarfeed/SupabaseCalendarFeedService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "update_student_lesson_content",
+    "args": ["p_client_updated_at","p_content","p_lesson_key","p_student_id"],
+    "calls": [["p_client_updated_at","p_content","p_lesson_key","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseScheduleService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "upsert_student_homework_status",
+    "args": ["p_client_updated_at","p_display_date","p_entry_id","p_hold","p_is_done","p_items_json","p_last_modified_by","p_lesson_date","p_note","p_room","p_school_id","p_student_id","p_teacher","p_title"],
+    "calls": [["p_client_updated_at","p_display_date","p_entry_id","p_hold","p_is_done","p_items_json","p_last_modified_by","p_lesson_date","p_note","p_room","p_school_id","p_student_id","p_teacher","p_title"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseHomeworkService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "upsert_user_lesson_override_v2",
+    "args": ["p_client_updated_at","p_color_hue","p_display_name","p_icon","p_last_modified_by","p_mapping_id","p_school_id","p_student_id"],
+    "calls": [["p_client_updated_at","p_color_hue","p_display_name","p_icon","p_last_modified_by","p_mapping_id","p_school_id","p_student_id"]],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseSubjectService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "origin/main",
+    "kind": "function",
+    "name": "calendar-feed",
+    "fields": [],
+    "curated": true,
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/calendarfeed/CalendarFeedLinks.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "origin/main",
+    "kind": "function",
+    "name": "lectio-auth",
+    "fields": ["client","qrId","schoolId","userId"],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseAuthService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "origin/main",
+    "kind": "function",
+    "name": "profile-picture-submit",
+    "fields": ["file","lectioFile","platform","schoolId","studentId"],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseProfilePictureService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "origin/main",
+    "kind": "function",
+    "name": "referral-finalize",
+    "fields": ["clientVersion","cookieId","platform","schoolId","studentId"],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseReferralService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "origin/main",
+    "kind": "table",
+    "name": "schools",
+    "columns": ["name"],
+    "ops": ["select"],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseSchoolService.kt"]
+  },
+  {
+    "client": "android",
+    "ref": "origin/main",
+    "kind": "table",
+    "name": "students",
+    "columns": ["id","lectio_first_name"],
+    "ops": ["select"],
+    "sources": ["app/src/main/java/dk/betterlectio/android/feature/supabase/SupabaseStudentProfileService.kt"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "rpc",
+    "name": "confirm_auth_attempt",
+    "args": ["p_completion_kind","p_request_id"],
+    "calls": [["p_completion_kind","p_request_id"]],
+    "sources": ["entrypoints/background.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "rpc",
+    "name": "get_my_feedback_thread",
+    "args": ["p_feedback_id"],
+    "calls": [["p_feedback_id"]],
+    "sources": ["lib/supabase/resources/feedback.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "rpc",
+    "name": "get_my_profile_picture_state",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["lib/supabase/resources/profile-pictures.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "rpc",
+    "name": "get_referral_stats",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["lib/supabase/resources/referrals.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "rpc",
+    "name": "get_student_lesson_mappings",
+    "args": ["p_gym_id","p_student_id"],
+    "calls": [["p_gym_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "rpc",
+    "name": "get_student_lesson_mappings_v2",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "rpc",
+    "name": "get_student_profile",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["lib/supabase/resources/student.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "rpc",
+    "name": "list_my_feedback",
+    "args": [],
+    "calls": [[]],
+    "sources": ["lib/supabase/resources/feedback.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "rpc",
+    "name": "register_feedback_attachment",
+    "args": ["p_byte_size","p_feedback_id","p_height","p_kind","p_mime_type","p_storage_path","p_width"],
+    "calls": [["p_byte_size","p_feedback_id","p_height","p_kind","p_mime_type","p_storage_path","p_width"]],
+    "sources": ["lib/supabase/resources/feedback.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "rpc",
+    "name": "reply_to_feedback",
+    "args": ["p_body","p_feedback_id"],
+    "calls": [["p_body","p_feedback_id"]],
+    "sources": ["lib/supabase/resources/feedback.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "rpc",
+    "name": "reset_user_lesson_override_v2",
+    "args": ["p_canonical_key","p_client_updated_at","p_last_modified_by","p_school_id","p_student_id"],
+    "calls": [["p_canonical_key","p_client_updated_at","p_last_modified_by","p_school_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "rpc",
+    "name": "submit_feedback",
+    "args": ["p_category","p_context","p_message","p_platform","p_school_id","p_student_id"],
+    "calls": [["p_category","p_context","p_message","p_platform","p_school_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/feedback.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "rpc",
+    "name": "touch_student_last_seen",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/student-activity.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "rpc",
+    "name": "update_school_student_count",
+    "args": ["p_count","p_school_id"],
+    "calls": [["p_count","p_school_id"]],
+    "sources": ["lib/school-student-count.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "rpc",
+    "name": "upsert_student_homework_status",
+    "args": ["p_client_updated_at","p_display_date","p_entry_id","p_hold","p_is_done","p_items_json","p_last_modified_by","p_lesson_date","p_note","p_room","p_school_id","p_student_id","p_teacher","p_title"],
+    "calls": [["p_client_updated_at","p_display_date","p_entry_id","p_hold","p_is_done","p_items_json","p_last_modified_by","p_lesson_date","p_note","p_room","p_school_id","p_student_id","p_teacher","p_title"]],
+    "sources": ["lib/supabase/resources/homework.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "rpc",
+    "name": "upsert_user_lesson_override_v2",
+    "args": ["p_canonical_key","p_client_updated_at","p_color_hue","p_default_color_hue","p_default_name","p_display_name","p_icon","p_last_modified_by","p_school_id","p_student_id"],
+    "calls": [["p_canonical_key","p_client_updated_at","p_color_hue","p_default_color_hue","p_default_name","p_display_name","p_icon","p_last_modified_by","p_school_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "rpc",
+    "name": "upsert_user_school_theme",
+    "args": ["p_client_updated_at","p_school_id","p_theme_id"],
+    "calls": [["p_client_updated_at","p_school_id","p_theme_id"]],
+    "sources": ["lib/supabase/resources/user-settings.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "rpc",
+    "name": "upsert_user_settings",
+    "args": ["p_client_updated_at","p_schema_version","p_settings"],
+    "calls": [["p_client_updated_at","p_schema_version","p_settings"]],
+    "sources": ["lib/supabase/resources/user-settings.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "function",
+    "name": "lectio-auth",
+    "fields": ["client","qrId","schoolId","userId"],
+    "sources": ["entrypoints/background.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "function",
+    "name": "mint-website-login",
+    "fields": [],
+    "sources": ["entrypoints/background.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "function",
+    "name": "profile-picture-submit",
+    "fields": ["file","platform","schoolId","studentId"],
+    "sources": ["entrypoints/background.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "function",
+    "name": "referral-finalize",
+    "fields": ["extensionVersion","schoolId","studentId"],
+    "sources": ["lib/referral.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "table",
+    "name": "homework_entries",
+    "columns": ["entry_id","lesson_date","school_id"],
+    "ops": ["select"],
+    "sources": ["components/LektierPage.tsx","lib/supabase/resources/homework.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "table",
+    "name": "lesson_mappings",
+    "columns": ["gym_id"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "table",
+    "name": "lessons",
+    "columns": ["lesson_date","week_key"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "table",
+    "name": "school_lesson_mappings",
+    "columns": ["canonical_key","deleted_at","school_id"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "table",
+    "name": "schools",
+    "columns": ["display_name","id","name"],
+    "ops": ["select"],
+    "sources": ["components/AppSidebar.tsx"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "table",
+    "name": "student_homework",
+    "columns": ["done_updated_at","homework_id","is_done","student_id"],
+    "ops": ["select","upsert"],
+    "sources": ["components/LektierPage.tsx","lib/supabase/resources/homework.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "table",
+    "name": "students",
+    "columns": ["app_installed_at","class_name","custom_pfp_url","description","dismissed_app_prompt_at","extension_installed_at","extension_uninstalled_at","id","instagram","last_seen_at","lectio_first_name","lectio_last_name","lectio_pfp_url","name","school_id","show_birthday","supabase_id"],
+    "ops": ["select","subscribe","update"],
+    "curated": true,
+    "sources": ["components/AppSidebar.tsx","components/ForsideGreeting.tsx","components/HorizontalNavbar.tsx","components/MobileAppDrawer.tsx","components/MobileAppInvitePopup.tsx","components/OnboardingWizard.tsx","components/ProfilPage.tsx","entrypoints/background.ts","lib/supabase/resources/student.ts","lib/supabase/student-lookup.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "table",
+    "name": "user_lesson_overrides",
+    "columns": ["deleted_at","student_id","updated_at"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "table",
+    "name": "user_school_themes",
+    "columns": ["supabase_id"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/user-settings.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.41",
+    "kind": "table",
+    "name": "user_settings",
+    "columns": ["supabase_id"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/user-settings.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "rpc",
+    "name": "claim_next_announcement",
+    "args": ["p_browser","p_context_id","p_extension_version","p_locale","p_page"],
+    "calls": [["p_browser","p_context_id","p_extension_version","p_locale","p_page"]],
+    "sources": ["lib/announcements.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "rpc",
+    "name": "confirm_auth_attempt",
+    "args": ["p_completion_kind","p_request_id"],
+    "calls": [["p_completion_kind","p_request_id"]],
+    "sources": ["entrypoints/background.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "rpc",
+    "name": "get_extension_health",
+    "args": ["p_browser","p_installed_version"],
+    "calls": [["p_browser","p_installed_version"]],
+    "sources": ["lib/extension-health.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "rpc",
+    "name": "get_my_feedback_thread",
+    "args": ["p_feedback_id"],
+    "calls": [["p_feedback_id"]],
+    "sources": ["lib/supabase/resources/feedback.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "rpc",
+    "name": "get_my_profile_picture_state",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["lib/supabase/resources/profile-pictures.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "rpc",
+    "name": "get_referral_stats",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["lib/supabase/resources/referrals.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "rpc",
+    "name": "get_student_lesson_mappings",
+    "args": ["p_gym_id","p_student_id"],
+    "calls": [["p_gym_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "rpc",
+    "name": "get_student_lesson_mappings_v2",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "rpc",
+    "name": "get_student_profile",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["lib/supabase/resources/student.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "rpc",
+    "name": "list_my_feedback",
+    "args": [],
+    "calls": [[]],
+    "sources": ["lib/supabase/resources/feedback.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "rpc",
+    "name": "record_announcement_event",
+    "args": ["p_announcement_id","p_claim_token","p_event"],
+    "calls": [["p_announcement_id","p_claim_token","p_event"]],
+    "sources": ["lib/announcements.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "rpc",
+    "name": "register_feedback_attachment",
+    "args": ["p_byte_size","p_feedback_id","p_height","p_kind","p_mime_type","p_storage_path","p_width"],
+    "calls": [["p_byte_size","p_feedback_id","p_height","p_kind","p_mime_type","p_storage_path","p_width"]],
+    "sources": ["lib/supabase/resources/feedback.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "rpc",
+    "name": "reply_to_feedback",
+    "args": ["p_body","p_feedback_id"],
+    "calls": [["p_body","p_feedback_id"]],
+    "sources": ["lib/supabase/resources/feedback.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "rpc",
+    "name": "reset_user_lesson_override_v2",
+    "args": ["p_canonical_key","p_client_updated_at","p_last_modified_by","p_school_id","p_student_id"],
+    "calls": [["p_canonical_key","p_client_updated_at","p_last_modified_by","p_school_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "rpc",
+    "name": "submit_feedback",
+    "args": ["p_category","p_context","p_message","p_platform","p_school_id","p_student_id"],
+    "calls": [["p_category","p_context","p_message","p_platform","p_school_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/feedback.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "rpc",
+    "name": "touch_student_last_seen",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/student-activity.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "rpc",
+    "name": "update_school_student_count",
+    "args": ["p_count","p_school_id"],
+    "calls": [["p_count","p_school_id"]],
+    "sources": ["lib/school-student-count.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "rpc",
+    "name": "upsert_student_homework_status",
+    "args": ["p_client_updated_at","p_display_date","p_entry_id","p_hold","p_is_done","p_items_json","p_last_modified_by","p_lesson_date","p_note","p_room","p_school_id","p_student_id","p_teacher","p_title"],
+    "calls": [["p_client_updated_at","p_display_date","p_entry_id","p_hold","p_is_done","p_items_json","p_last_modified_by","p_lesson_date","p_note","p_room","p_school_id","p_student_id","p_teacher","p_title"]],
+    "sources": ["lib/supabase/resources/homework.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "rpc",
+    "name": "upsert_user_lesson_override_v2",
+    "args": ["p_canonical_key","p_client_updated_at","p_color_hue","p_default_color_hue","p_default_name","p_display_name","p_icon","p_last_modified_by","p_school_id","p_student_id"],
+    "calls": [["p_canonical_key","p_client_updated_at","p_color_hue","p_default_color_hue","p_default_name","p_display_name","p_icon","p_last_modified_by","p_school_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "rpc",
+    "name": "upsert_user_school_theme",
+    "args": ["p_client_updated_at","p_school_id","p_theme_id"],
+    "calls": [["p_client_updated_at","p_school_id","p_theme_id"]],
+    "sources": ["lib/supabase/resources/user-settings.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "rpc",
+    "name": "upsert_user_settings",
+    "args": ["p_client_updated_at","p_schema_version","p_settings"],
+    "calls": [["p_client_updated_at","p_schema_version","p_settings"]],
+    "sources": ["lib/supabase/resources/user-settings.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "function",
+    "name": "lectio-auth",
+    "fields": ["client","qrId","schoolId","userId"],
+    "sources": ["entrypoints/background.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "function",
+    "name": "mint-website-login",
+    "fields": [],
+    "sources": ["entrypoints/background.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "function",
+    "name": "profile-picture-submit",
+    "fields": ["file","lectioFile","platform","schoolId","studentId"],
+    "sources": ["entrypoints/background.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "function",
+    "name": "referral-finalize",
+    "fields": ["extensionVersion","schoolId","studentId"],
+    "sources": ["lib/referral.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "table",
+    "name": "homework_entries",
+    "columns": ["entry_id","lesson_date","school_id"],
+    "ops": ["select"],
+    "sources": ["components/LektierPage.tsx","lib/supabase/resources/homework.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "table",
+    "name": "lesson_mappings",
+    "columns": ["gym_id"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "table",
+    "name": "lessons",
+    "columns": ["lesson_date","week_key"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "table",
+    "name": "school_lesson_mappings",
+    "columns": ["canonical_key","deleted_at","school_id"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "table",
+    "name": "schools",
+    "columns": ["display_name","id","name"],
+    "ops": ["select"],
+    "sources": ["components/AppSidebar.tsx"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "table",
+    "name": "student_homework",
+    "columns": ["done_updated_at","homework_id","is_done","student_id"],
+    "ops": ["select","upsert"],
+    "sources": ["components/LektierPage.tsx","lib/supabase/resources/homework.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "table",
+    "name": "students",
+    "columns": ["app_installed_at","class_name","custom_pfp_url","description","dismissed_app_prompt_at","extension_installed_at","extension_uninstalled_at","id","instagram","last_seen_at","lectio_first_name","lectio_last_name","lectio_pfp_url","name","school_id","show_birthday","supabase_id"],
+    "ops": ["select","subscribe","update"],
+    "curated": true,
+    "sources": ["components/AppSidebar.tsx","components/ForsideGreeting.tsx","components/HorizontalNavbar.tsx","components/MobileAppDrawer.tsx","components/MobileAppInvitePopup.tsx","components/OnboardingWizard.tsx","components/ProfilPage.tsx","entrypoints/background.ts","lib/supabase/resources/student.ts","lib/supabase/student-lookup.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "table",
+    "name": "user_lesson_overrides",
+    "columns": ["deleted_at","student_id","updated_at"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "table",
+    "name": "user_school_themes",
+    "columns": ["supabase_id"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/user-settings.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.49",
+    "kind": "table",
+    "name": "user_settings",
+    "columns": ["supabase_id"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/user-settings.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "rpc",
+    "name": "claim_next_announcement",
+    "args": ["p_browser","p_context_id","p_extension_version","p_locale","p_page"],
+    "calls": [["p_browser","p_context_id","p_extension_version","p_locale","p_page"]],
+    "sources": ["lib/announcements.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "rpc",
+    "name": "confirm_auth_attempt",
+    "args": ["p_completion_kind","p_request_id"],
+    "calls": [["p_completion_kind","p_request_id"]],
+    "sources": ["entrypoints/background.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "rpc",
+    "name": "create_calendar_feed_token",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["lib/calendar-feed.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "rpc",
+    "name": "get_calendar_feed_status",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["lib/calendar-feed.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "rpc",
+    "name": "get_extension_health",
+    "args": ["p_browser","p_installed_version"],
+    "calls": [["p_browser","p_installed_version"]],
+    "sources": ["lib/extension-health.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "rpc",
+    "name": "get_extension_remote_config",
+    "args": [],
+    "calls": [[]],
+    "sources": ["lib/remote-config.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "rpc",
+    "name": "get_my_feedback_thread",
+    "args": ["p_feedback_id"],
+    "calls": [["p_feedback_id"]],
+    "sources": ["lib/supabase/resources/feedback.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "rpc",
+    "name": "get_my_profile_picture_state",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["lib/supabase/resources/profile-pictures.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "rpc",
+    "name": "get_referral_stats",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["lib/supabase/resources/referrals.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "rpc",
+    "name": "get_student_lesson_mappings",
+    "args": ["p_gym_id","p_student_id"],
+    "calls": [["p_gym_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "rpc",
+    "name": "get_student_lesson_mappings_v2",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "rpc",
+    "name": "get_student_profile",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["lib/supabase/resources/student.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "rpc",
+    "name": "list_my_feedback",
+    "args": [],
+    "calls": [[]],
+    "sources": ["lib/supabase/resources/feedback.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "rpc",
+    "name": "record_announcement_event",
+    "args": ["p_announcement_id","p_claim_token","p_event"],
+    "calls": [["p_announcement_id","p_claim_token","p_event"]],
+    "sources": ["lib/announcements.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "rpc",
+    "name": "register_feedback_attachment",
+    "args": ["p_byte_size","p_feedback_id","p_height","p_kind","p_mime_type","p_storage_path","p_width"],
+    "calls": [["p_byte_size","p_feedback_id","p_height","p_kind","p_mime_type","p_storage_path","p_width"]],
+    "sources": ["lib/supabase/resources/feedback.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "rpc",
+    "name": "reply_to_feedback",
+    "args": ["p_body","p_feedback_id"],
+    "calls": [["p_body","p_feedback_id"]],
+    "sources": ["lib/supabase/resources/feedback.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "rpc",
+    "name": "reset_user_lesson_override_v2",
+    "args": ["p_canonical_key","p_client_updated_at","p_last_modified_by","p_school_id","p_student_id"],
+    "calls": [["p_canonical_key","p_client_updated_at","p_last_modified_by","p_school_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "rpc",
+    "name": "revoke_calendar_feed",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["lib/calendar-feed.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "rpc",
+    "name": "submit_feedback",
+    "args": ["p_category","p_context","p_message","p_platform","p_school_id","p_student_id"],
+    "calls": [["p_category","p_context","p_message","p_platform","p_school_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/feedback.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "rpc",
+    "name": "sync_student_week",
+    "args": ["p_lessons","p_student_id","p_week_key"],
+    "calls": [["p_lessons","p_student_id","p_week_key"]],
+    "sources": ["lib/calendar-feed.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "rpc",
+    "name": "touch_student_last_seen",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/student-activity.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "rpc",
+    "name": "update_calendar_feed_extras",
+    "args": ["p_assignments","p_include_homework","p_school_id","p_student_id","p_subject_names"],
+    "calls": [["p_assignments","p_school_id","p_student_id","p_subject_names"],["p_include_homework","p_school_id","p_student_id"]],
+    "sources": ["lib/calendar-feed.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "rpc",
+    "name": "update_school_student_count",
+    "args": ["p_count","p_school_id"],
+    "calls": [["p_count","p_school_id"]],
+    "sources": ["lib/school-student-count.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "rpc",
+    "name": "upsert_student_homework_status",
+    "args": ["p_client_updated_at","p_display_date","p_entry_id","p_hold","p_is_done","p_items_json","p_last_modified_by","p_lesson_date","p_note","p_room","p_school_id","p_student_id","p_teacher","p_title"],
+    "calls": [["p_client_updated_at","p_display_date","p_entry_id","p_hold","p_is_done","p_items_json","p_last_modified_by","p_lesson_date","p_note","p_room","p_school_id","p_student_id","p_teacher","p_title"]],
+    "sources": ["lib/supabase/resources/homework.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "rpc",
+    "name": "upsert_user_lesson_override_v2",
+    "args": ["p_canonical_key","p_client_updated_at","p_color_hue","p_default_color_hue","p_default_name","p_display_name","p_icon","p_last_modified_by","p_school_id","p_student_id"],
+    "calls": [["p_canonical_key","p_client_updated_at","p_color_hue","p_default_color_hue","p_default_name","p_display_name","p_icon","p_last_modified_by","p_school_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "rpc",
+    "name": "upsert_user_school_theme",
+    "args": ["p_client_updated_at","p_school_id","p_theme_id"],
+    "calls": [["p_client_updated_at","p_school_id","p_theme_id"]],
+    "sources": ["lib/supabase/resources/user-settings.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "rpc",
+    "name": "upsert_user_settings",
+    "args": ["p_client_updated_at","p_schema_version","p_settings"],
+    "calls": [["p_client_updated_at","p_schema_version","p_settings"]],
+    "sources": ["lib/supabase/resources/user-settings.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "function",
+    "name": "calendar-feed",
+    "fields": [],
+    "sources": ["lib/calendar-feed.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "function",
+    "name": "lectio-auth",
+    "fields": ["client","qrId","schoolId","userId"],
+    "sources": ["entrypoints/background.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "function",
+    "name": "mint-website-login",
+    "fields": [],
+    "sources": ["entrypoints/background.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "function",
+    "name": "profile-picture-submit",
+    "fields": ["file","lectioFile","platform","schoolId","studentId"],
+    "sources": ["entrypoints/background.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "function",
+    "name": "referral-finalize",
+    "fields": ["extensionVersion","schoolId","studentId"],
+    "sources": ["lib/referral.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "table",
+    "name": "homework_entries",
+    "columns": ["entry_id","lesson_date","school_id"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/homework.ts","lib/use-homework-done.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "table",
+    "name": "lesson_mappings",
+    "columns": ["gym_id"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "table",
+    "name": "lessons",
+    "columns": ["lesson_date","week_key"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "table",
+    "name": "school_lesson_mappings",
+    "columns": ["canonical_key","deleted_at","school_id"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "table",
+    "name": "schools",
+    "columns": ["display_name","id","name"],
+    "ops": ["select"],
+    "sources": ["components/AppSidebar.tsx"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "table",
+    "name": "student_homework",
+    "columns": ["done_updated_at","homework_id","is_done","student_id"],
+    "ops": ["select","upsert"],
+    "sources": ["lib/supabase/resources/homework.ts","lib/use-homework-done.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "table",
+    "name": "students",
+    "columns": ["app_installed_at","class_name","custom_pfp_url","description","dismissed_app_prompt_at","extension_installed_at","extension_uninstalled_at","id","instagram","last_seen_at","lectio_first_name","lectio_last_name","lectio_pfp_url","name","school_id","show_birthday","supabase_id"],
+    "ops": ["select","subscribe","update"],
+    "curated": true,
+    "sources": ["components/AppSidebar.tsx","components/ForsideGreeting.tsx","components/HorizontalNavbar.tsx","components/MobileAppDrawer.tsx","components/MobileAppInvitePopup.tsx","components/OnboardingWizard.tsx","components/ProfilPage.tsx","entrypoints/background.ts","lib/supabase/resources/student.ts","lib/supabase/student-lookup.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "table",
+    "name": "user_lesson_overrides",
+    "columns": ["deleted_at","student_id","updated_at"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "table",
+    "name": "user_school_themes",
+    "columns": ["supabase_id"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/user-settings.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "v0.0.50",
+    "kind": "table",
+    "name": "user_settings",
+    "columns": ["supabase_id"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/user-settings.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "rpc",
+    "name": "claim_next_announcement",
+    "args": ["p_browser","p_context_id","p_extension_version","p_locale","p_page"],
+    "calls": [["p_browser","p_context_id","p_extension_version","p_locale","p_page"]],
+    "sources": ["lib/announcements.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "rpc",
+    "name": "confirm_auth_attempt",
+    "args": ["p_completion_kind","p_request_id"],
+    "calls": [["p_completion_kind","p_request_id"]],
+    "sources": ["entrypoints/background.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "rpc",
+    "name": "create_calendar_feed_token",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["lib/calendar-feed.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "rpc",
+    "name": "get_calendar_feed_status",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["lib/calendar-feed.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "rpc",
+    "name": "get_extension_health",
+    "args": ["p_browser","p_installed_version"],
+    "calls": [["p_browser","p_installed_version"]],
+    "sources": ["lib/extension-health.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "rpc",
+    "name": "get_extension_remote_config",
+    "args": [],
+    "calls": [[]],
+    "sources": ["lib/remote-config.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "rpc",
+    "name": "get_my_feedback_thread",
+    "args": ["p_feedback_id"],
+    "calls": [["p_feedback_id"]],
+    "sources": ["lib/supabase/resources/feedback.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "rpc",
+    "name": "get_my_profile_picture_state",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["lib/supabase/resources/profile-pictures.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "rpc",
+    "name": "get_referral_stats",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["lib/supabase/resources/referrals.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "rpc",
+    "name": "get_student_lesson_mappings",
+    "args": ["p_gym_id","p_student_id"],
+    "calls": [["p_gym_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "rpc",
+    "name": "get_student_lesson_mappings_v2",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "rpc",
+    "name": "get_student_profile",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["lib/supabase/resources/student.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "rpc",
+    "name": "list_my_feedback",
+    "args": [],
+    "calls": [[]],
+    "sources": ["lib/supabase/resources/feedback.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "rpc",
+    "name": "record_announcement_event",
+    "args": ["p_announcement_id","p_claim_token","p_event"],
+    "calls": [["p_announcement_id","p_claim_token","p_event"]],
+    "sources": ["lib/announcements.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "rpc",
+    "name": "register_feedback_attachment",
+    "args": ["p_byte_size","p_feedback_id","p_height","p_kind","p_mime_type","p_storage_path","p_width"],
+    "calls": [["p_byte_size","p_feedback_id","p_height","p_kind","p_mime_type","p_storage_path","p_width"]],
+    "sources": ["lib/supabase/resources/feedback.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "rpc",
+    "name": "reply_to_feedback",
+    "args": ["p_body","p_feedback_id"],
+    "calls": [["p_body","p_feedback_id"]],
+    "sources": ["lib/supabase/resources/feedback.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "rpc",
+    "name": "reset_user_lesson_override_v2",
+    "args": ["p_canonical_key","p_client_updated_at","p_last_modified_by","p_school_id","p_student_id"],
+    "calls": [["p_canonical_key","p_client_updated_at","p_last_modified_by","p_school_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "rpc",
+    "name": "revoke_calendar_feed",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["lib/calendar-feed.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "rpc",
+    "name": "submit_feedback",
+    "args": ["p_category","p_context","p_message","p_platform","p_school_id","p_student_id"],
+    "calls": [["p_category","p_context","p_message","p_platform","p_school_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/feedback.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "rpc",
+    "name": "sync_student_week",
+    "args": ["p_lessons","p_student_id","p_week_key"],
+    "calls": [["p_lessons","p_student_id","p_week_key"]],
+    "sources": ["lib/calendar-feed.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "rpc",
+    "name": "touch_student_last_seen",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/student-activity.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "rpc",
+    "name": "update_calendar_feed_extras",
+    "args": ["p_assignments","p_include_homework","p_school_id","p_student_id","p_subject_names"],
+    "calls": [["p_assignments","p_school_id","p_student_id","p_subject_names"],["p_include_homework","p_school_id","p_student_id"]],
+    "sources": ["lib/calendar-feed.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "rpc",
+    "name": "update_school_student_count",
+    "args": ["p_count","p_school_id"],
+    "calls": [["p_count","p_school_id"]],
+    "sources": ["lib/school-student-count.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "rpc",
+    "name": "upsert_student_homework_status",
+    "args": ["p_client_updated_at","p_display_date","p_entry_id","p_hold","p_is_done","p_items_json","p_last_modified_by","p_lesson_date","p_note","p_room","p_school_id","p_student_id","p_teacher","p_title"],
+    "calls": [["p_client_updated_at","p_display_date","p_entry_id","p_hold","p_is_done","p_items_json","p_last_modified_by","p_lesson_date","p_note","p_room","p_school_id","p_student_id","p_teacher","p_title"]],
+    "sources": ["lib/supabase/resources/homework.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "rpc",
+    "name": "upsert_user_lesson_override_v2",
+    "args": ["p_canonical_key","p_client_updated_at","p_color_hue","p_default_color_hue","p_default_name","p_display_name","p_icon","p_last_modified_by","p_school_id","p_student_id"],
+    "calls": [["p_canonical_key","p_client_updated_at","p_color_hue","p_default_color_hue","p_default_name","p_display_name","p_icon","p_last_modified_by","p_school_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "rpc",
+    "name": "upsert_user_school_theme",
+    "args": ["p_client_updated_at","p_school_id","p_theme_id"],
+    "calls": [["p_client_updated_at","p_school_id","p_theme_id"]],
+    "sources": ["lib/supabase/resources/user-settings.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "rpc",
+    "name": "upsert_user_settings",
+    "args": ["p_client_updated_at","p_schema_version","p_settings"],
+    "calls": [["p_client_updated_at","p_schema_version","p_settings"]],
+    "sources": ["lib/supabase/resources/user-settings.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "function",
+    "name": "calendar-feed",
+    "fields": [],
+    "sources": ["lib/calendar-feed.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "function",
+    "name": "lectio-auth",
+    "fields": ["client","qrId","schoolId","userId"],
+    "sources": ["entrypoints/background.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "function",
+    "name": "mint-website-login",
+    "fields": [],
+    "sources": ["entrypoints/background.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "function",
+    "name": "profile-picture-submit",
+    "fields": ["file","lectioFile","platform","schoolId","studentId"],
+    "sources": ["entrypoints/background.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "function",
+    "name": "referral-finalize",
+    "fields": ["extensionVersion","schoolId","studentId"],
+    "sources": ["lib/referral.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "table",
+    "name": "homework_entries",
+    "columns": ["entry_id","lesson_date","school_id"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/homework.ts","lib/use-homework-done.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "table",
+    "name": "lesson_mappings",
+    "columns": ["gym_id"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "table",
+    "name": "lessons",
+    "columns": ["lesson_date","week_key"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "table",
+    "name": "school_lesson_mappings",
+    "columns": ["canonical_key","deleted_at","school_id"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "table",
+    "name": "schools",
+    "columns": ["display_name","id","name"],
+    "ops": ["select"],
+    "sources": ["components/AppSidebar.tsx"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "table",
+    "name": "student_homework",
+    "columns": ["done_updated_at","homework_id","is_done","student_id"],
+    "ops": ["select","upsert"],
+    "sources": ["lib/supabase/resources/homework.ts","lib/use-homework-done.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "table",
+    "name": "students",
+    "columns": ["app_installed_at","class_name","custom_pfp_url","description","dismissed_app_prompt_at","extension_installed_at","extension_uninstalled_at","id","instagram","last_seen_at","lectio_first_name","lectio_last_name","lectio_pfp_url","name","school_id","show_birthday","supabase_id"],
+    "ops": ["select","subscribe","update"],
+    "curated": true,
+    "sources": ["components/AppSidebar.tsx","components/ForsideGreeting.tsx","components/HorizontalNavbar.tsx","components/MobileAppDrawer.tsx","components/MobileAppInvitePopup.tsx","components/OnboardingWizard.tsx","components/ProfilPage.tsx","entrypoints/background.ts","lib/supabase/resources/student.ts","lib/supabase/student-lookup.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "table",
+    "name": "user_lesson_overrides",
+    "columns": ["deleted_at","student_id","updated_at"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "table",
+    "name": "user_school_themes",
+    "columns": ["supabase_id"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/user-settings.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/release/0.0.51",
+    "kind": "table",
+    "name": "user_settings",
+    "columns": ["supabase_id"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/user-settings.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "claim_next_announcement",
+    "args": ["p_browser","p_context_id","p_extension_version","p_locale","p_page"],
+    "calls": [["p_browser","p_context_id","p_extension_version","p_locale","p_page"]],
+    "sources": ["lib/announcements.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "confirm_auth_attempt",
+    "args": ["p_completion_kind","p_request_id"],
+    "calls": [["p_completion_kind","p_request_id"]],
+    "sources": ["entrypoints/background.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "create_calendar_feed_token",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["lib/calendar-feed.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "get_calendar_feed_status",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["lib/calendar-feed.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "get_extension_health",
+    "args": ["p_browser","p_installed_version"],
+    "calls": [["p_browser","p_installed_version"]],
+    "sources": ["lib/extension-health.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "get_extension_remote_config",
+    "args": [],
+    "calls": [[]],
+    "sources": ["lib/remote-config.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "get_my_feedback_thread",
+    "args": ["p_feedback_id"],
+    "calls": [["p_feedback_id"]],
+    "sources": ["lib/supabase/resources/feedback.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "get_my_profile_picture_state",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["lib/supabase/resources/profile-pictures.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "get_referral_stats",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["lib/supabase/resources/referrals.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "get_student_lesson_mappings",
+    "args": ["p_gym_id","p_student_id"],
+    "calls": [["p_gym_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "get_student_lesson_mappings_v2",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "get_student_profile",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["lib/supabase/resources/student.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "list_my_feedback",
+    "args": [],
+    "calls": [[]],
+    "sources": ["lib/supabase/resources/feedback.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "record_announcement_event",
+    "args": ["p_announcement_id","p_claim_token","p_event"],
+    "calls": [["p_announcement_id","p_claim_token","p_event"]],
+    "sources": ["lib/announcements.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "register_feedback_attachment",
+    "args": ["p_byte_size","p_feedback_id","p_height","p_kind","p_mime_type","p_storage_path","p_width"],
+    "calls": [["p_byte_size","p_feedback_id","p_height","p_kind","p_mime_type","p_storage_path","p_width"]],
+    "sources": ["lib/supabase/resources/feedback.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "reply_to_feedback",
+    "args": ["p_body","p_feedback_id"],
+    "calls": [["p_body","p_feedback_id"]],
+    "sources": ["lib/supabase/resources/feedback.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "reset_user_lesson_override_v2",
+    "args": ["p_canonical_key","p_client_updated_at","p_last_modified_by","p_school_id","p_student_id"],
+    "calls": [["p_canonical_key","p_client_updated_at","p_last_modified_by","p_school_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "revoke_calendar_feed",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["lib/calendar-feed.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "submit_feedback",
+    "args": ["p_category","p_context","p_message","p_platform","p_school_id","p_student_id"],
+    "calls": [["p_category","p_context","p_message","p_platform","p_school_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/feedback.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "sync_student_week",
+    "args": ["p_lessons","p_student_id","p_week_key"],
+    "calls": [["p_lessons","p_student_id","p_week_key"]],
+    "sources": ["lib/calendar-feed.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "touch_student_last_seen",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/student-activity.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "update_calendar_feed_extras",
+    "args": ["p_assignments","p_include_homework","p_school_id","p_student_id","p_subject_names"],
+    "calls": [["p_assignments","p_school_id","p_student_id","p_subject_names"],["p_include_homework","p_school_id","p_student_id"]],
+    "sources": ["lib/calendar-feed.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "update_school_student_count",
+    "args": ["p_count","p_school_id"],
+    "calls": [["p_count","p_school_id"]],
+    "sources": ["lib/school-student-count.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "upsert_student_homework_status",
+    "args": ["p_client_updated_at","p_display_date","p_entry_id","p_hold","p_is_done","p_items_json","p_last_modified_by","p_lesson_date","p_note","p_room","p_school_id","p_student_id","p_teacher","p_title"],
+    "calls": [["p_client_updated_at","p_display_date","p_entry_id","p_hold","p_is_done","p_items_json","p_last_modified_by","p_lesson_date","p_note","p_room","p_school_id","p_student_id","p_teacher","p_title"]],
+    "sources": ["lib/supabase/resources/homework.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "upsert_user_lesson_override_v2",
+    "args": ["p_canonical_key","p_client_updated_at","p_color_hue","p_default_color_hue","p_default_name","p_display_name","p_icon","p_last_modified_by","p_school_id","p_student_id"],
+    "calls": [["p_canonical_key","p_client_updated_at","p_color_hue","p_default_color_hue","p_default_name","p_display_name","p_icon","p_last_modified_by","p_school_id","p_student_id"]],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "upsert_user_school_theme",
+    "args": ["p_client_updated_at","p_school_id","p_theme_id"],
+    "calls": [["p_client_updated_at","p_school_id","p_theme_id"]],
+    "sources": ["lib/supabase/resources/user-settings.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "rpc",
+    "name": "upsert_user_settings",
+    "args": ["p_client_updated_at","p_schema_version","p_settings"],
+    "calls": [["p_client_updated_at","p_schema_version","p_settings"]],
+    "sources": ["lib/supabase/resources/user-settings.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "function",
+    "name": "calendar-feed",
+    "fields": [],
+    "sources": ["lib/calendar-feed.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "function",
+    "name": "lectio-auth",
+    "fields": ["client","qrId","schoolId","userId"],
+    "sources": ["entrypoints/background.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "function",
+    "name": "mint-website-login",
+    "fields": [],
+    "sources": ["entrypoints/background.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "function",
+    "name": "profile-picture-submit",
+    "fields": ["file","lectioFile","platform","schoolId","studentId"],
+    "sources": ["entrypoints/background.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "function",
+    "name": "referral-finalize",
+    "fields": ["extensionVersion","schoolId","studentId"],
+    "sources": ["lib/referral.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "table",
+    "name": "homework_entries",
+    "columns": ["entry_id","lesson_date","school_id"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/homework.ts","lib/use-homework-done.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "table",
+    "name": "lesson_mappings",
+    "columns": ["gym_id"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "table",
+    "name": "lessons",
+    "columns": ["lesson_date","week_key"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "table",
+    "name": "school_lesson_mappings",
+    "columns": ["canonical_key","deleted_at","school_id"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "table",
+    "name": "schools",
+    "columns": ["display_name","id","name"],
+    "ops": ["select"],
+    "sources": ["components/AppSidebar.tsx"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "table",
+    "name": "student_homework",
+    "columns": ["done_updated_at","homework_id","is_done","student_id"],
+    "ops": ["select","upsert"],
+    "sources": ["lib/supabase/resources/homework.ts","lib/use-homework-done.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "table",
+    "name": "students",
+    "columns": ["app_installed_at","class_name","custom_pfp_url","description","dismissed_app_prompt_at","extension_installed_at","extension_uninstalled_at","id","instagram","last_seen_at","lectio_first_name","lectio_last_name","lectio_pfp_url","name","school_id","show_birthday","supabase_id"],
+    "ops": ["select","subscribe","update"],
+    "curated": true,
+    "sources": ["components/AppSidebar.tsx","components/ForsideGreeting.tsx","components/HorizontalNavbar.tsx","components/MobileAppDrawer.tsx","components/MobileAppInvitePopup.tsx","components/OnboardingWizard.tsx","components/ProfilPage.tsx","entrypoints/background.ts","lib/supabase/resources/student.ts","lib/supabase/student-lookup.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "table",
+    "name": "user_lesson_overrides",
+    "columns": ["deleted_at","student_id","updated_at"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/lessons.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "table",
+    "name": "user_school_themes",
+    "columns": ["supabase_id"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/user-settings.ts"]
+  },
+  {
+    "client": "extension",
+    "ref": "origin/main",
+    "kind": "table",
+    "name": "user_settings",
+    "columns": ["supabase_id"],
+    "ops": ["select"],
+    "sources": ["lib/supabase/resources/user-settings.ts"]
+  },
+  {
+    "client": "ios",
+    "ref": "e9d692f",
+    "kind": "rpc",
+    "name": "confirm_auth_attempt",
+    "args": ["p_completion_kind","p_request_id"],
+    "calls": [["p_completion_kind","p_request_id"]],
+    "sources": ["BetterLectio/SupabaseAuthService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "e9d692f",
+    "kind": "rpc",
+    "name": "get_my_feedback_thread",
+    "args": ["p_feedback_id"],
+    "calls": [["p_feedback_id"]],
+    "sources": ["BetterLectio/SupabaseFeedbackService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "e9d692f",
+    "kind": "rpc",
+    "name": "get_my_profile_picture_state",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["BetterLectio/SupabaseProfilePictureService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "e9d692f",
+    "kind": "rpc",
+    "name": "get_referral_stats",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["BetterLectio/SupabaseReferralService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "e9d692f",
+    "kind": "rpc",
+    "name": "get_student_homework_statuses",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["BetterLectio/SupabaseHomeworkService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "e9d692f",
+    "kind": "rpc",
+    "name": "get_student_lesson_mappings_v2",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["BetterLectio/SupabaseSubjectService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "e9d692f",
+    "kind": "rpc",
+    "name": "get_student_profile",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["BetterLectio/SupabaseStudentProfileService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "e9d692f",
+    "kind": "rpc",
+    "name": "get_student_profiles",
+    "args": ["p_student_ids"],
+    "calls": [["p_student_ids"]],
+    "sources": ["BetterLectio/SupabaseStudentProfileService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "e9d692f",
+    "kind": "rpc",
+    "name": "list_my_feedback",
+    "args": [],
+    "calls": [[]],
+    "sources": ["BetterLectio/SupabaseFeedbackService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "e9d692f",
+    "kind": "rpc",
+    "name": "register_feedback_attachment",
+    "args": ["p_byte_size","p_feedback_id","p_height","p_kind","p_mime_type","p_storage_path","p_width"],
+    "calls": [["p_byte_size","p_feedback_id","p_height","p_kind","p_mime_type","p_storage_path","p_width"]],
+    "sources": ["BetterLectio/SupabaseFeedbackService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "e9d692f",
+    "kind": "rpc",
+    "name": "reply_to_feedback",
+    "args": ["p_body","p_feedback_id"],
+    "calls": [["p_body","p_feedback_id"]],
+    "sources": ["BetterLectio/SupabaseFeedbackService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "e9d692f",
+    "kind": "rpc",
+    "name": "reset_user_lesson_override_v2",
+    "args": ["p_client_updated_at","p_last_modified_by","p_mapping_id","p_school_id","p_student_id"],
+    "calls": [["p_client_updated_at","p_last_modified_by","p_mapping_id","p_school_id","p_student_id"]],
+    "sources": ["BetterLectio/SupabaseSubjectService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "e9d692f",
+    "kind": "rpc",
+    "name": "revoke_own_notification_registration",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["BetterLectio/LectioTokenUploadService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "e9d692f",
+    "kind": "rpc",
+    "name": "submit_feedback",
+    "args": ["p_category","p_context","p_message","p_platform","p_school_id","p_student_id"],
+    "calls": [["p_category","p_context","p_message","p_platform","p_school_id","p_student_id"]],
+    "sources": ["BetterLectio/SupabaseFeedbackService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "e9d692f",
+    "kind": "rpc",
+    "name": "upsert_student_homework_status",
+    "args": ["p_client_updated_at","p_display_date","p_entry_id","p_hold","p_is_done","p_items_json","p_last_modified_by","p_lesson_date","p_note","p_room","p_school_id","p_student_id","p_teacher","p_title"],
+    "calls": [["p_client_updated_at","p_display_date","p_entry_id","p_hold","p_is_done","p_items_json","p_last_modified_by","p_lesson_date","p_note","p_room","p_school_id","p_student_id","p_teacher","p_title"]],
+    "sources": ["BetterLectio/SupabaseHomeworkService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "e9d692f",
+    "kind": "rpc",
+    "name": "upsert_user_lesson_override_v2",
+    "args": ["p_client_updated_at","p_color_hue","p_display_name","p_icon","p_last_modified_by","p_mapping_id","p_school_id","p_student_id"],
+    "calls": [["p_client_updated_at","p_color_hue","p_display_name","p_icon","p_last_modified_by","p_mapping_id","p_school_id","p_student_id"]],
+    "sources": ["BetterLectio/SupabaseSubjectService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "e9d692f",
+    "kind": "function",
+    "name": "lectio-auth",
+    "fields": ["client","qrId","schoolId","userId"],
+    "sources": ["BetterLectio/SupabaseAuthService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "e9d692f",
+    "kind": "function",
+    "name": "notification-register",
+    "fields": ["autologinToken","schoolId","studentId"],
+    "sources": ["BetterLectio/LectioTokenUploadService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "e9d692f",
+    "kind": "function",
+    "name": "profile-picture-submit",
+    "fields": ["file","lectioFile","platform","schoolId","studentId"],
+    "curated": true,
+    "sources": ["BetterLectio/SupabaseProfilePictureService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "e9d692f",
+    "kind": "function",
+    "name": "referral-click",
+    "fields": ["delivery","ref","token"],
+    "curated": true,
+    "sources": ["BetterLectio/SupabaseReferralService.swift","BetterLectioClip/ClipReferralView.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "e9d692f",
+    "kind": "function",
+    "name": "referral-finalize",
+    "fields": ["clientVersion","cookieId","platform","schoolId","studentId"],
+    "sources": ["BetterLectio/SupabaseReferralService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "e9d692f",
+    "kind": "table",
+    "name": "device_tokens",
+    "columns": ["apns_token","environment","last_seen_at","student_id"],
+    "ops": ["upsert"],
+    "sources": ["BetterLectio/PushRegistrationCoordinator.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "e9d692f",
+    "kind": "table",
+    "name": "lectio_token_status",
+    "columns": ["disabled_at","student_id"],
+    "ops": ["select"],
+    "sources": ["BetterLectio/LectioTokenUploadService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "e9d692f",
+    "kind": "table",
+    "name": "lessons",
+    "columns": ["content","end_time","homework","id","last_verified_at","lesson_date","lesson_key","notes","presence_state","room","source_updated_at","start_time","status","teacher","title","updated_at","week_key"],
+    "ops": ["select","update","upsert"],
+    "sources": ["BetterLectio/SupabaseScheduleService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "e9d692f",
+    "kind": "table",
+    "name": "notification_prefs",
+    "columns": ["cancellations","enabled","moved","notes","room","student_id","teacher","updated_at"],
+    "ops": ["select","upsert"],
+    "sources": ["BetterLectio/NotificationPrefsService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "e9d692f",
+    "kind": "table",
+    "name": "schools",
+    "columns": ["id","name"],
+    "ops": ["select"],
+    "sources": ["BetterLectio/SupabaseSchoolService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "e9d692f",
+    "kind": "table",
+    "name": "student_lessons",
+    "columns": ["lesson_id","lessons.lesson_key","lessons.week_key","student_id"],
+    "ops": ["select","upsert"],
+    "sources": ["BetterLectio/SupabaseScheduleService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "e9d692f",
+    "kind": "table",
+    "name": "week_sync",
+    "columns": ["last_synced_at","student_id","week_key"],
+    "ops": ["upsert"],
+    "sources": ["BetterLectio/SupabaseScheduleService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "356cbbf",
+    "kind": "rpc",
+    "name": "confirm_auth_attempt",
+    "args": ["p_completion_kind","p_request_id"],
+    "calls": [["p_completion_kind","p_request_id"]],
+    "sources": ["BetterLectio/SupabaseAuthService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "356cbbf",
+    "kind": "rpc",
+    "name": "get_my_feedback_thread",
+    "args": ["p_feedback_id"],
+    "calls": [["p_feedback_id"]],
+    "sources": ["BetterLectio/SupabaseFeedbackService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "356cbbf",
+    "kind": "rpc",
+    "name": "get_my_profile_picture_state",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["BetterLectio/SupabaseProfilePictureService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "356cbbf",
+    "kind": "rpc",
+    "name": "get_referral_stats",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["BetterLectio/SupabaseReferralService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "356cbbf",
+    "kind": "rpc",
+    "name": "get_student_homework_statuses",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["BetterLectio/SupabaseHomeworkService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "356cbbf",
+    "kind": "rpc",
+    "name": "get_student_lesson_mappings_v2",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["BetterLectio/SupabaseSubjectService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "356cbbf",
+    "kind": "rpc",
+    "name": "get_student_profile",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["BetterLectio/SupabaseStudentProfileService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "356cbbf",
+    "kind": "rpc",
+    "name": "get_student_profiles",
+    "args": ["p_student_ids"],
+    "calls": [["p_student_ids"]],
+    "sources": ["BetterLectio/SupabaseStudentProfileService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "356cbbf",
+    "kind": "rpc",
+    "name": "list_my_feedback",
+    "args": [],
+    "calls": [[]],
+    "sources": ["BetterLectio/SupabaseFeedbackService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "356cbbf",
+    "kind": "rpc",
+    "name": "register_feedback_attachment",
+    "args": ["p_byte_size","p_feedback_id","p_height","p_kind","p_mime_type","p_storage_path","p_width"],
+    "calls": [["p_byte_size","p_feedback_id","p_height","p_kind","p_mime_type","p_storage_path","p_width"]],
+    "sources": ["BetterLectio/SupabaseFeedbackService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "356cbbf",
+    "kind": "rpc",
+    "name": "reply_to_feedback",
+    "args": ["p_body","p_feedback_id"],
+    "calls": [["p_body","p_feedback_id"]],
+    "sources": ["BetterLectio/SupabaseFeedbackService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "356cbbf",
+    "kind": "rpc",
+    "name": "reset_user_lesson_override_v2",
+    "args": ["p_client_updated_at","p_last_modified_by","p_mapping_id","p_school_id","p_student_id"],
+    "calls": [["p_client_updated_at","p_last_modified_by","p_mapping_id","p_school_id","p_student_id"]],
+    "sources": ["BetterLectio/SupabaseSubjectService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "356cbbf",
+    "kind": "rpc",
+    "name": "revoke_own_notification_registration",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["BetterLectio/LectioTokenUploadService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "356cbbf",
+    "kind": "rpc",
+    "name": "submit_feedback",
+    "args": ["p_category","p_context","p_message","p_platform","p_school_id","p_student_id"],
+    "calls": [["p_category","p_context","p_message","p_platform","p_school_id","p_student_id"]],
+    "sources": ["BetterLectio/SupabaseFeedbackService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "356cbbf",
+    "kind": "rpc",
+    "name": "sync_student_week",
+    "args": ["p_lessons","p_student_id","p_week_key"],
+    "calls": [["p_lessons","p_student_id","p_week_key"]],
+    "sources": ["BetterLectio/SupabaseScheduleService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "356cbbf",
+    "kind": "rpc",
+    "name": "update_student_lesson_content",
+    "args": ["p_client_updated_at","p_content","p_lesson_key","p_student_id"],
+    "calls": [["p_client_updated_at","p_content","p_lesson_key","p_student_id"]],
+    "sources": ["BetterLectio/SupabaseScheduleService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "356cbbf",
+    "kind": "rpc",
+    "name": "upsert_student_homework_status",
+    "args": ["p_client_updated_at","p_display_date","p_entry_id","p_hold","p_is_done","p_items_json","p_last_modified_by","p_lesson_date","p_note","p_room","p_school_id","p_student_id","p_teacher","p_title"],
+    "calls": [["p_client_updated_at","p_display_date","p_entry_id","p_hold","p_is_done","p_items_json","p_last_modified_by","p_lesson_date","p_note","p_room","p_school_id","p_student_id","p_teacher","p_title"]],
+    "sources": ["BetterLectio/SupabaseHomeworkService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "356cbbf",
+    "kind": "rpc",
+    "name": "upsert_user_lesson_override_v2",
+    "args": ["p_client_updated_at","p_color_hue","p_display_name","p_icon","p_last_modified_by","p_mapping_id","p_school_id","p_student_id"],
+    "calls": [["p_client_updated_at","p_color_hue","p_display_name","p_icon","p_last_modified_by","p_mapping_id","p_school_id","p_student_id"]],
+    "sources": ["BetterLectio/SupabaseSubjectService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "356cbbf",
+    "kind": "function",
+    "name": "lectio-auth",
+    "fields": ["client","qrId","schoolId","userId"],
+    "sources": ["BetterLectio/SupabaseAuthService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "356cbbf",
+    "kind": "function",
+    "name": "notification-register",
+    "fields": ["autologinToken","schoolId","studentId"],
+    "sources": ["BetterLectio/LectioTokenUploadService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "356cbbf",
+    "kind": "function",
+    "name": "profile-picture-submit",
+    "fields": ["file","lectioFile","platform","schoolId","studentId"],
+    "curated": true,
+    "sources": ["BetterLectio/SupabaseProfilePictureService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "356cbbf",
+    "kind": "function",
+    "name": "referral-click",
+    "fields": ["delivery","ref","token"],
+    "curated": true,
+    "sources": ["BetterLectio/SupabaseReferralService.swift","BetterLectioClip/ClipReferralView.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "356cbbf",
+    "kind": "function",
+    "name": "referral-finalize",
+    "fields": ["clientVersion","cookieId","platform","schoolId","studentId"],
+    "sources": ["BetterLectio/SupabaseReferralService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "356cbbf",
+    "kind": "table",
+    "name": "device_tokens",
+    "columns": ["apns_token","environment","last_seen_at","student_id"],
+    "ops": ["upsert"],
+    "sources": ["BetterLectio/PushRegistrationCoordinator.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "356cbbf",
+    "kind": "table",
+    "name": "lectio_token_status",
+    "columns": ["disabled_at","student_id"],
+    "ops": ["select"],
+    "sources": ["BetterLectio/LectioTokenUploadService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "356cbbf",
+    "kind": "table",
+    "name": "notification_prefs",
+    "columns": ["cancellations","enabled","moved","notes","room","student_id","teacher","updated_at"],
+    "ops": ["select","upsert"],
+    "sources": ["BetterLectio/NotificationPrefsService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "356cbbf",
+    "kind": "table",
+    "name": "schools",
+    "columns": ["id","name"],
+    "ops": ["select"],
+    "sources": ["BetterLectio/SupabaseSchoolService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "rpc",
+    "name": "confirm_auth_attempt",
+    "args": ["p_completion_kind","p_request_id"],
+    "calls": [["p_completion_kind","p_request_id"]],
+    "sources": ["BetterLectio/SupabaseAuthService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "rpc",
+    "name": "create_calendar_feed_token",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["BetterLectio/CalendarFeed.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "rpc",
+    "name": "get_calendar_feed_status",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["BetterLectio/CalendarFeed.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "rpc",
+    "name": "get_my_feedback_thread",
+    "args": ["p_feedback_id"],
+    "calls": [["p_feedback_id"]],
+    "sources": ["BetterLectio/SupabaseFeedbackService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "rpc",
+    "name": "get_my_profile_picture_state",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["BetterLectio/SupabaseProfilePictureService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "rpc",
+    "name": "get_referral_stats",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["BetterLectio/SupabaseReferralService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "rpc",
+    "name": "get_student_homework_statuses",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["BetterLectio/SupabaseHomeworkService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "rpc",
+    "name": "get_student_lesson_mappings_v2",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["BetterLectio/SupabaseSubjectService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "rpc",
+    "name": "get_student_profile",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["BetterLectio/SupabaseStudentProfileService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "rpc",
+    "name": "get_student_profiles",
+    "args": ["p_student_ids"],
+    "calls": [["p_student_ids"]],
+    "sources": ["BetterLectio/SupabaseStudentProfileService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "rpc",
+    "name": "list_my_feedback",
+    "args": [],
+    "calls": [[]],
+    "sources": ["BetterLectio/SupabaseFeedbackService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "rpc",
+    "name": "register_feedback_attachment",
+    "args": ["p_byte_size","p_feedback_id","p_height","p_kind","p_mime_type","p_storage_path","p_width"],
+    "calls": [["p_byte_size","p_feedback_id","p_height","p_kind","p_mime_type","p_storage_path","p_width"]],
+    "sources": ["BetterLectio/SupabaseFeedbackService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "rpc",
+    "name": "reply_to_feedback",
+    "args": ["p_body","p_feedback_id"],
+    "calls": [["p_body","p_feedback_id"]],
+    "sources": ["BetterLectio/SupabaseFeedbackService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "rpc",
+    "name": "reset_user_lesson_override_v2",
+    "args": ["p_client_updated_at","p_last_modified_by","p_mapping_id","p_school_id","p_student_id"],
+    "calls": [["p_client_updated_at","p_last_modified_by","p_mapping_id","p_school_id","p_student_id"]],
+    "sources": ["BetterLectio/SupabaseSubjectService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "rpc",
+    "name": "revoke_calendar_feed",
+    "args": ["p_school_id","p_student_id"],
+    "calls": [["p_school_id","p_student_id"]],
+    "sources": ["BetterLectio/CalendarFeed.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "rpc",
+    "name": "revoke_own_notification_registration",
+    "args": ["p_student_id"],
+    "calls": [["p_student_id"]],
+    "sources": ["BetterLectio/LectioTokenUploadService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "rpc",
+    "name": "submit_feedback",
+    "args": ["p_category","p_context","p_message","p_platform","p_school_id","p_student_id"],
+    "calls": [["p_category","p_context","p_message","p_platform","p_school_id","p_student_id"]],
+    "sources": ["BetterLectio/SupabaseFeedbackService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "rpc",
+    "name": "sync_student_week",
+    "args": ["p_lessons","p_student_id","p_week_key"],
+    "calls": [["p_lessons","p_student_id","p_week_key"]],
+    "sources": ["BetterLectio/SupabaseScheduleService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "rpc",
+    "name": "update_calendar_feed_extras",
+    "args": ["p_include_homework","p_school_id","p_student_id"],
+    "calls": [["p_include_homework","p_school_id","p_student_id"]],
+    "sources": ["BetterLectio/CalendarFeed.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "rpc",
+    "name": "update_student_lesson_content",
+    "args": ["p_client_updated_at","p_content","p_lesson_key","p_student_id"],
+    "calls": [["p_client_updated_at","p_content","p_lesson_key","p_student_id"]],
+    "sources": ["BetterLectio/SupabaseScheduleService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "rpc",
+    "name": "upsert_student_homework_status",
+    "args": ["p_client_updated_at","p_display_date","p_entry_id","p_hold","p_is_done","p_items_json","p_last_modified_by","p_lesson_date","p_note","p_room","p_school_id","p_student_id","p_teacher","p_title"],
+    "calls": [["p_client_updated_at","p_display_date","p_entry_id","p_hold","p_is_done","p_items_json","p_last_modified_by","p_lesson_date","p_note","p_room","p_school_id","p_student_id","p_teacher","p_title"]],
+    "sources": ["BetterLectio/SupabaseHomeworkService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "rpc",
+    "name": "upsert_user_lesson_override_v2",
+    "args": ["p_client_updated_at","p_color_hue","p_display_name","p_icon","p_last_modified_by","p_mapping_id","p_school_id","p_student_id"],
+    "calls": [["p_client_updated_at","p_color_hue","p_display_name","p_icon","p_last_modified_by","p_mapping_id","p_school_id","p_student_id"]],
+    "sources": ["BetterLectio/SupabaseSubjectService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "function",
+    "name": "calendar-feed",
+    "fields": [],
+    "curated": true,
+    "sources": ["BetterLectio/CalendarFeed.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "function",
+    "name": "lectio-auth",
+    "fields": ["client","qrId","schoolId","userId"],
+    "sources": ["BetterLectio/SupabaseAuthService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "function",
+    "name": "notification-register",
+    "fields": ["autologinToken","schoolId","studentId"],
+    "sources": ["BetterLectio/LectioTokenUploadService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "function",
+    "name": "profile-picture-submit",
+    "fields": ["file","lectioFile","platform","schoolId","studentId"],
+    "curated": true,
+    "sources": ["BetterLectio/SupabaseProfilePictureService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "function",
+    "name": "referral-click",
+    "fields": ["delivery","ref","token"],
+    "curated": true,
+    "sources": ["BetterLectio/SupabaseReferralService.swift","BetterLectioClip/ClipReferralView.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "function",
+    "name": "referral-finalize",
+    "fields": ["clientVersion","cookieId","platform","schoolId","studentId"],
+    "sources": ["BetterLectio/SupabaseReferralService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "table",
+    "name": "device_tokens",
+    "columns": ["apns_token","environment","last_seen_at","student_id"],
+    "ops": ["upsert"],
+    "sources": ["BetterLectio/PushRegistrationCoordinator.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "table",
+    "name": "lectio_token_status",
+    "columns": ["disabled_at","student_id"],
+    "ops": ["select"],
+    "sources": ["BetterLectio/LectioTokenUploadService.swift"]
+  },
+  {
+    "client": "ios",
+    "ref": "origin/release/ios-next",
+    "kind": "table",
+    "name": "schools",
+    "columns": ["id","name"],
+    "ops": ["select"],
+    "sources": ["BetterLectio/SupabaseSchoolService.swift"]
+  }
+]

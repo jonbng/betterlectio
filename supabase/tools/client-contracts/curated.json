@@ -1,0 +1,85 @@
+{
+  "comment": "Names the extractor cannot read from the source, and contracts that are already broken on purpose. Each entry was checked by hand against every ref it applies to (no refs = every ref where the call is found). knownBroken entries turn the matching pgTAP assertions into TODO tests; remove one as soon as the contract is fixed or the client is gone. Keep 'why' honest: it is the only record of where the names come from.",
+  "entries": [
+    {
+      "client": "ios",
+      "kind": "function",
+      "name": "profile-picture-submit",
+      "fields": [
+        "file",
+        "lectioFile",
+        "platform",
+        "schoolId",
+        "studentId"
+      ],
+      "why": "SupabaseProfilePictureService.swift builds the multipart body by hand: field(\"studentId\"), field(\"schoolId\"), field(\"platform\"), parts name=\"file\" and name=\"lectioFile\" (same in e9d692f, 356cbbf, release/ios-next)."
+    },
+    {
+      "client": "ios",
+      "kind": "function",
+      "name": "referral-click",
+      "fields": [
+        "delivery",
+        "ref",
+        "token"
+      ],
+      "why": "GET with URLQueryItem ref, delivery (json|validate) and token (validate only), in SupabaseReferralService.swift and BetterLectioClip/ClipReferralView.swift."
+    },
+    {
+      "client": "ios",
+      "kind": "function",
+      "name": "calendar-feed",
+      "fields": [],
+      "why": "CalendarFeed.swift only builds the subscription URL /functions/v1/calendar-feed/<token>.ics; calendar apps GET it. The token is in the path, there is no body or query."
+    },
+    {
+      "client": "android",
+      "kind": "function",
+      "name": "calendar-feed",
+      "fields": [],
+      "why": "CalendarFeedLinks.kt only builds the subscription URL /functions/v1/calendar-feed/<token>.ics; calendar apps GET it. The token is in the path, there is no body or query."
+    },
+    {
+      "client": "extension",
+      "kind": "table",
+      "name": "students",
+      "columns": [
+        "description",
+        "instagram",
+        "name",
+        "show_birthday"
+      ],
+      "why": "ProfilPage.tsx saveField(field, value) and OnboardingWizard.tsx saveProfileField(field, value) update students with a computed key { [field]: value }; the literal call sites pass name, instagram, description and show_birthday (v0.0.41 to main)."
+    }
+  ],
+  "knownBroken": [
+    {
+      "assert": "anon or authenticated may INSERT lessons ",
+      "why": "iOS e9d692f (a 1.10 candidate) still writes lessons, student_lessons and week_sync directly. 20260802_harden_mobile_supabase_integration.sql revoked those writes and moved native clients to sync_student_week, so that build's server week sync fails; the error is caught and logged and the app's own schedule is unaffected. 356cbbf and later use sync_student_week."
+    },
+    {
+      "assert": "anon or authenticated may UPDATE lessons ",
+      "why": "iOS e9d692f (a 1.10 candidate) still writes lessons, student_lessons and week_sync directly. 20260802_harden_mobile_supabase_integration.sql revoked those writes and moved native clients to sync_student_week, so that build's server week sync fails; the error is caught and logged and the app's own schedule is unaffected. 356cbbf and later use sync_student_week."
+    },
+    {
+      "assert": "anon or authenticated may INSERT student_lessons ",
+      "why": "iOS e9d692f (a 1.10 candidate) still writes lessons, student_lessons and week_sync directly. 20260802_harden_mobile_supabase_integration.sql revoked those writes and moved native clients to sync_student_week, so that build's server week sync fails; the error is caught and logged and the app's own schedule is unaffected. 356cbbf and later use sync_student_week."
+    },
+    {
+      "assert": "anon or authenticated may UPDATE student_lessons ",
+      "why": "iOS e9d692f (a 1.10 candidate) still writes lessons, student_lessons and week_sync directly. 20260802_harden_mobile_supabase_integration.sql revoked those writes and moved native clients to sync_student_week, so that build's server week sync fails; the error is caught and logged and the app's own schedule is unaffected. 356cbbf and later use sync_student_week."
+    },
+    {
+      "assert": "anon or authenticated may INSERT week_sync ",
+      "why": "iOS e9d692f (a 1.10 candidate) still writes lessons, student_lessons and week_sync directly. 20260802_harden_mobile_supabase_integration.sql revoked those writes and moved native clients to sync_student_week, so that build's server week sync fails; the error is caught and logged and the app's own schedule is unaffected. 356cbbf and later use sync_student_week."
+    },
+    {
+      "assert": "anon or authenticated may UPDATE week_sync ",
+      "why": "iOS e9d692f (a 1.10 candidate) still writes lessons, student_lessons and week_sync directly. 20260802_harden_mobile_supabase_integration.sql revoked those writes and moved native clients to sync_student_week, so that build's server week sync fails; the error is caught and logged and the app's own schedule is unaffected. 356cbbf and later use sync_student_week."
+    },
+    {
+      "assert": "rpc get_app_remote_config(",
+      "why": "Android origin/main (unreleased) reads get_app_remote_config, which only exists in the owner-pending remote_config_v2 migration proposal. Until it is applied PostgREST answers PGRST202 and the app treats that as no remote config (RemoteConfigSource.classify -> Missing)."
+    }
+  ]
+}
