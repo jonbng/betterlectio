@@ -1,12 +1,12 @@
 import { Fragment } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
-  ArchiveRestore, Check, CheckCheck, Flag, FlagOff, Inbox, Loader2, Mail, MailOpen, Minus,
-  MoreHorizontal, Paperclip, PenSquare, Pin, PinOff, Search, SearchX, X,
+  AlertCircle, ArchiveRestore, BellOff, Check, CheckCheck, ExternalLink, Eye, Flag, FlagOff, Inbox, Loader2, LogIn, Mail, MailOpen, Minus,
+  MoreHorizontal, Paperclip, PenSquare, Pin, PinOff, RefreshCw, Search, SearchX, Users, X,
 } from 'lucide-react';
 import type { BeskedFolder, BeskedThread, PersonRef } from '@/lib/beskeder-parser';
 import { filterThreads, stepIndex, threadUrl, type QuickFilter } from '@/lib/beskeder-chat';
-import { formatRelativeDate } from '@/lib/beskeder-helpers';
+import { formatListDate } from '@/lib/beskeder-helpers';
 import { pinsKey, refreshPinSubjects, splitPinned, togglePin, usePins } from '@/lib/beskeder-pins';
 import { getCachedProfile, getLoggedInUserId } from '@/lib/profile-cache';
 import { ensureNameIdCache, lookupContextCardIdByName } from '@/lib/findskema-storage';
@@ -15,8 +15,9 @@ import { keyEventRoot } from '@/lib/key-events';
 import { getDisplayNameFromLookupId, type StudentsMap } from '@/lib/supabase/student-lookup';
 import { getTeacherContextCardId, getTeacherName, loadTeacherNames, type TeacherCache } from '@/lib/teacher-cache';
 import { cn } from '@/lib/utils';
-import { ChatAvatar } from './ChatAvatar';
-import { FolderMenu } from './FolderNav';
+import { ChatAvatar, createAvatarBudget, type AvatarBudget } from './ChatAvatar';
+import { FolderMenu, type KladderEntryProps } from './FolderNav';
+import { SidebarToggle } from './ChatShell';
 
 // ── Name resolution ────────────────────────────────────────────────────
 
@@ -57,6 +58,17 @@ export function useResolvedThreads(threads: BeskedThread[], schoolId: string) {
   return { threads: resolved, nameIdReady };
 }
 
+/** The scroller's scrollTop that shows `row` ("nearest": unchanged when already visible). */
+export function scrollTopToReveal(scroller: HTMLElement, row: HTMLElement): number {
+  const scrollerRect = scroller.getBoundingClientRect();
+  const rowRect = row.getBoundingClientRect();
+  const top = rowRect.top - scrollerRect.top + scroller.scrollTop;
+  const bottom = top + rowRect.height;
+  if (top < scroller.scrollTop) return Math.max(0, top - 8);
+  if (bottom > scroller.scrollTop + scroller.clientHeight) return bottom - scroller.clientHeight + 8;
+  return scroller.scrollTop;
+}
+
 // ── Row ────────────────────────────────────────────────────────────────
 
 interface LiveActions {
@@ -87,30 +99,58 @@ interface RowProps {
   onTogglePin: () => void;
   rowRef: (el: HTMLAnchorElement | null) => void;
   onFocusRow: () => void;
+  muted?: boolean;
+  avatarBudget?: AvatarBudget;
+  /** Sendte beskeder: lead with the recipients, not your own name. */
+  sentFolder?: boolean;
 }
 
-function ThreadRow({ thread, schoolId, studentsMap, active, live, selectionMode, pinned, onTogglePin, rowRef, onFocusRow }: RowProps) {
+/**
+ * Hover actions and the select checkbox show on pointer hover and on keyboard
+ * focus only (focus-visible), never because a click left focus on the row,
+ * and stay hidden after a click until the pointer leaves the row: otherwise
+ * they sat over the thread that was just opened.
+ */
+export function rowRevealClasses(suppressed: boolean): { reveal: string; hide: string } {
+  if (suppressed) return { reveal: '', hide: '' };
+  return {
+    reveal: 'group-hover/row:opacity-100 group-has-[:focus-visible]/row:opacity-100',
+    hide: 'group-hover/row:opacity-0 group-has-[:focus-visible]/row:opacity-0',
+  };
+}
+
+/** Sendte rows: a face only for one student/teacher; groups, holds and lists get a group icon. */
+function isSinglePerson(contextCardId: string | null | undefined, label: string): boolean {
+  return !!contextCardId && /^[ST]\d/.test(contextCardId) && !label.includes(',');
+}
+
+function ThreadRow({ thread, schoolId, studentsMap, active, live, selectionMode, pinned, onTogglePin, rowRef, onFocusRow, muted, avatarBudget, sentFolder }: RowProps) {
   const { t } = useTranslation();
+  const [suppressed, setSuppressed] = useState(false);
   const sender = thread.latestSender;
   const rawName = personLabel(sender) || sender.name;
   const contextCardId = sender.contextCardId || lookupContextCardIdByName(rawName, schoolId) || undefined;
   const senderName = getDisplayNameFromLookupId(studentsMap, contextCardId, rawName);
-  const recipientsName = getDisplayNameFromLookupId(studentsMap, thread.recipients.contextCardId, personLabel(thread.recipients));
+  const recipientsLabel = personLabel(thread.recipients);
+  const recipientsName = getDisplayNameFromLookupId(studentsMap, thread.recipients.contextCardId, recipientsLabel);
   const selected = !!live?.selected.has(thread.threadId);
   const busy = !!live?.actionLoading?.endsWith(`-${thread.threadId}`);
   const href = threadUrl(window.location.origin, schoolId, thread.threadId);
+  const { reveal, hide } = rowRevealClasses(suppressed);
+  const leadName = sentFolder ? t('beskeder.page.to', { name: recipientsName }) : senderName;
 
   const onClick = (e: MouseEvent) => {
     if (!live) return; // snapshot rows are plain links to the canonical thread URL
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
+    setSuppressed(true);
     live.onOpen(thread);
   };
 
   const stop = (fn: () => void) => (e: Event) => { e.preventDefault(); e.stopPropagation(); if (!busy) fn(); };
 
   return (
-    <li className="group/row relative">
+    <li className="group/row relative" onPointerLeave={() => setSuppressed(false)} data-bl-row-suppressed={suppressed ? '' : undefined}>
       <a
         ref={rowRef}
         href={href}
@@ -127,16 +167,20 @@ function ThreadRow({ thread, schoolId, studentsMap, active, live, selectionMode,
         {thread.isUnread && (
           <span className="absolute left-1 top-1/2 size-1.5 -translate-y-1/2 rounded-full bg-primary" aria-hidden="true" />
         )}
-        <span className={cn('mt-0.5 transition-opacity duration-150', live && (selectionMode ? 'opacity-0' : 'group-hover/row:opacity-0 group-focus-within/row:opacity-0'))}>
-          <ChatAvatar name={senderName} lectioName={rawName} contextCardId={contextCardId} schoolId={schoolId} studentsMap={studentsMap} size={36} />
+        <span data-bl-row-avatar className={cn('mt-0.5 transition-opacity duration-150', live && (selectionMode ? 'opacity-0' : hide))}>
+          {sentFolder
+            ? (isSinglePerson(thread.recipients.contextCardId, recipientsLabel)
+              ? <ChatAvatar name={recipientsName} lectioName={recipientsLabel} contextCardId={thread.recipients.contextCardId || undefined} schoolId={schoolId} studentsMap={studentsMap} size={36} lazy={avatarBudget} />
+              : <span className="inline-flex size-9 items-center justify-center rounded-full bg-muted text-muted-foreground" aria-hidden="true"><Users size={16} /></span>)
+            : <ChatAvatar name={senderName} lectioName={rawName} contextCardId={contextCardId} schoolId={schoolId} studentsMap={studentsMap} size={36} lazy={avatarBudget} />}
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline gap-2">
-            <span className={cn('min-w-0 flex-1 truncate text-lg text-foreground', thread.isUnread ? 'font-semibold' : 'font-medium')}>
-              {senderName}
+            <span data-bl-row-lead className={cn('min-w-0 flex-1 truncate text-lg text-foreground', thread.isUnread ? 'font-semibold' : 'font-medium')} title={leadName}>
+              {leadName}
             </span>
-            <span className={cn('shrink-0 whitespace-nowrap text-base tabular-nums transition-opacity', thread.isUnread ? 'font-semibold text-primary' : 'text-muted-foreground', 'group-hover/row:opacity-0')}>
-              {formatRelativeDate(thread.dateText, thread.date)}
+            <span data-bl-row-date className={cn('shrink-0 whitespace-nowrap text-base tabular-nums transition-opacity', thread.isUnread ? 'font-semibold text-primary' : 'text-muted-foreground', live && hide)}>
+              {formatListDate(thread.dateText, thread.date)}
             </span>
           </span>
           <span className="mt-0.5 flex items-center gap-1.5">
@@ -146,10 +190,13 @@ function ThreadRow({ thread, schoolId, studentsMap, active, live, selectionMode,
             {thread.hasAttachment && <Paperclip size={13} className="shrink-0 text-muted-foreground" aria-label={t('beskeder.chat.hasAttachment')} />}
             {thread.isFlagged && <Flag size={13} className="shrink-0 fill-current text-[oklch(0.68_0.17_55)]" aria-label={t('beskeder.chat.flagged')} />}
             {pinned && <Pin size={13} className="shrink-0 rotate-45 fill-current text-primary" aria-label={t('beskeder.pins.pinned')} />}
+            {muted && <BellOff size={13} className="shrink-0 text-muted-foreground" aria-label={t('beskeder.v3.muted')} />}
           </span>
-          <span className="mt-0.5 block truncate text-base text-muted-foreground">
-            {t('beskeder.page.to', { name: recipientsName })}
-          </span>
+          {!sentFolder && (
+            <span className="mt-0.5 block truncate text-base text-muted-foreground">
+              {t('beskeder.page.to', { name: recipientsName })}
+            </span>
+          )}
         </span>
       </a>
 
@@ -157,8 +204,9 @@ function ThreadRow({ thread, schoolId, studentsMap, active, live, selectionMode,
           <label
             className={cn(
               'absolute left-3 top-3 z-10 inline-flex size-9 cursor-pointer items-center justify-center rounded-full transition-opacity duration-150',
-              selectionMode ? 'opacity-100' : 'opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100',
+              selectionMode ? 'opacity-100' : cn('opacity-0', reveal),
             )}
+            data-bl-row-select
             title={t('beskeder.page.selectAll')}
           >
             <input
@@ -173,7 +221,14 @@ function ThreadRow({ thread, schoolId, studentsMap, active, live, selectionMode,
             </span>
           </label>
       )}
-      <div className="pointer-events-none absolute right-2 top-2 z-10 flex items-center gap-0.5 rounded-lg border border-border/60 bg-card p-0.5 opacity-0 shadow-[0_2px_8px_oklch(0_0_0/0.08)] transition-opacity duration-150 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100">
+      <div
+        data-bl-row-actions
+        className={cn(
+          'pointer-events-none absolute right-2 top-2 z-10 flex items-center gap-0.5 rounded-lg border border-border/60 bg-card p-0.5 opacity-0 shadow-[0_2px_8px_oklch(0_0_0/0.08)] transition-opacity duration-150',
+          reveal,
+          !suppressed && 'group-hover/row:pointer-events-auto group-has-[:focus-visible]/row:pointer-events-auto',
+        )}
+      >
         <RowAction label={pinned ? t('beskeder.pins.unpin') : t('beskeder.pins.pin')} onClick={(e) => { e.preventDefault(); e.stopPropagation(); onTogglePin(); }}>
           {pinned ? <PinOff size={15} /> : <Pin size={15} />}
         </RowAction>
@@ -222,7 +277,7 @@ function RowAction({ label, onClick, disabled, danger, children }: {
 
 // ── Pane ───────────────────────────────────────────────────────────────
 
-export interface ThreadListPaneProps {
+export type ThreadListPaneProps = {
   schoolId: string;
   threads: BeskedThread[];
   studentsMap: StudentsMap | null;
@@ -238,11 +293,57 @@ export interface ThreadListPaneProps {
   /** Global unread count (all folders), when known. */
   unreadTotal?: number | null;
   folderBusy?: boolean;
+  /** The folder shown now (null when a pseudo-folder such as Kladder is open). */
+  selectedFolderId?: string | null;
+  /** Locally muted threads (bell icon). */
+  mutedIds?: ReadonlySet<string>;
+  /** Text of threads already in the cache, for the local search. */
+  bodyText?: (threadId: string) => string;
+  /** First load of a folder, or a failed load (with retry / open in Lectio). */
+  loadState?: 'loading' | 'error' | 'ready';
+  onRetry?: () => void;
+  onOpenInLectio?: () => void;
+  /** Lectio's server search is shown as a pseudo-folder. */
+  searchResult?: { query: string; onClear: () => void } | null;
+  /** Lectio's "Vis slettede" (overflow menu). */
+  onShowDeleted?: () => void;
+  /** Why the last load failed: a login page (session lost) or anything else. */
+  loadError?: 'load' | 'session' | null;
+  /** "Log ind igen" on the session-lost state. */
+  onLogIn?: () => void;
+  /** The folder is Sendte beskeder: rows lead with the recipients. */
+  sentFolder?: boolean;
+} & KladderEntryProps;
+
+/**
+ * The one "Ny besked" button of the list header. With the folder rail on
+ * screen (≥ 1100 px shell) the rail's button is the entry point, so this one
+ * hides; `c` opens a new message everywhere.
+ */
+export function NewMessageButton({ onClick, label, hideWithRail = true }: { onClick: () => void; label: string; hideWithRail?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+      data-bl-new-message
+      className={cn(
+        'inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-primary-foreground shadow-[0_1px_2px_oklch(0_0_0/0.12)] transition-[opacity,transform] hover:opacity-90 active:scale-[0.96]',
+        hideWithRail && '@min-[1100px]:hidden',
+      )}
+    >
+      <PenSquare size={16} />
+      <span className="text-base font-semibold @max-[420px]:sr-only">{label}</span>
+    </button>
+  );
 }
 
 export function ThreadListPane({
   schoolId, threads: rawThreads, studentsMap, folders, currentFolderName, onSelectFolder, onCompose,
-  activeThreadId, live, snapshotMissing, unreadTotal, folderBusy,
+  activeThreadId, live, snapshotMissing, unreadTotal, folderBusy, selectedFolderId, mutedIds, bodyText,
+  loadState = 'ready', onRetry, onOpenInLectio, searchResult, onShowDeleted, kladderCount, kladderActive, onOpenKladder,
+  loadError = null, onLogIn, sentFolder,
 }: ThreadListPaneProps) {
   const { t } = useTranslation();
   const { threads } = useResolvedThreads(rawThreads, schoolId);
@@ -258,8 +359,15 @@ export function ThreadListPane({
     subject: thread.subject,
     isUnread: thread.isUnread,
     isFlagged: thread.isFlagged,
-    people: [personLabel(thread.latestSender), personLabel(thread.firstSender), personLabel(thread.recipients)],
-  }), query, quick), [threads, query, quick]);
+    people: [
+      personLabel(thread.latestSender),
+      personLabel(thread.firstSender),
+      personLabel(thread.recipients),
+      ...(bodyText ? [bodyText(thread.threadId)] : []),
+    ],
+  }), query, quick), [threads, query, quick, bodyText]);
+  // A fresh budget of context-card fetches per list render (folder / search).
+  const avatarBudget = useMemo(() => createAvatarBudget(6), [rawThreads]);
 
   // Pinned threads (local, per student) float to the top in their own section.
   const pinKey = useMemo(() => pinsKey(schoolId, getLoggedInUserId() || getCachedProfile()?.studentId), [schoolId]);
@@ -274,11 +382,15 @@ export function ThreadListPane({
   const selectionMode = !!live && live.selected.size > 0;
   const allSelected = !!live && threads.length > 0 && live.selected.size === threads.length;
 
-  // Keep the open thread in view on the thread page.
+  // Keep the open thread in view. Never scrollIntoView: that also scrolls
+  // every outer container (the page, the shell); move only the list scroller.
+  const scrollerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!activeThreadId) return;
     const index = visible.findIndex((thread) => thread.threadId === activeThreadId);
-    rowRefs.current[index]?.scrollIntoView({ block: 'nearest' });
+    const row = rowRefs.current[index];
+    const scroller = scrollerRef.current;
+    if (row && scroller) scroller.scrollTop = scrollTopToReveal(scroller, row);
   }, [activeThreadId]);
 
   useEffect(() => {
@@ -319,41 +431,49 @@ export function ThreadListPane({
     if (live) live.onServerSearch(query);
   };
 
-  const countLine = [
-    unreadInView > 0 ? t('beskeder.chat.unreadCount', { count: unreadInView }) : null,
+  // Error, loading and empty states have no rows to count or filter.
+  const hasRows = threads.length > 0;
+  const countParts = hasRows ? [
+    unreadInView > 0 ? t(unreadInView === 1 ? 'beskeder.chat.unreadCountOne' : 'beskeder.chat.unreadCount', { count: unreadInView }) : null,
     t(threads.length === 1 ? 'beskeder.chat.threadCountOne' : 'beskeder.chat.threadCount', { count: threads.length }),
-  ].filter(Boolean).join(' · ');
+    typeof unreadTotal === 'number' && unreadTotal > unreadInView
+      ? t(unreadTotal === 1 ? 'beskeder.chat.unreadTotalOne' : 'beskeder.chat.unreadTotal', { count: unreadTotal })
+      : null,
+  ].filter((part): part is string => !!part) : [];
+  const sessionLost = loadState === 'error' && loadError === 'session' && !hasRows;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-bl-thread-list>
       {/* Header */}
       <div className="space-y-3 border-b border-border px-4 pb-3 pt-4">
         <div className="flex items-start gap-2">
+          <SidebarToggle />
           <div className="min-w-0 flex-1">
-            <div className="@min-[1120px]:hidden">
-              <FolderMenu folders={folders} currentFolderName={currentFolderName} onSelect={onSelectFolder} disabled={folderBusy} />
+            <div className="@min-[1100px]:hidden">
+              <FolderMenu
+                folders={folders}
+                currentFolderName={currentFolderName}
+                onSelect={onSelectFolder}
+                selectedId={selectedFolderId}
+                kladderCount={kladderCount}
+                kladderActive={kladderActive}
+                onOpenKladder={onOpenKladder}
+              />
             </div>
-            <h1 className="hidden truncate text-2xl font-bold tracking-[-0.01em] text-foreground @min-[1120px]:block">
+            <h1 className="hidden truncate text-2xl font-bold tracking-[-0.01em] text-foreground @min-[1100px]:block">
               {currentFolderName || t('beskeder.page.title')}
             </h1>
-            <p className="mt-0.5 flex items-center gap-1.5 text-base text-muted-foreground">
-              {folderBusy && <Loader2 size={12} className="animate-spin" />}
-              <span>{countLine}</span>
-              {typeof unreadTotal === 'number' && unreadTotal > unreadInView && (
-                <span>· {t('beskeder.chat.unreadTotal', { count: unreadTotal })}</span>
-              )}
-            </p>
+            {(countParts.length > 0 || folderBusy) && (
+              <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-base text-muted-foreground" data-bl-count-line>
+                {folderBusy && <Loader2 size={12} className="animate-spin" />}
+                {countParts.map((part, i) => (
+                  <span key={part} className="whitespace-nowrap">{i > 0 && <span aria-hidden="true">· </span>}{part}</span>
+                ))}
+              </p>
+            )}
           </div>
-          <button
-            type="button"
-            onClick={onCompose}
-            title={t('beskeder.page.newMessage')}
-            aria-label={t('beskeder.page.newMessage')}
-            className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-[0_1px_2px_oklch(0_0_0/0.12)] transition-[opacity,transform] hover:opacity-90 active:scale-[0.96] @min-[1120px]:hidden"
-          >
-            <PenSquare size={17} />
-          </button>
-          {live && (
+          <NewMessageButton onClick={onCompose} label={t('beskeder.page.newMessage')} />
+          {live && loadState !== 'error' && (
             <div className="relative" ref={bulkRef}>
               <button
                 type="button"
@@ -374,6 +494,11 @@ export function ThreadListPane({
                   <MenuItem onClick={() => { setBulkOpen(false); live.onMarkAllRead(); }}>
                     <CheckCheck size={15} /> {t('beskeder.page.markAllRead')}
                   </MenuItem>
+                  {onShowDeleted && (
+                    <MenuItem onClick={() => { setBulkOpen(false); onShowDeleted(); }}>
+                      <Eye size={15} /> {t('beskeder.v3.showDeleted')}
+                    </MenuItem>
+                  )}
                   {live.selected.size > 0 && live.bulkActions.length > 0 && (
                     <>
                       <div className="my-1 h-px bg-border" />
@@ -393,7 +518,24 @@ export function ThreadListPane({
           )}
         </div>
 
+        {searchResult && (
+          <div className="flex items-center gap-2 rounded-lg bg-primary/[0.07] px-3 py-2 text-base text-foreground" data-bl-search-result>
+            <Search size={14} className="shrink-0 text-primary" />
+            <span className="min-w-0 flex-1 truncate font-medium">{t('beskeder.v3.searchResultFor', { query: searchResult.query })}</span>
+            <button
+              type="button"
+              onClick={searchResult.onClear}
+              aria-label={t('beskeder.v3.clearSearchResult')}
+              title={t('beskeder.v3.clearSearchResult')}
+              className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-card hover:text-foreground"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
+
         {/* Search: types filter locally, Enter searches all of Lectio (no <form>: this may sit inside #aspnetForm) */}
+        {loadState !== 'error' && (
         <div className="relative">
           <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <input
@@ -422,8 +564,10 @@ export function ThreadListPane({
             <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-border bg-card px-1.5 text-sm text-muted-foreground peer-focus:opacity-0">/</kbd>
           )}
         </div>
+        )}
 
-        <div className="flex items-center gap-1.5" role="tablist" aria-label={t('beskeder.chat.filterLabel')}>
+        {hasRows && (
+        <div className="flex items-center gap-1.5" role="tablist" aria-label={t('beskeder.chat.filterLabel')} data-bl-filter-chips>
           {([
             ['all', t('beskeder.chat.filterAll'), null],
             ['unread', t('beskeder.chat.filterUnread'), unreadInView],
@@ -445,6 +589,7 @@ export function ThreadListPane({
             </button>
           ))}
         </div>
+        )}
       </div>
 
       {live?.error && (
@@ -454,8 +599,40 @@ export function ThreadListPane({
       )}
 
       {/* Rows */}
-      <div className={cn('min-h-0 flex-1 overflow-y-auto px-1.5 py-1.5 [scrollbar-gutter:stable]', folderBusy && 'opacity-60')}>
-        {snapshotMissing ? (
+      <div ref={scrollerRef} className={cn('min-h-0 flex-1 overflow-y-auto px-1.5 py-1.5 [scrollbar-gutter:stable]', folderBusy && 'opacity-60')}>
+        {loadState === 'loading' && threads.length === 0 ? (
+          <ListSkeleton />
+        ) : sessionLost ? (
+          <EmptyList icon={<LogIn size={28} />} title={t('beskeder.v3.loggedOutTitle')} body={t('beskeder.v3.loggedOutBody')} state="session">
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              {onLogIn && (
+                <button type="button" onClick={onLogIn} data-bl-log-in className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-lg font-semibold text-primary-foreground transition-opacity hover:opacity-90">
+                  <LogIn size={15} /> {t('beskeder.v3.logInAgain')}
+                </button>
+              )}
+              {onOpenInLectio && (
+                <button type="button" onClick={onOpenInLectio} className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-lg font-medium text-muted-foreground hover:bg-muted hover:text-foreground">
+                  <ExternalLink size={14} /> {t('beskeder.v3.openInLectio')}
+                </button>
+              )}
+            </div>
+          </EmptyList>
+        ) : loadState === 'error' && threads.length === 0 ? (
+          <EmptyList icon={<AlertCircle size={28} />} title={t('beskeder.v3.listError')} body={t('beskeder.v3.listErrorBody')} state="error">
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              {onRetry && (
+                <button type="button" onClick={onRetry} className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-lg font-semibold text-primary-foreground transition-opacity hover:opacity-90">
+                  <RefreshCw size={14} /> {t('beskeder.v3.retry')}
+                </button>
+              )}
+              {onOpenInLectio && (
+                <button type="button" onClick={onOpenInLectio} className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-lg font-medium text-muted-foreground hover:bg-muted hover:text-foreground">
+                  <ExternalLink size={14} /> {t('beskeder.v3.openInLectio')}
+                </button>
+              )}
+            </div>
+          </EmptyList>
+        ) : snapshotMissing ? (
           <EmptyList icon={<Inbox size={28} />} title={t('beskeder.chat.snapshotMissingTitle')} body={t('beskeder.chat.snapshotMissing')}>
             <a
               href={`${window.location.origin}/lectio/${schoolId}/beskeder2.aspx?mappeid=-70`}
@@ -465,9 +642,9 @@ export function ThreadListPane({
             </a>
           </EmptyList>
         ) : threads.length === 0 ? (
-          <EmptyList icon={<Inbox size={28} />} title={t('beskeder.page.noMessages')} body={t('beskeder.page.noMessagesInFolder')} />
+          <EmptyList icon={<Inbox size={28} />} title={searchResult ? t('beskeder.v3.noMatchesFor', { query: searchResult.query }) : t('beskeder.v3.emptyFolder')} state="empty" />
         ) : visible.length === 0 ? (
-          <EmptyList icon={<SearchX size={28} />} title={t('beskeder.chat.noMatches')} body={query && live ? t('beskeder.chat.searchHint') : ''}>
+          <EmptyList icon={<SearchX size={28} />} title={query ? t('beskeder.v3.noMatchesFor', { query }) : t('beskeder.chat.noMatches')} body={query && live ? t('beskeder.chat.searchHint') : ''}>
             {query && live && (
               <button
                 type="button"
@@ -498,6 +675,9 @@ export function ThreadListPane({
                     onTogglePin={() => { togglePin(pinKey, { id: thread.threadId, subject: thread.subject }); }}
                     rowRef={(el) => { rowRefs.current[index] = el; }}
                     onFocusRow={() => { focusIndex.current = index; }}
+                    muted={!!mutedIds?.has(thread.threadId)}
+                    avatarBudget={avatarBudget}
+                    sentFolder={sentFolder}
                   />
                 </Fragment>
               ))}
@@ -505,6 +685,23 @@ export function ThreadListPane({
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+function ListSkeleton() {
+  const { t } = useTranslation();
+  return (
+    <div className="space-y-1 px-1.5 py-1" aria-busy="true" aria-label={t('beskeder.v3.loading')}>
+      {Array.from({ length: 7 }, (_, i) => (
+        <div key={i} className="flex items-start gap-3 rounded-lg px-3 py-2.5">
+          <span className="size-9 shrink-0 animate-pulse rounded-full bg-muted" />
+          <span className="min-w-0 flex-1 space-y-2 pt-1">
+            <span className="block h-3 w-2/5 animate-pulse rounded bg-muted" />
+            <span className="block h-3 w-4/5 animate-pulse rounded bg-muted/70" />
+          </span>
+        </div>
+      ))}
     </div>
   );
 }
@@ -530,9 +727,9 @@ function MenuItem({ onClick, children }: { onClick: () => void; children: preact
   );
 }
 
-function EmptyList({ icon, title, body, children }: { icon: preact.ComponentChildren; title: string; body?: string; children?: preact.ComponentChildren }) {
+function EmptyList({ icon, title, body, children, state }: { icon: preact.ComponentChildren; title: string; body?: string; children?: preact.ComponentChildren; state?: string }) {
   return (
-    <div className="flex flex-col items-center px-6 py-14 text-center">
+    <div className="flex flex-col items-center px-6 py-14 text-center" data-bl-list-state={state}>
       <span className="mb-3 inline-flex size-14 items-center justify-center rounded-full bg-muted text-muted-foreground">{icon}</span>
       <p className="text-lg font-semibold text-foreground">{title}</p>
       {body && <p className="mt-1 max-w-64 text-base text-muted-foreground">{body}</p>}
@@ -541,8 +738,11 @@ function EmptyList({ icon, title, body, children }: { icon: preact.ComponentChil
   );
 }
 
-/** Conversation pane placeholder on the list page. */
-export function EmptyConversation({ onCompose }: { onCompose: () => void }) {
+/**
+ * Conversation pane placeholder on the list page. No "Ny besked" button: the
+ * rail or the list header already has the one entry point (and `c`).
+ */
+export function EmptyConversation() {
   const { t } = useTranslation();
   return (
     <div className="flex flex-1 flex-col items-center justify-center px-8 text-center">
@@ -553,13 +753,6 @@ export function EmptyConversation({ onCompose }: { onCompose: () => void }) {
       </div>
       <p className="mt-6 text-xl font-semibold text-foreground">{t('beskeder.chat.selectConversation')}</p>
       <p className="mt-1 max-w-80 text-lg text-muted-foreground">{t('beskeder.chat.selectConversationHint')}</p>
-      <button
-        type="button"
-        onClick={onCompose}
-        className="mt-5 inline-flex items-center gap-2 rounded-lg border border-border bg-card px-3.5 py-2 text-lg font-medium text-foreground transition-colors hover:bg-muted"
-      >
-        <PenSquare size={15} /> {t('beskeder.page.newMessage')}
-      </button>
     </div>
   );
 }

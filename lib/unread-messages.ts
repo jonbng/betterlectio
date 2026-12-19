@@ -1,4 +1,5 @@
 import { lectioFetch } from '@/lib/lectio-fetch';
+import { mutedUnreadCount } from '@/lib/beskeder-local';
 /**
  * Unread message count for sidebar badge.
  * Fetches forside.aspx and parses the "N ulæste" text from the Beskeder dashboard widget.
@@ -7,6 +8,21 @@ import { lectioFetch } from '@/lib/lectio-fetch';
 
 const CACHE_KEY = 'bl-unread-messages';
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+
+/**
+ * Lectio's "N ulæste" counts muted threads too [4d0a7c4c]. The cache keeps
+ * Lectio's raw number; every reader gets it minus the muted unread threads
+ * last seen in a message list.
+ */
+function withoutMuted(schoolId: string, raw: number): number {
+  let muted = 0;
+  try {
+    muted = mutedUnreadCount(schoolId);
+  } catch {
+    muted = 0;
+  }
+  return Math.max(0, raw - muted);
+}
 
 interface CachedUnread {
   count: number;
@@ -27,7 +43,7 @@ export function getCachedUnreadCount(schoolId: string): number | null {
     const cached: CachedUnread = JSON.parse(raw);
     if (cached.schoolId !== schoolId) return null;
     if (Date.now() - cached.fetchedAt > CACHE_TTL) return null;
-    return cached.count;
+    return withoutMuted(schoolId, cached.count);
   } catch {
     return null;
   }
@@ -61,7 +77,7 @@ export async function fetchUnreadCount(schoolId: string): Promise<number> {
   if (window.location.pathname.toLowerCase().includes('forside')) {
     const count = parseUnreadFromDoc(document);
     saveCachedUnreadCount(schoolId, count);
-    return count;
+    return withoutMuted(schoolId, count);
   }
 
   // Deduplicate concurrent fetches
@@ -76,7 +92,7 @@ export async function fetchUnreadCount(schoolId: string): Promise<number> {
       const doc = new DOMParser().parseFromString(html, 'text/html');
       const count = parseUnreadFromDoc(doc);
       saveCachedUnreadCount(schoolId, count);
-      return count;
+      return withoutMuted(schoolId, count);
     } catch {
       return 0;
     } finally {
@@ -97,6 +113,9 @@ export async function getUnreadCount(schoolId: string): Promise<number> {
 /** Update the unread count from an authoritative source (e.g. BeskederPage thread list).
  *  Saves to cache and dispatches a custom event so sidebar + page title stay in sync. */
 export function broadcastUnreadCount(schoolId: string, count: number): void {
-  saveCachedUnreadCount(schoolId, count);
+  // `count` is what the user sees (muted threads excluded); store Lectio's raw number.
+  let muted = 0;
+  try { muted = mutedUnreadCount(schoolId); } catch { muted = 0; }
+  saveCachedUnreadCount(schoolId, Math.max(0, count) + muted);
   window.dispatchEvent(new CustomEvent('betterlectio:unreadCount', { detail: { count } }));
 }

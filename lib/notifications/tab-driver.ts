@@ -15,6 +15,7 @@ import { defaultEngineDeps, recordLectioPage, runCycle, type AbsenceCache } from
 import { absenceItemsFrom } from './parse';
 import type { NotificationSpec } from './format';
 import { extensionKV, onNotifyStorageChange, readUiState, setPromptState, updateSettings, markFeedRead } from './storage';
+import { getMutedIds, mutedKey } from '@/lib/beskeder-local';
 import { isQuietTime, STORAGE_KEYS, type FeedEntry, type NotifyLocale } from './types';
 
 const CHECK_EVERY_MS = 60_000;
@@ -92,7 +93,11 @@ async function tick(): Promise<void> {
   if (!settings.enabled) return;
 
   const run = async () => {
-    const result = await runCycle({ ...defaultEngineDeps(extensionKV, 'tab'), absenceCache });
+    const result = await runCycle({
+      ...defaultEngineDeps(extensionKV, 'tab'),
+      absenceCache,
+      mutedThreads: (schoolId, elevId) => getMutedIds(mutedKey(schoolId, elevId)),
+    });
     // Toasts are shown by whichever tab is visible (see watchFeed); the tab
     // that ran the cycle adds OS notifications when nobody is looking.
     // Quiet hours: nothing pops up; the entries still land in the bell.

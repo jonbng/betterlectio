@@ -258,6 +258,66 @@
       "description": "Fravær: one cause for several registrations (hides the checkboxes)"
     },
     {
+      "key": "beskeder-send",
+      "kind": "feature",
+      "sinceVersion": "0.0.51",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Beskeder: hide Send in compose, show \"Skriv i Lectio\""
+    },
+    {
+      "key": "beskeder-reply",
+      "kind": "feature",
+      "sinceVersion": "0.0.51",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Beskeder: reply composer becomes \"Svar i Lectio\""
+    },
+    {
+      "key": "beskeder-attach",
+      "kind": "feature",
+      "sinceVersion": "0.0.51",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Beskeder: hide attachments in compose and reply"
+    },
+    {
+      "key": "beskeder-edit",
+      "kind": "feature",
+      "sinceVersion": "0.0.51",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Beskeder: hide editing of own messages"
+    },
+    {
+      "key": "beskeder-reactions",
+      "kind": "feature",
+      "sinceVersion": "0.0.51",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Beskeder: hide sending reactions (rendering stays)"
+    },
+    {
+      "key": "beskeder-spa",
+      "kind": "feature",
+      "sinceVersion": "0.0.51",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Beskeder: one Lectio page load per state instead of the one-page app"
+    },
+    {
       "key": "offlineCopy",
       "kind": "step",
       "sinceVersion": "0.0.50",

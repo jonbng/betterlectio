@@ -195,6 +195,11 @@ const ALLOWED_EVENTS = new Set([
   'auth_supabase_failed',
   'auth_session_lost',
   'auth_logged_out',
+  // Beskeder health (enum properties only, never subjects, bodies or names).
+  'beskeder_compose_opened',
+  'beskeder_folder_switch',
+  'beskeder_send_result',
+  'beskeder_form_unexpected',
 ]);
 const FEATURE_SAMPLE_RATE = 0.1;
 

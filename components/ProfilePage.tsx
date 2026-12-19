@@ -33,6 +33,7 @@ import { getStudentProfile, type PublicStudentProfile } from '@/lib/supabase/res
 import { keyEventRoot } from '@/lib/key-events';
 import { lectioFetch } from '@/lib/lectio-fetch';
 import { LectioImg } from '@/components/LectioImg';
+import { startNewMessage } from '@/lib/beskeder-compose-nav';
 
 interface ProfilePageProps {
   name: string;
@@ -495,8 +496,6 @@ export function ProfilePage({
     keyEventRoot().addEventListener('keydown', handleKeyDown);
     return () => keyEventRoot().removeEventListener('keydown', handleKeyDown);
   }, [imageEnlarged]);
-
-  const messageHref = `/lectio/${schoolId}/beskeder2.aspx?mappeid=-70`;
   const membersLabel = isStudentWithClass && !hasSubnavMembers ? 'Klassekammerater' : 'Medlemmer';
   const activeMembersState = activeTab === 'skema' || activeTab === 'holdgrupper' ? null : membersByTab[activeTab];
   const activeMembersLabel = activeTab === 'laerere' ? 'Lærere' : membersLabel;
@@ -585,9 +584,8 @@ export function ProfilePage({
                 <button
                   type="button"
                   onClick={() => {
-                    const contextId = config.storagePrefix + entityId;
-                    sessionStorage.setItem('bl-compose-to', JSON.stringify({ contextId, name }));
-                    window.location.href = messageHref;
+                    // Lectio's own link: it adds the recipient itself, nothing is posted.
+                    startNewMessage(schoolId, 'profile', config.storagePrefix + entityId);
                   }}
                   className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90 transition-[color,background-color] duration-150 shadow-sm"
                   title={`Send besked til ${firstName}`}

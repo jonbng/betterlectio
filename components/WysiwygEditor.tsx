@@ -3,6 +3,7 @@ import type { RefObject } from 'preact';
 import { bbcodeToHtml, htmlToBBCode, sanitizeHtml, sanitizeUrl } from '@/lib/bbcode-convert';
 import { BBCodeToolbar } from '@/components/BBCodeToolbar';
 import { cn } from '@/lib/utils';
+import { pastedFilesToAttach } from '@/lib/paste-files';
 
 interface WysiwygEditorProps {
   initialBBCode?: string;
@@ -14,6 +15,8 @@ interface WysiwygEditorProps {
   onSubmit?: () => void;
   /** Ref that receives a forceSyncAndGet function for external callers */
   syncRef?: RefObject<(() => string) | null>;
+  /** Pasted files (e.g. screenshots) go here instead of into the text. */
+  onPasteFiles?: (files: File[]) => void;
 }
 
 export function WysiwygEditor({
@@ -24,6 +27,7 @@ export function WysiwygEditor({
   editableClassName,
   onSubmit,
   syncRef,
+  onPasteFiles,
 }: WysiwygEditorProps) {
   const editorRef = useRef<HTMLDivElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -76,6 +80,13 @@ export function WysiwygEditor({
   const handlePaste = useCallback((e: ClipboardEvent) => {
     e.preventDefault();
 
+    // Only a paste with no text is a file paste (Office adds a picture of copied text).
+    const files = onPasteFiles ? pastedFilesToAttach(e.clipboardData) : null;
+    if (files && onPasteFiles) {
+      onPasteFiles(files);
+      return;
+    }
+
     const html = e.clipboardData?.getData('text/html');
     const text = e.clipboardData?.getData('text/plain') || '';
 
@@ -99,7 +110,7 @@ export function WysiwygEditor({
       const html2 = editorRef.current?.innerHTML ?? '';
       setIsEmpty(isEditorHtmlEmpty(html2));
     });
-  }, []);
+  }, [onPasteFiles]);
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     const mod = e.ctrlKey || e.metaKey;

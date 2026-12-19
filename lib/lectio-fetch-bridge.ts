@@ -6,7 +6,14 @@
 
 import { BRIDGE_REQUEST_EVENT, BRIDGE_RESPONSE_EVENT, type BridgeResponse } from './lectio-fetch';
 
-export async function bridgedLectioGet(url: string, timeoutMs = 10_000): Promise<{ ok: boolean; url: string }> {
+export interface BridgedGetResult {
+  ok: boolean;
+  url: string;
+  /** The queue found the Lectio session logged out (`LectioLoggedOutError`). */
+  loggedOut?: boolean;
+}
+
+export async function bridgedLectioGet(url: string, timeoutMs = 10_000): Promise<BridgedGetResult> {
   if (document.documentElement?.getAttribute('data-bl-lectio-bridge') !== '1') {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -30,7 +37,7 @@ export async function bridgedLectioGet(url: string, timeoutMs = 10_000): Promise
       if (res.id !== id) return;
       clearTimeout(timer);
       document.removeEventListener(BRIDGE_RESPONSE_EVENT, onResponse);
-      resolve({ ok: res.ok, url: res.url });
+      resolve(res.error === 'LectioLoggedOutError' ? { ok: false, url: res.url, loggedOut: true } : { ok: res.ok, url: res.url });
     };
     const timer = setTimeout(() => {
       document.removeEventListener(BRIDGE_RESPONSE_EVENT, onResponse);

@@ -1,3 +1,5 @@
+import { writePostbackMarker } from './beskeder-navigation';
+
 /**
  * Submit an ASP.NET WebForms postback from the extension's isolated world.
  *
@@ -27,6 +29,9 @@ export function submitPostBack(eventTarget: string, eventArgument = ''): boolean
     };
     ensureHidden('__EVENTTARGET').value = eventTarget;
     ensureHidden('__EVENTARGUMENT').value = eventArgument;
+    // The answer lands on the form's action URL, which may have no query:
+    // the "Nyeste" auto-redirect must not discard it (lib/beskeder-navigation.ts).
+    writePostbackMarker();
     form.submit();
     return true;
   } catch (err) {

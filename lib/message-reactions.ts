@@ -1,8 +1,15 @@
 import { stripTerminalMessageEditAuditText } from './message-edit-audit';
 
+/**
+ * The emojis we SEND. v0.0.50, iOS and Android reject any other emoji and
+ * then show the carrier text ("Reagerede med …" + link), so this set must not
+ * grow until every client renders unknown emojis [dcf707ae].
+ */
 export const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '👎'] as const;
 
-export type ReactionEmoji = (typeof REACTION_EMOJIS)[number];
+export type SendableReactionEmoji = (typeof REACTION_EMOJIS)[number];
+/** Any single emoji a carrier may hold; we render emojis other clients send. */
+export type ReactionEmoji = string;
 export interface MessageLocator {
   senderKey: string;
   sentAt: string;
@@ -93,9 +100,27 @@ function base64UrlToBytes(value: string): Uint8Array | null {
   }
 }
 
-function isReactionEmoji(value: unknown): value is ReactionEmoji {
-  return typeof value === 'string'
-    && (REACTION_EMOJIS as readonly string[]).includes(value);
+/**
+ * One emoji (a short pictographic grapheme: skin tones, ZWJ sequences and
+ * flags included). Letters, digits and whitespace are never accepted, so a
+ * carrier can never smuggle text into a reaction chip.
+ */
+export function isReactionEmoji(value: unknown): value is ReactionEmoji {
+  if (typeof value !== 'string') return false;
+  if ((REACTION_EMOJIS as readonly string[]).includes(value)) return true;
+  if (value.length === 0 || value.length > 16) return false;
+  if (/[\p{L}\p{N}\s]/u.test(value)) return false;
+  return /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator})/u.test(value);
+}
+
+/** Our sending set first (in picker order), then other emojis in first-seen order. */
+export function sortReactionEmojis(emojis: Iterable<ReactionEmoji>): ReactionEmoji[] {
+  const list = Array.from(new Set(emojis));
+  const known = (REACTION_EMOJIS as readonly string[]);
+  return [
+    ...known.filter((emoji) => list.includes(emoji)),
+    ...list.filter((emoji) => !known.includes(emoji)),
+  ];
 }
 
 function isLocator(value: unknown): value is MessageLocator {
@@ -310,8 +335,7 @@ export function resolveThreadReactions<T extends ReactionMessageShape>(
       message,
       locator,
       locatorKey: locator ? messageLocatorKey(locator) : null,
-      reactions: REACTION_EMOJIS
-        .filter((emoji) => groups.has(emoji))
+      reactions: sortReactionEmojis(groups.keys())
         .map((emoji) => ({ emoji, reactors: groups.get(emoji)! })),
       ownCarrier,
       ownEmoji,

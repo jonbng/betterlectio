@@ -13,7 +13,7 @@
   "pages": [
     { "page": "forside", "route": "/lectio/999/forside.aspx", "url": "/lectio/999/forside.aspx?elevid={elevid}", "rendered": "#il-forside-greeting" },
     { "page": "schedule-week", "route": "/lectio/999/skemany.aspx", "url": "/lectio/999/SkemaNy.aspx?type=elev&elevid={elevid}&week={week}", "rendered": "#il-original-content .s2skemabrik .il-enhanced" },
-    { "page": "beskeder-list", "route": "/lectio/999/beskeder2.aspx", "url": "/lectio/999/beskeder2.aspx?type=&elevid={elevid}&mappeid=-70", "rendered": "#il-beskeder-page" },
+    { "page": "beskeder-list", "route": "/lectio/999/beskeder2.aspx", "url": "/lectio/999/beskeder2.aspx?type=&elevid={elevid}&mappeid=-70", "rendered": "#il-beskeder-app" },
     { "page": "lektier", "route": "/lectio/999/material_lektieoversigt.aspx", "url": "/lectio/999/material_lektieoversigt.aspx?elevid={elevid}", "rendered": "#il-lektier-page" },
     { "page": "opgaver-list", "route": "/lectio/999/opgaverelev.aspx", "url": "/lectio/999/OpgaverElev.aspx?elevid={elevid}", "rendered": "#il-opgaver-page" },
     { "page": "fravaer-overview", "route": "/lectio/999/subnav/fravaerelev.aspx", "url": "/lectio/999/subnav/fravaerelev.aspx?elevid={elevid}", "rendered": "#il-fravaer-page:not(:has(.il-fravaer-initial-loading))" },
