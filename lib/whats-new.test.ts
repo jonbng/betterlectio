@@ -4,6 +4,7 @@ import { syncVersionInfo, readVersionInfo, VERSION_STORAGE_KEY } from './version
 import {
   compareVersions,
   latestEntries,
+  markSeenAfterOnboarding,
   parseVersion,
   readLastSeenVersion,
   selectWhatsNew,
@@ -93,6 +94,43 @@ describe('selectWhatsNew (once per version)', () => {
   test('latestEntries falls back to the newest entry on a dev build', () => {
     expect(latestEntries('0.0.1', 1, ENTRIES).map((e) => e.version)).toEqual(['0.0.55']);
     expect(latestEntries('0.0.51', 2, ENTRIES).map((e) => e.version)).toEqual(['0.0.51', '0.0.50']);
+  });
+});
+
+describe('finishing the welcome wizard', () => {
+  test('a fresh install does not get "Hvad er nyt" right after setup', () => {
+    const storage = memoryStorage();
+    const info = syncVersionInfo('0.0.52', storage);
+    // While the wizard is open the student is not an existing user yet: nothing shows.
+    expect(selectWhatsNew({ currentVersion: '0.0.52', lastSeenVersion: readLastSeenVersion(storage), previousVersion: info.previousVersion ?? null, existingUser: false, entries: ENTRIES })).toEqual([]);
+
+    expect(markSeenAfterOnboarding(storage, '0.0.52', info.previousVersion)).toBe(true);
+    expect(readLastSeenVersion(storage)).toBe('0.0.52');
+    // Wizard done: now an existing user, but the current notes count as seen.
+    expect(selectWhatsNew({ currentVersion: '0.0.52', lastSeenVersion: readLastSeenVersion(storage), previousVersion: info.previousVersion ?? null, existingUser: true, entries: ENTRIES })).toEqual([]);
+  });
+
+  test('the next update still shows its notes', () => {
+    const storage = memoryStorage();
+    markSeenAfterOnboarding(storage, '0.0.52', undefined);
+    const shown = selectWhatsNew({ currentVersion: '0.0.53', lastSeenVersion: readLastSeenVersion(storage), previousVersion: '0.0.52', existingUser: true, entries: ENTRIES });
+    expect(shown.map((e) => e.version)).toEqual(['0.0.53']);
+  });
+
+  test('after an update the wizard does not swallow the new notes', () => {
+    const storage = memoryStorage({ [VERSION_STORAGE_KEY]: JSON.stringify({ version: '0.0.51', firstInstalledAt: '2026-01-01T00:00:00.000Z' }) });
+    const info = syncVersionInfo('0.0.52', storage);
+    expect(markSeenAfterOnboarding(storage, '0.0.52', info.previousVersion)).toBe(false);
+    expect(readLastSeenVersion(storage)).toBeNull();
+  });
+
+  test('never moves the last seen version backwards, ignores unparseable versions', () => {
+    const storage = memoryStorage();
+    writeLastSeenVersion(storage, '0.0.55');
+    expect(markSeenAfterOnboarding(storage, '0.0.52', undefined)).toBe(false);
+    expect(readLastSeenVersion(storage)).toBe('0.0.55');
+    expect(markSeenAfterOnboarding(memoryStorage(), '', undefined)).toBe(false);
+    expect(markSeenAfterOnboarding(null, '0.0.52', undefined)).toBe(false);
   });
 });
 

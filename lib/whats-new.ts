@@ -104,3 +104,27 @@ export function latestEntries(currentVersion: string, count = 1, entries = CHANG
   // A dev build older than the newest entry still gets something to show.
   return (released.length > 0 ? released : sorted).slice(0, count);
 }
+
+/**
+ * The first-run welcome wizard just finished. On a fresh install the current
+ * version's notes are old news (the wizard just showed the student around),
+ * so record them as seen; otherwise "Hvad er nyt" would open right after
+ * setup, because finishing the wizard turns the student into an existing user.
+ *
+ * After an update (`previousVersion` older than the current one) the notes
+ * are still news and stay unseen, and an already recorded newer-or-equal
+ * version is never overwritten. Returns whether it wrote.
+ */
+export function markSeenAfterOnboarding(
+  storage: KeyValueStorage | null,
+  currentVersion: string,
+  previousVersion: string | null | undefined,
+  now: Date = new Date(),
+): boolean {
+  if (!parseVersion(currentVersion)) return false;
+  if (parseVersion(previousVersion) && compareVersions(previousVersion as string, currentVersion) < 0) return false;
+  const lastSeen = readLastSeenVersion(storage);
+  if (lastSeen && parseVersion(lastSeen) && compareVersions(lastSeen, currentVersion) >= 0) return false;
+  writeLastSeenVersion(storage, currentVersion, now);
+  return readLastSeenVersion(storage) === currentVersion;
+}

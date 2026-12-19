@@ -14,6 +14,9 @@ import type { FravaerRecord } from '@/lib/fravaer-parse';
 import { OPEN_ABSENCE_EDIT_EVENT, fetchAndCacheScheduleAbsence } from '@/lib/schedule-absence';
 import { OnboardingTour } from './OnboardingTour';
 import { readTourState, startTour, writeTourState } from '@/lib/onboarding-tour';
+import { safeGetManifest } from '@/lib/safe-runtime';
+import { syncVersionInfo } from '@/lib/version-info';
+import { markSeenAfterOnboarding } from '@/lib/whats-new';
 
 const WELCOME_STORAGE_KEY = 'bl-welcome-popup-seen-v1';
 const LEGACY_WELCOME_STORAGE_KEY = 'il-welcome-popup-seen-v1';
@@ -135,6 +138,14 @@ export function AppOverlays() {
   const closeWelcome = (startFirstRunTour = false) => {
     setWelcomeOpen(false);
     try { localStorage.setItem(WELCOME_STORAGE_KEY, 'true'); } catch { /* non-critical */ }
+    // A fresh install should not get "Hvad er nyt" straight after setup.
+    // Written before the wizard may reload the page (layout change).
+    if (welcomeFirstRunRef.current) {
+      try {
+        const version = safeGetManifest()?.version;
+        if (version) markSeenAfterOnboarding(localStorage, version, syncVersionInfo(version, localStorage).previousVersion);
+      } catch { /* non-critical */ }
+    }
     // After the first-run wizard, the "try it" tour takes over. Written before
     // the wizard may reload the page (layout change), so it resumes after.
     if (startFirstRunTour && welcomeFirstRunRef.current) {
