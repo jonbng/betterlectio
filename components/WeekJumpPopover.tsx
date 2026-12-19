@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { useTranslation } from '@/lib/i18n';
 import { formatLocaleDate, formatWeekday } from '@/lib/i18n/dates';
@@ -70,7 +70,8 @@ export function WeekJumpPopover({
     });
   }, [locale]);
 
-  useEffect(() => {
+  // Layout effect: focus lands in the grid before the next key press can.
+  useLayoutEffect(() => {
     if (!wantFocus.current) return;
     const el = cellRefs.current.get(dateKey(focusDate));
     if (!el) return;

@@ -259,7 +259,10 @@ export function ScheduleToolbar({ data }: { data: ScheduleToolbarData }) {
     (!!extras.nextDay || !!extras.compareTarget || extras.hiddenTotal > 0);
 
   return (
-    <div className="mb-2">
+    // The toolbar is mounted inside #il-original-content, where Tailwind's
+    // preflight is reverted for Lectio's DOM; opt back in so buttons do not
+    // get the browser's default border and grey fill.
+    <div className="mb-2" data-bl-preflight="">
     <div className="flex items-center justify-between gap-3 px-2 pt-3 pb-2">
       {/* Left: week nav + view controls */}
       <div className="flex items-center gap-3">
