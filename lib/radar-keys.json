@@ -228,6 +228,26 @@
       "description": "Schedule compare (exact key or schedule)"
     },
     {
+      "key": "roomDay",
+      "kind": "feature",
+      "sinceVersion": "0.0.51",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Lokaler: room week fetches for \"Ledig til\", day strips and the room popover (exact key)"
+    },
+    {
+      "key": "personNow",
+      "kind": "feature",
+      "sinceVersion": "0.0.51",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Person cards: \"lige nu\" line from their SkemaNy week (exact key or schedule)"
+    },
+    {
       "key": "fravaer-multi",
       "kind": "feature",
       "sinceVersion": "0.0.51",

@@ -125,6 +125,12 @@ export function OnboardingWizard({
   );
   const [subjectColors, setSubjectColors] = useState(() => settings.schedule?.subjectColors ?? false);
   const contentRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  // Each step starts at its top, also when the previous one was scrolled.
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [step]);
 
   // Profile form state
   const [profileName, setProfileName] = useState('');
@@ -870,7 +876,7 @@ export function OnboardingWizard({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-200 flex items-center justify-center"
+      className="fixed inset-0 z-200 flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="bl-onboarding-title"
@@ -884,28 +890,31 @@ export function OnboardingWizard({
       {/* Card */}
       <div
         ref={contentRef}
-        className="relative z-10 mx-4 w-full max-w-lg rounded-2xl border bg-background shadow-2xl animate-in fade-in-0 zoom-in-95 duration-200 flex flex-col overflow-hidden"
+        className="relative z-10 w-full max-w-lg max-h-[calc(100dvh-2rem)] rounded-2xl border bg-background shadow-2xl animate-in fade-in-0 zoom-in-95 duration-200 flex flex-col overflow-hidden"
       >
         {/* Progress bar */}
-        <div className="h-1 w-full bg-muted">
+        <div className="h-1 w-full shrink-0 bg-muted">
           <div
             className="h-full bg-primary rounded-r-full transition-[width] duration-300 ease-out"
             style={{ width: `${progress}%` }}
           />
         </div>
 
-        {/* Step content */}
-        <div className="px-7 pt-7 pb-5 min-h-[380px] flex flex-col justify-center">
-          <div
-            key={step}
-            className="animate-in fade-in-0 slide-in-from-right-2 duration-200"
-          >
-            {renderStep()}
+        {/* Step content: the only part that scrolls, so the progress bar and
+            the navigation stay put on short windows (e.g. 1280×600). */}
+        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <div className="px-7 pt-7 pb-5 flex flex-col justify-center [@media(min-height:640px)]:min-h-[380px]">
+            <div
+              key={step}
+              className="animate-in fade-in-0 slide-in-from-right-2 duration-200"
+            >
+              {renderStep()}
+            </div>
           </div>
         </div>
 
         {/* Navigation */}
-        <div className="flex items-center justify-between border-t px-7 py-4">
+        <div className="flex shrink-0 items-center justify-between border-t px-7 py-4">
           <div>
             {step > 0 && (
               <button

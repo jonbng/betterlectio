@@ -35,6 +35,44 @@ function endSoonIntensity(remaining: number): number {
   return Math.pow(linear, 1.25);
 }
 
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
+
+function readPrefersReducedMotion(): boolean {
+  try {
+    return typeof window !== 'undefined' && !!window.matchMedia?.(REDUCED_MOTION_QUERY).matches;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Live `prefers-reduced-motion: reduce`. With it on, the countdown shows a
+ * static state: no confetti, no breathing/heartbeat, no animated bar width
+ * (the last-minutes colour ramp stays, it carries meaning, not motion).
+ */
+export function usePrefersReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(readPrefersReducedMotion);
+  useEffect(() => {
+    let media: MediaQueryList | undefined;
+    try {
+      media = window.matchMedia?.(REDUCED_MOTION_QUERY);
+    } catch {
+      media = undefined;
+    }
+    if (!media) return;
+    const update = () => setReduced(media!.matches);
+    update();
+    if (typeof media.addEventListener === 'function') {
+      media.addEventListener('change', update);
+      return () => media!.removeEventListener('change', update);
+    }
+    // Safari < 14
+    media.addListener?.(update);
+    return () => media!.removeListener?.(update);
+  }, []);
+  return reduced;
+}
+
 // ── State machine ──────────────────────────────────────────────────────
 // Pure logic lives in lib/countdown-state.ts; re-exported for old imports.
 
@@ -89,6 +127,7 @@ export function ScheduleCountdown({
   const subjectColorsEnabled = settings.schedule?.subjectColors ?? false;
   const endOfModuleEffectEnabled = settings.schedule?.endOfModuleEffect ?? true;
   const showPercent = settings.schedule?.countdownPercent ?? false;
+  const reducedMotion = usePrefersReducedMotion();
 
   const weekendMessages = [
     { text: t('scheduleCountdown.weekend.goodWeekend'), emoji: '🎉' },
@@ -234,6 +273,8 @@ export function ScheduleCountdown({
   }, []);
 
   function fireConfetti() {
+    // Checked at fire time too, so a preference changed mid-lesson counts.
+    if (readPrefersReducedMotion()) return;
     try {
       const rect = widgetRef.current?.getBoundingClientRect();
       const originX = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
@@ -263,6 +304,7 @@ export function ScheduleCountdown({
         state={state}
         subjectColors={subjectColorsEnabled}
         showPercent={showPercent}
+        reducedMotion={reducedMotion}
         onClose={closeFullscreen}
       />,
       fullscreenHost,
@@ -290,7 +332,7 @@ export function ScheduleCountdown({
   );
   const baseTop = cn("flex items-baseline justify-between gap-1.5", variant === 'horizontal' && 'w-full min-w-0 gap-2');
   const baseBar = cn("h-0.5 rounded-sm overflow-hidden bg-border", variant === 'horizontal' && 'absolute inset-x-0 bottom-0 w-full rounded-none');
-  const baseFill = "h-full rounded-sm transition-[width] duration-1000 ease-linear";
+  const baseFill = cn("h-full rounded-sm", reducedMotion ? "transition-none" : "transition-[width] duration-1000 ease-linear");
   const interactiveClass = (url?: string) => url
     ? 'cursor-pointer transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
     : undefined;
@@ -425,7 +467,9 @@ export function ScheduleCountdown({
   // In class: one row per running lesson (overlapping lessons, 27404e21).
   const lessons = state.lessons;
   const primary = lessons[0];
-  const stage = endOfModuleEffectEnabled ? endSoonStage(primary.remaining) : 'none';
+  const rawStage = endOfModuleEffectEnabled ? endSoonStage(primary.remaining) : 'none';
+  // The climax heartbeat is pure motion; reduced motion keeps the static tint.
+  const stage = reducedMotion && rawStage === 'climax' ? 'strong' : rawStage;
   const intensity = endOfModuleEffectEnabled ? endSoonIntensity(primary.remaining) : 0;
   const endSoon = stage !== 'none';
   const lessonHue = (l: RunningLesson) => (subjectColorsEnabled && l.holdCode ? getHoldHue(l.holdCode) : 265);
@@ -442,6 +486,7 @@ export function ScheduleCountdown({
         ref={widgetRef}
         className={cn(baseCd, endSoon && "il-cd-endsoon", interactiveClass(primary.activityUrl))}
         data-endsoon-stage={stage}
+        data-reduced-motion={reducedMotion ? '' : undefined}
         style={{ '--cd-hue': hue, '--cd-intensity': intensity } as React.CSSProperties}
         {...activityProps(primary.activityUrl, t('scheduleCountdown.openActivity'))}
       >
@@ -476,6 +521,7 @@ export function ScheduleCountdown({
       ref={widgetRef}
       className={cn(baseCd, "gap-0", endSoon && "il-cd-endsoon")}
       data-endsoon-stage={stage}
+      data-reduced-motion={reducedMotion ? '' : undefined}
       data-lessons={lessons.length}
       style={{ '--cd-hue': hue, '--cd-intensity': intensity } as React.CSSProperties}
     >

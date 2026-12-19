@@ -89,6 +89,8 @@ export const RADAR_KEYS: readonly RadarKey[] = [
   { key: 'notifications', kind: 'feature', sinceVersion: V50, modes: KILL, exactOnly: true, description: 'Change-notification poller (own Lectio traffic)' },
   { key: 'calendarFeed', kind: 'feature', sinceVersion: V50, modes: KILL, exactOnly: true, description: 'Calendar feed week sync (own Lectio traffic)' },
   { key: 'scheduleCompare', kind: 'feature', sinceVersion: V51, modes: KILL, description: 'Schedule compare (exact key or schedule)' },
+  { key: 'roomDay', kind: 'feature', sinceVersion: V51, modes: KILL, description: 'Lokaler: room week fetches for "Ledig til", day strips and the room popover (exact key)' },
+  { key: 'personNow', kind: 'feature', sinceVersion: V51, modes: KILL, description: 'Person cards: "lige nu" line from their SkemaNy week (exact key or schedule)' },
   { key: 'fravaer-multi', kind: 'feature', sinceVersion: V51, modes: KILL, description: 'Fravær: one cause for several registrations (hides the checkboxes)' },
   { key: 'beskeder-send', kind: 'feature', sinceVersion: V51, modes: KILL, description: 'Beskeder: hide Send in compose, show "Skriv i Lectio"' },
   { key: 'beskeder-reply', kind: 'feature', sinceVersion: V51, modes: KILL, description: 'Beskeder: reply composer becomes "Svar i Lectio"' },

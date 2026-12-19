@@ -129,3 +129,40 @@ describe('stale shared subjects', () => {
     assert.deepEqual(mapping.getAllHolds().map((item) => item.id).sort(), ['fy', 'ma']);
   });
 });
+
+describe('picking a hue with Fagfarver off', () => {
+  test('only a real hue on a disabled schedule switches subject colours on', () => {
+    assert.equal(mapping.shouldEnableSubjectColors(200, false), true);
+    assert.equal(mapping.shouldEnableSubjectColors(0, false), true);
+    assert.equal(mapping.shouldEnableSubjectColors(200, true), false);
+    assert.equal(mapping.shouldEnableSubjectColors(null, false), false);
+    assert.equal(mapping.shouldEnableSubjectColors(null, true), false);
+  });
+
+  test('saves the hue and turns subject colours on once', () => {
+    mapping.registerHold('ValgInf');
+    const holdRow = mapping.getAllHolds().find((item) => item.kind === 'hold');
+    assert.ok(holdRow);
+    let enabled = 0;
+    const result = mapping.pickHoldColorHue(holdRow.id, holdRow.kind, 132, {
+      subjectColorsEnabled: false,
+      enableSubjectColors: () => { enabled++; },
+    });
+    assert.equal(result.enabledSubjectColors, true);
+    assert.equal(enabled, 1);
+    assert.equal(mapping.getHoldHue('ValgInf'), 132);
+  });
+
+  test('leaves the setting alone when it is already on or the colour is reset', () => {
+    mapping.registerHold('ValgInf');
+    const holdRow = mapping.getAllHolds().find((item) => item.kind === 'hold');
+    assert.ok(holdRow);
+    let enabled = 0;
+    const enableSubjectColors = () => { enabled++; };
+    assert.equal(mapping.pickHoldColorHue(holdRow.id, holdRow.kind, 40, { subjectColorsEnabled: true, enableSubjectColors }).enabledSubjectColors, false);
+    assert.equal(mapping.getHoldHue('ValgInf'), 40);
+    assert.equal(mapping.pickHoldColorHue(holdRow.id, holdRow.kind, null, { subjectColorsEnabled: false, enableSubjectColors }).enabledSubjectColors, false);
+    assert.equal(mapping.getAllHolds().find((item) => item.id === holdRow.id)?.colorHue, null);
+    assert.equal(enabled, 0);
+  });
+});

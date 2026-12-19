@@ -80,9 +80,38 @@ export interface ActivityFormTokens {
   hiddenFields: Record<string, string>;
 }
 
+/**
+ * A spørgeskema the teacher attached to the lesson. Read-only: we only link to
+ * Lectio's own form, which does the submitting.
+ */
+export interface ActivityQuestionnaire {
+  /** Lectio's spørgeskema id (`?id=`). */
+  id: string;
+  /** Empty when Lectio only shows a generic label; the UI then uses its own. */
+  title: string;
+  /** The page the primary button opens. */
+  url: string;
+  /** `answer` = the answer form, `view` = read-only display, `results` = the report. */
+  action: "answer" | "view" | "results";
+  /** A separate results link when Lectio shows one next to the form link. */
+  resultsUrl: string | null;
+  /**
+   * Only set from a bare status label right next to the link in its own side-list
+   * item, never from article or teacher text. Null whenever unsure.
+   */
+  state: "answered" | "closed" | null;
+}
+
 export interface ActivityDetail {
   url: string;
   absid: string | null;
+  /**
+   * The lesson's `absid` as Lectio's Lektier list uses it (the header brick's
+   * `data-brikid="ABS…"`, else `?absid=`). This is the key the shared
+   * homework done-state syncs on. Never the `?id=` of a tab link, which is a
+   * different number.
+   */
+  homeworkEntryId: string | null;
   meta: ActivityMeta;
   note: string;
   tabs: ActivityTabLink[];
@@ -94,6 +123,7 @@ export interface ActivityDetail {
   navigation: ActivityNavigation;
   formTokens: ActivityFormTokens;
   elevfeedback: ActivityElevfeedbackRef | null;
+  questionnaires: ActivityQuestionnaire[];
 }
 
 export function extractWebvisningUrl(onclick: string, baseUrl: string): string | null {
@@ -697,6 +727,171 @@ function parseFormTokens(doc: Document, pageUrl: string): ActivityFormTokens {
   };
 }
 
+const QUESTIONNAIRE_PATH = /\/spoergeskema\/(spoergeskema_besvar|spoergeskemarapportering)\.aspx$/i;
+const GENERIC_QUESTIONNAIRE_LABEL =
+  /^(?:(?:besvar|vis|se|åbn|udfyld)\s*)?(?:spørgeskema(?:et)?|resultat(?:et)?|svar)?(?:\s*\(.*\))?$/i;
+
+interface QuestionnaireLink {
+  id: string;
+  kind: "answer" | "view" | "results";
+  url: string;
+}
+
+/**
+ * Classifies a Lectio spørgeskema link. Only Lectio-hosted http(s) links to the
+ * answer form or the report with a numeric `id` count; the menu link to the
+ * overview (`spoergeskema_rapport.aspx`, no id) never does.
+ */
+export function parseQuestionnaireUrl(href: string, baseUrl: string): QuestionnaireLink | null {
+  let url: URL;
+  try {
+    url = new URL(href, baseUrl);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  const base = new URL(baseUrl);
+  const host = url.hostname.toLowerCase();
+  if (host !== base.hostname.toLowerCase() && host !== "lectio.dk" && !host.endsWith(".lectio.dk")) {
+    return null;
+  }
+  const match = url.pathname.match(QUESTIONNAIRE_PATH);
+  if (!match) return null;
+  const id = url.searchParams.get("id") || "";
+  if (!/^\d+$/.test(id)) return null;
+  const isReport = match[1].toLowerCase() === "spoergeskemarapportering";
+  const mode = (url.searchParams.get("mode") || "").toLowerCase();
+  const kind = isReport ? "results" : mode === "display" ? "view" : "answer";
+  return { id, kind, url: url.href };
+}
+
+export function isQuestionnaireUrl(href: string, baseUrl = window.location.origin): boolean {
+  return parseQuestionnaireUrl(href, baseUrl) !== null;
+}
+
+function textOf(el: Element | null | undefined): string {
+  return el?.textContent?.replace(/\s+/g, " ").trim() || "";
+}
+
+function questionnaireTitle(anchor: HTMLAnchorElement): string {
+  const own = textOf(anchor) || (anchor.getAttribute("title") || "").trim();
+  if (own && !GENERIC_QUESTIONNAIRE_LABEL.test(own)) return own;
+
+  // Generic button text ("Besvar"): borrow the surrounding item's heading.
+  const article = anchor.closest("article");
+  const heading = article?.querySelector("h1, h2, h3");
+  const headingText = textOf(heading);
+  if (headingText && !GENERIC_QUESTIONNAIRE_LABEL.test(headingText)) return headingText;
+
+  const tocItem = anchor.closest(".ls-homework-toc");
+  if (tocItem) {
+    const clone = tocItem.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll("a").forEach((a) => a.remove());
+    const rest = textOf(clone).replace(/^[-–:·\s]+|[-–:·\s]+$/g, "");
+    if (rest && !GENERIC_QUESTIONNAIRE_LABEL.test(rest)) return rest;
+  }
+  return "";
+}
+
+/**
+ * A status label written right after the link inside its own side-list item,
+ * e.g. `<a>Titel</a> (besvaret)`. The whole trailing text must be the label and
+ * nothing else, so a title or teacher sentence that merely contains "besvaret"
+ * or "afsluttet" never counts. Links inside a lektie/øvrigt indhold article or
+ * a table are never read: that text is the teacher's own and Lectio puts no
+ * status there. No captured lesson shows a status yet, so this stays null in
+ * practice until a real capture proves Lectio's markup.
+ */
+const QUESTIONNAIRE_STATE_LABEL =
+  /^[\s([\-–—:·]*(ikke besvaret|ubesvaret|besvaret|indsendt|lukket|udløbet)[\s)\].]*$/i;
+
+function questionnaireState(anchor: HTMLAnchorElement): ActivityQuestionnaire["state"] {
+  if (anchor.closest("article, tr, table")) return null;
+  if (!anchor.closest(".ls-homework-toc, li")) return null;
+
+  let trailing = "";
+  for (let node = anchor.nextSibling; node; node = node.nextSibling) {
+    if (node.nodeType === 1) {
+      const el = node as Element;
+      // Stop at the next link or block: that is another item, not this link's label.
+      if (el.matches("a, br, div, p, ul, ol, li") || el.querySelector("a")) break;
+    }
+    trailing += node.textContent || "";
+  }
+
+  const label = trailing.replace(/\s+/g, " ").trim().toLowerCase().match(QUESTIONNAIRE_STATE_LABEL)?.[1];
+  if (!label || label === "ikke besvaret" || label === "ubesvaret") return null;
+  if (label === "besvaret" || label === "indsendt") return "answered";
+  return "closed";
+}
+
+/**
+ * Spørgeskemaer attached to a lesson. Lectio can show them in the lesson's
+ * side list (TOC), in the toolbar or inside a lektie/øvrigt indhold item, so
+ * every link in those areas counts; the master menu and footer are outside
+ * them. One entry per spørgeskema id, in page order.
+ */
+export function parseActivityQuestionnaires(doc: ParentNode, baseUrl: string): ActivityQuestionnaire[] {
+  const roots = [
+    doc.querySelector("#s_m_Content_Content_tocAndToolbar_tocContainer"),
+    doc.querySelector("#s_m_Content_Content_tocAndToolbar_outerContentContainer"),
+  ].filter((root): root is Element => !!root);
+  if (roots.length === 0) return [];
+
+  const byId = new Map<string, ActivityQuestionnaire>();
+  const rank = { answer: 0, view: 1, results: 2 } as const;
+
+  for (const root of roots) {
+    root.querySelectorAll<HTMLAnchorElement>("a[href]").forEach((anchor) => {
+      const link = parseQuestionnaireUrl(anchor.getAttribute("href") || "", baseUrl);
+      if (!link) return;
+      const title = questionnaireTitle(anchor);
+      const state = questionnaireState(anchor);
+      const existing = byId.get(link.id);
+
+      if (!existing) {
+        byId.set(link.id, {
+          id: link.id,
+          title,
+          url: link.url,
+          action: link.kind,
+          resultsUrl: null,
+          state,
+        });
+        return;
+      }
+
+      if (!existing.title && title) existing.title = title;
+      if (!existing.state && state) existing.state = state;
+      if (rank[link.kind] < rank[existing.action]) {
+        // A form link beats a results link; keep the report as the secondary one.
+        if (existing.action === "results") existing.resultsUrl = existing.url;
+        existing.url = link.url;
+        existing.action = link.kind;
+      } else if (link.kind === "results" && existing.action !== "results" && !existing.resultsUrl) {
+        existing.resultsUrl = link.url;
+      }
+    });
+  }
+
+  return Array.from(byId.values());
+}
+
+/** `ABS123` on the header brick, else `?absid=`; see `ActivityDetail.homeworkEntryId`. */
+export function parseHomeworkEntryId(doc: ParentNode, pageUrl: string): string | null {
+  const brikId = doc
+    .querySelector("#s_m_Content_Content_tocAndToolbar_actHeader .s2skemabrik[data-brikid]")
+    ?.getAttribute("data-brikid");
+  const fromBrick = brikId?.match(/^ABS(\d+)$/i)?.[1];
+  if (fromBrick) return fromBrick;
+  try {
+    const absid = new URL(pageUrl).searchParams.get("absid");
+    return absid && /^\d+$/.test(absid) ? absid : null;
+  } catch {
+    return null;
+  }
+}
+
 function parseActivityDetail(doc: Document, url: string): ActivityDetail {
   const absolute = new URL(url, window.location.origin);
   const absid = absolute.searchParams.get("absid") || absolute.searchParams.get("id");
@@ -722,6 +917,8 @@ function parseActivityDetail(doc: Document, url: string): ActivityDetail {
     navigation: parseNavigation(doc),
     formTokens: parseFormTokens(doc, absolute.href),
     elevfeedback: parseElevfeedbackRef(doc, absolute.href),
+    homeworkEntryId: parseHomeworkEntryId(doc, absolute.href),
+    questionnaires: parseActivityQuestionnaires(doc, absolute.href),
   };
 }
 

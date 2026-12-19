@@ -8,6 +8,9 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  CircleCheck,
+  Circle,
+  ClipboardList,
   Clock,
   ExternalLink,
   FileText,
@@ -29,6 +32,7 @@ import {
   postbackNavigateActivity,
   type ActivityDetail,
   type ActivityHomeworkItem,
+  type ActivityQuestionnaire,
   type ActivityRelatedItem,
   type ActivityStatus,
   type ActivityTeacherRef,
@@ -43,14 +47,26 @@ import { useTranslation } from "@/lib/i18n";
 import { MembersPanel } from "@/components/ActivityMembersPanel";
 import { ElevfeedbackSection } from "@/components/ElevfeedbackSection";
 import { activityTabsExcludingElevfeedback } from "@/lib/elevfeedback";
-import {
-  Lightbox,
-  type LightboxItem,
-  extensionFromUrlOrName,
-  lightboxKindForExtension,
-} from "@/components/Lightbox";
 import { keyEventRoot } from '@/lib/key-events';
 import { LectioImg } from '@/components/LectioImg';
+import { FileViewer, type FileViewerItem } from "@/components/FileViewer";
+import { InlineEmbedList } from "@/components/InlineEmbed";
+import {
+  classifyEmbedUrl,
+  extractEmbedsFromHtml,
+  extractEmbedsFromText,
+  fileExtension,
+  fileNameFromUrl,
+  splitTextLinks,
+  viewerKindForExtension,
+  visibleEmbeds,
+  type InlineEmbed,
+} from "@/lib/inline-embeds";
+import { isQuestionnaireUrl } from "@/lib/activity-detail";
+import { isLectioHostedUrl } from "@/lib/lectio-fetch";
+import { getLoggedInUserId, isViewingOwnPage } from "@/lib/profile-cache";
+import { toLocalISODate } from "@/lib/local-date";
+import { useSyncedHomeworkDone, type HomeworkDoneItem } from "@/lib/use-homework-done";
 
 export type ActivityDetailViewMode = "modal" | "sheet";
 
@@ -80,11 +96,12 @@ export function ActivityDetailOverlay({
   const [members, setMembers] = useState<Member[] | null>(null);
   const [membersLoading, setMembersLoading] = useState(false);
   const [membersError, setMembersError] = useState<string | null>(null);
-  const [lightboxItem, setLightboxItem] = useState<LightboxItem | null>(null);
+  const [viewerItem, setViewerItem] = useState<FileViewerItem | null>(null);
+  const closeViewer = useCallback(() => setViewerItem(null), []);
   const dialogRef = useRef<HTMLDivElement>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
-  const lightboxOpenRef = useRef(false);
-  lightboxOpenRef.current = lightboxItem !== null;
+  const viewerOpenRef = useRef(false);
+  viewerOpenRef.current = viewerItem !== null;
 
   useEffect(() => {
     if (!open || !url) return;
@@ -122,8 +139,8 @@ export function ActivityDetailOverlay({
       : null;
 
     const onKeyDown = (event: KeyboardEvent) => {
-      // The nested Lightbox owns its own Escape/keyboard handling while open.
-      if (lightboxOpenRef.current) return;
+      // The nested file viewer owns its own Escape/keyboard handling while open.
+      if (viewerOpenRef.current) return;
       if (event.key === "Escape") {
         event.preventDefault();
         onOpenChange(false);
@@ -179,6 +196,7 @@ export function ActivityDetailOverlay({
     setMembers(null);
     setMembersLoading(false);
     setMembersError(null);
+    setViewerItem(null);
   }, [detail?.url]);
 
   useEffect(() => {
@@ -282,7 +300,8 @@ export function ActivityDetailOverlay({
   const extraTabs = activityTabsExcludingElevfeedback(detail?.tabs ?? []).filter((t) => !t.active && t.url);
   const hasPrimary =
     !!detail?.note ||
-    (detail?.homework.length ?? 0) > 0;
+    (detail?.homework.length ?? 0) > 0 ||
+    (detail?.questionnaires?.length ?? 0) > 0;
   const hasSecondary =
     (detail?.presentation?.length ?? 0) > 0 ||
     (detail?.otherContent?.length ?? 0) > 0;
@@ -545,7 +564,11 @@ export function ActivityDetailOverlay({
                   >
                     {hasPrimary ? (
                       <div className="flex min-w-0 flex-col gap-7 animate-[bl-rise_0.36s_cubic-bezier(0.23,1,0.32,1)_40ms_both]">
-                        {detail.note ? <NoteSection note={detail.note} /> : null}
+                        {detail.note ? <NoteSection note={detail.note} onOpenViewer={setViewerItem} /> : null}
+
+                        {(detail.questionnaires?.length ?? 0) > 0 ? (
+                          <QuestionnaireSection questionnaires={detail.questionnaires} />
+                        ) : null}
 
                         {detail.homework.length > 0 ? (
                           <Section
@@ -553,10 +576,11 @@ export function ActivityDetailOverlay({
                             label={t('activityModal.homework')}
                             count={detail.homework.length}
                             accent
+                            action={<HomeworkDoneControl detail={detail} schoolId={schoolId} />}
                           >
                             <div className="flex flex-col gap-3">
                               {detail.homework.map((item) => (
-                                <ContentCard key={item.id} item={item} primary onOpenLightbox={setLightboxItem} />
+                                <ContentCard key={item.id} item={item} primary onOpenViewer={setViewerItem} />
                               ))}
                             </div>
                           </Section>
@@ -570,7 +594,7 @@ export function ActivityDetailOverlay({
                           <Section icon={<Layers size={14} />} label={t('activityModal.presentation')} count={detail.presentation.length}>
                             <div className="flex flex-col gap-3">
                               {detail.presentation.map((item) => (
-                                <ContentCard key={item.id} item={item} onOpenLightbox={setLightboxItem} />
+                                <ContentCard key={item.id} item={item} onOpenViewer={setViewerItem} />
                               ))}
                             </div>
                           </Section>
@@ -580,7 +604,7 @@ export function ActivityDetailOverlay({
                           <Section icon={<StickyNote size={14} />} label={t('activityModal.otherContent')} count={detail.otherContent.length}>
                             <div className="flex flex-col gap-3">
                               {detail.otherContent.map((item) => (
-                                <ContentCard key={item.id} item={item} onOpenLightbox={setLightboxItem} />
+                                <ContentCard key={item.id} item={item} onOpenViewer={setViewerItem} />
                               ))}
                             </div>
                           </Section>
@@ -680,7 +704,7 @@ export function ActivityDetailOverlay({
         )}
       </div>
 
-      <Lightbox item={lightboxItem} onClose={() => setLightboxItem(null)} />
+      <FileViewer item={viewerItem} onClose={closeViewer} />
     </div>
   );
 
@@ -741,19 +765,22 @@ function Section({
   label,
   count,
   accent,
+  action,
   children,
 }: {
   icon: preact.ComponentChildren;
   label: string;
   count?: number;
   accent?: boolean;
+  /** Control at the right end of the heading row (e.g. the homework done toggle). */
+  action?: preact.ComponentChildren;
   children: preact.ComponentChildren;
 }) {
-  return (
-    <section>
+  const heading = (
       <h3
         className={cn(
-          "mb-3.5 flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.1em]",
+          "flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.1em]",
+          !action && "mb-3.5",
           accent
             ? "text-[oklch(0.4_0.14_var(--accent-hue))] dark:text-[oklch(0.78_0.13_var(--accent-hue))]"
             : "text-muted-foreground",
@@ -774,6 +801,17 @@ function Section({
           </span>
         ) : null}
       </h3>
+  );
+  return (
+    <section>
+      {action ? (
+        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          {heading}
+          {action}
+        </div>
+      ) : (
+        heading
+      )}
       {children}
     </section>
   );
@@ -800,8 +838,10 @@ function ActivityLink({
   );
 }
 
-function NoteSection({ note }: { note: string }) {
+function NoteSection({ note, onOpenViewer }: { note: string; onOpenViewer: (item: FileViewerItem) => void }) {
   const { t } = useTranslation();
+  const segments = useMemo(() => splitTextLinks(note), [note]);
+  const embeds = useMemo(() => visibleEmbeds(extractEmbedsFromText(note)), [note]);
   return (
     <section
       aria-label={t('activityModal.note')}
@@ -811,7 +851,25 @@ function NoteSection({ note }: { note: string }) {
         <StickyNote size={13} className="opacity-80" />
         {t('activityModal.note')}
       </div>
-      <p className="mt-2 m-0 whitespace-pre-wrap text-lg leading-[1.65] text-foreground text-pretty">{note}</p>
+      <p className="mt-2 m-0 whitespace-pre-wrap overflow-wrap-anywhere text-lg leading-[1.65] text-foreground text-pretty">
+        {segments.map((segment, index) =>
+          segment.href ? (
+            <a
+              key={index}
+              href={segment.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-no-activity-modal="true"
+              className="text-[oklch(0.5_0.15_255)] underline underline-offset-2 dark:text-[oklch(0.75_0.06_265)]"
+            >
+              {segment.text}
+            </a>
+          ) : (
+            segment.text
+          ),
+        )}
+      </p>
+      <InlineEmbedList embeds={embeds} onOpenImage={onOpenViewer} className="mt-3" />
     </section>
   );
 }
@@ -821,31 +879,97 @@ function isEmptyHtml(html: string): boolean {
   return stripped.length === 0;
 }
 
-function buildLightboxItem(url: string, name: string): LightboxItem | null {
-  const ext = extensionFromUrlOrName(name) || extensionFromUrlOrName(url);
-  const kind = lightboxKindForExtension(ext);
+/**
+ * The in-page viewer item for an attachment link, or null when the link should
+ * just open normally. PDFs only open in the viewer when Lectio hosts them (the
+ * viewer fetches them through the session queue); images on other hosts load
+ * directly.
+ */
+function buildViewerItem(url: string, name: string): FileViewerItem | null {
+  const ext = fileExtension(name) || fileExtension(url);
+  const kind = viewerKindForExtension(ext);
   if (!kind) return null;
-  return { url, name, ext, kind };
+  if (kind === "pdf" && !isLectioHostedUrl(url, window.location.origin)) return null;
+  const urlName = fileNameFromUrl(url);
+  const displayName = fileExtension(name) ? name : fileExtension(urlName) ? urlName : name || urlName;
+  return { url, name: displayName, ext, kind };
+}
+
+function isPlainClick(e: MouseEvent): boolean {
+  return !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0);
 }
 
 function ContentCard({
   item,
   primary,
-  onOpenLightbox,
+  onOpenViewer,
 }: {
   item: ActivityHomeworkItem;
   primary?: boolean;
-  onOpenLightbox: (item: LightboxItem) => void;
+  onOpenViewer: (item: FileViewerItem) => void;
 }) {
-  const hasContent = item.contentHtml && !isEmptyHtml(item.contentHtml);
-  const hasLinks = item.links.length > 0;
+  const sanitizedContent = useMemo(
+    () => (item.contentHtml && !isEmptyHtml(item.contentHtml) ? sanitizeHtml(item.contentHtml) : ""),
+    [item.contentHtml],
+  );
+  const hasContent = sanitizedContent.length > 0;
   const hasImage = !!item.image;
   const titleAsLink = !!item.primaryLink;
-  const hasBody = hasContent || hasImage || hasLinks;
 
-  const titleLightbox = item.primaryLink
-    ? buildLightboxItem(item.primaryLink.url, item.primaryLink.label || item.title)
+  // Previews for YouTube links and direct image links in the text, the link
+  // pills and a link-only title. Lectio-hosted files keep opening from their
+  // own link (in the viewer), so they get no extra preview.
+  const embeds = useMemo(() => {
+    const all: InlineEmbed[] = [];
+    const seen = new Set<string>();
+    const add = (embed: InlineEmbed | null) => {
+      if (!embed) return;
+      const key = embed.kind === "youtube" ? `yt:${embed.videoId}` : embed.url;
+      if (seen.has(key)) return;
+      seen.add(key);
+      all.push(embed);
+    };
+    extractEmbedsFromHtml(sanitizedContent).forEach(add);
+    item.links.forEach((link) => add(classifyEmbedUrl(link.url, link.label)));
+    if (item.primaryLink) add(classifyEmbedUrl(item.primaryLink.url, item.primaryLink.label));
+    return visibleEmbeds(all);
+  }, [sanitizedContent, item.links, item.primaryLink]);
+
+  // A pill is redundant when the same link already has a preview card, and
+  // spørgeskema links have their own card at the top of the overlay.
+  const pillLinks = useMemo(() => {
+    const embedded = new Set<string>();
+    for (const embed of embeds) {
+      embedded.add(embed.url);
+    }
+    return item.links.filter((link) => {
+      if (isQuestionnaireUrl(link.url)) return false;
+      const embed = classifyEmbedUrl(link.url, link.label);
+      return !(embed && embed.kind !== "lectio-file" && embedded.has(embed.url));
+    });
+  }, [item.links, embeds]);
+
+  const hasLinks = pillLinks.length > 0;
+  const hasEmbeds = embeds.length > 0;
+  const hasBody = hasContent || hasImage || hasLinks || hasEmbeds;
+
+  const titleViewer = item.primaryLink
+    ? buildViewerItem(item.primaryLink.url, item.primaryLink.label || item.title)
     : null;
+
+  // Lectio attachments linked inside the rich text open in the viewer too.
+  const onRichTextClick = (e: MouseEvent) => {
+    if (!isPlainClick(e)) return;
+    const anchor = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+    if (!anchor) return;
+    const href = anchor.getAttribute("href") || "";
+    const embed = classifyEmbedUrl(href, anchor.textContent || "");
+    if (embed?.kind !== "lectio-file") return;
+    const viewerItem = buildViewerItem(embed.url, embed.fileName);
+    if (!viewerItem) return;
+    e.preventDefault();
+    onOpenViewer(viewerItem);
+  };
 
   const HeadingTag: any = titleAsLink ? "a" : "h4";
   const headingProps: any = titleAsLink
@@ -854,11 +978,11 @@ function ContentCard({
         target: "_blank",
         rel: "noopener noreferrer",
         "data-no-activity-modal": "true",
-        onClick: titleLightbox
+        onClick: titleViewer
           ? (e: MouseEvent) => {
-              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || (e as any).button === 1) return;
+              if (!isPlainClick(e)) return;
               e.preventDefault();
-              onOpenLightbox(titleLightbox);
+              onOpenViewer(titleViewer);
             }
           : undefined,
       }
@@ -888,10 +1012,10 @@ function ContentCard({
         <button
           type="button"
           onClick={() =>
-            onOpenLightbox({
+            onOpenViewer({
               url: item.image!.src,
               name: item.image!.alt || item.title,
-              ext: extensionFromUrlOrName(item.image!.src),
+              ext: fileExtension(item.image!.src) || fileExtension(item.image!.alt || ""),
               kind: "image",
             })
           }
@@ -910,14 +1034,23 @@ function ContentCard({
       {hasContent ? (
         <div
           className="il-activity-rich-text overflow-wrap-anywhere px-5 py-4 text-lg leading-[1.65] text-foreground text-pretty [&_a]:text-[oklch(0.5_0.15_255)] [&_a]:underline [&_a]:underline-offset-2 [&_blockquote]:my-3 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-4 [&_h1]:mb-2 [&_h1]:text-2xl [&_h1]:font-semibold [&_h2]:mb-2 [&_h2]:text-xl [&_h2]:font-semibold [&_h3]:mb-2 [&_h3]:text-lg [&_h3]:font-semibold [&_img]:mt-2 [&_img]:h-auto [&_img]:max-h-[480px] [&_img]:max-w-full [&_img]:w-auto [&_img]:rounded-lg [&_img]:border [&_img]:border-border [&_img]:object-contain [&_li]:mb-1.5 [&_ol]:my-2.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:mb-2.5 [&_p:last-child]:mb-0 [&_section]:grid [&_section]:gap-3 [&_ul]:my-2.5 [&_ul]:list-disc [&_ul]:pl-5 dark:[&_a]:text-[oklch(0.75_0.06_265)]"
-          dangerouslySetInnerHTML={{ __html: sanitizeHtml(item.contentHtml) }}
+          onClick={onRichTextClick}
+          dangerouslySetInnerHTML={{ __html: sanitizedContent }}
+        />
+      ) : null}
+
+      {hasEmbeds ? (
+        <InlineEmbedList
+          embeds={embeds}
+          onOpenImage={onOpenViewer}
+          className={cn("px-5 pb-4", !hasContent && !hasImage && "pt-4")}
         />
       ) : null}
 
       {hasLinks ? (
-        <div className={cn("flex flex-wrap gap-2 px-[1.1rem] pb-[0.85rem] pt-[0.6rem]", !hasContent && !hasImage && "pt-[0.85rem]")}>
-          {item.links.map((link, index) => {
-            const lightboxItem = buildLightboxItem(link.url, link.label);
+        <div className={cn("flex flex-wrap gap-2 px-[1.1rem] pb-[0.85rem] pt-[0.6rem]", !hasContent && !hasImage && !hasEmbeds && "pt-[0.85rem]")}>
+          {pillLinks.map((link, index) => {
+            const viewerItem = buildViewerItem(link.url, link.label);
             return (
               <a
                 key={`${link.url}-${index}`}
@@ -926,11 +1059,11 @@ function ContentCard({
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={
-                  lightboxItem
+                  viewerItem
                     ? (e) => {
-                        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || (e as any).button === 1) return;
+                        if (!isPlainClick(e as unknown as MouseEvent)) return;
                         e.preventDefault();
-                        onOpenLightbox(lightboxItem);
+                        onOpenViewer(viewerItem);
                       }
                     : undefined
                 }
@@ -944,6 +1077,164 @@ function ContentCard({
         </div>
       ) : null}
     </article>
+  );
+}
+
+/**
+ * Spørgeskemaer the teacher attached to the lesson. Read-only: the buttons
+ * open Lectio's own form, which does the submitting.
+ */
+function QuestionnaireSection({ questionnaires }: { questionnaires: ActivityQuestionnaire[] }) {
+  const { t } = useTranslation();
+  return (
+    <Section
+      icon={<ClipboardList size={14} />}
+      label={t('lessonOverlay.questionnaire')}
+      count={questionnaires.length > 1 ? questionnaires.length : undefined}
+      accent
+    >
+      <div className="flex flex-col gap-3">
+        {questionnaires.map((q) => {
+          const finished = q.state === "answered" || q.state === "closed" || q.action !== "answer";
+          const label =
+            q.action === "results"
+              ? t('lessonOverlay.viewResults')
+              : q.action === "view" || q.state === "answered" || q.state === "closed"
+                ? t('lessonOverlay.viewQuestionnaire')
+                : t('lessonOverlay.answerInLectio');
+          return (
+            <article
+              key={q.id}
+              data-bl-questionnaire={q.id}
+              className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-[oklch(0.62_0.14_var(--accent-hue)/0.3)] bg-[oklch(0.62_0.14_var(--accent-hue)/0.06)] px-5 py-4"
+            >
+              <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-[oklch(0.62_0.14_var(--accent-hue)/0.14)] text-[oklch(0.42_0.14_var(--accent-hue))] dark:text-[oklch(0.8_0.12_var(--accent-hue))]">
+                <ClipboardList size={18} />
+              </span>
+              <div className="min-w-0 flex-1 basis-48">
+                <h4 className="m-0 text-lg font-semibold leading-snug text-foreground text-pretty break-words">
+                  {q.title || t('lessonOverlay.questionnaireFallbackTitle')}
+                </h4>
+                <p className="m-0 mt-0.5 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+                  {q.state ? (
+                    <span className="inline-flex items-center gap-1 font-medium text-foreground/80">
+                      <CircleCheck size={13} className="text-[oklch(0.55_0.13_145)]" />
+                      {q.state === "answered" ? t('lessonOverlay.stateAnswered') : t('lessonOverlay.stateClosed')}
+                    </span>
+                  ) : null}
+                  {q.action === "answer" && !q.state ? <span>{t('lessonOverlay.questionnaireHint')}</span> : null}
+                  {q.resultsUrl ? (
+                    <a
+                      href={q.resultsUrl}
+                      data-no-activity-modal="true"
+                      className="font-medium text-[oklch(0.5_0.15_255)] underline underline-offset-2 dark:text-[oklch(0.75_0.06_265)]"
+                    >
+                      {t('lessonOverlay.results')}
+                    </a>
+                  ) : null}
+                </p>
+              </div>
+              <a
+                href={q.url}
+                data-no-activity-modal="true"
+                className={cn(
+                  "inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg px-4 py-2 text-base font-semibold no-underline transition-[background-color,color,transform] duration-150 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                  finished
+                    ? "border border-border bg-background text-foreground hover:bg-muted"
+                    : "bg-[oklch(0.5_0.17_var(--accent-hue))] text-[oklch(0.99_0_0)] hover:bg-[oklch(0.45_0.17_var(--accent-hue))] dark:bg-[oklch(0.68_0.14_var(--accent-hue))] dark:text-[oklch(0.15_0_0)] dark:hover:bg-[oklch(0.73_0.13_var(--accent-hue))]",
+                )}
+              >
+                {label}
+                <ExternalLink size={14} />
+              </a>
+            </article>
+          );
+        })}
+      </div>
+    </Section>
+  );
+}
+
+/** `14/12-2026` → local Date, else null. */
+function parseLectioDate(text: string): Date | null {
+  const m = text.match(/(\d{1,2})\/(\d{1,2})-(\d{4})/);
+  if (!m) return null;
+  const date = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/**
+ * Same synced done-state as Lektier and "I aften" (one tick per lesson, keyed
+ * by the lesson's absid). Only on the student's own pages, and only when the
+ * lesson's absid is known, so a tick here always matches the Lektier page.
+ */
+function HomeworkDoneControl({ detail, schoolId }: { detail: ActivityDetail; schoolId: string | null }) {
+  const studentId = useMemo(() => getLoggedInUserId(), []);
+  const ownPage = useMemo(() => isViewingOwnPage(), []);
+  if (!detail.homeworkEntryId || !schoolId || !studentId || !ownPage) return null;
+  return (
+    <HomeworkDoneToggle detail={detail} entryId={detail.homeworkEntryId} schoolId={schoolId} studentId={studentId} />
+  );
+}
+
+function HomeworkDoneToggle({
+  detail,
+  entryId,
+  schoolId,
+  studentId,
+}: {
+  detail: ActivityDetail;
+  entryId: string;
+  schoolId: string;
+  studentId: string;
+}) {
+  const { t } = useTranslation();
+  const items = useMemo((): HomeworkDoneItem[] => {
+    const lessonDate = parseLectioDate(detail.meta.dateText);
+    const title = detail.meta.title && detail.meta.title !== detail.meta.hold ? detail.meta.title : null;
+    return [
+      {
+        key: entryId,
+        entryId,
+        rpcEntry: () => ({
+          displayDate: detail.meta.dateText,
+          hold: detail.meta.hold,
+          lessonDate: lessonDate ? toLocalISODate(lessonDate) : "",
+          note: detail.note || null,
+          room: detail.meta.room || null,
+          teacher: detail.meta.teacher || null,
+          title,
+          itemsJson: detail.homework.map((hw, index) => ({
+            id: `${entryId}_${index}`,
+            text: hw.title,
+            file_url: hw.primaryLink?.type === "file" ? hw.primaryLink.url : null,
+            activity_url: detail.url,
+            note: null,
+          })),
+        }),
+      },
+    ];
+  }, [detail, entryId]);
+  const { doneKeys, toggle } = useSyncedHomeworkDone(items, schoolId, studentId, 'activity_homework_toggle');
+  const done = doneKeys.has(entryId);
+
+  return (
+    <button
+      type="button"
+      onClick={() => toggle(items[0])}
+      aria-pressed={done}
+      aria-label={done ? t('lessonOverlay.markNotDoneAria') : t('lessonOverlay.markDoneAria')}
+      data-bl-homework-done={done ? "true" : "false"}
+      className={cn(
+        "inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3.5 py-1 text-sm font-semibold transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+        done
+          ? "border-[oklch(0.72_0.1_145)] bg-[oklch(0.95_0.05_145)] text-[oklch(0.38_0.1_145)] hover:bg-[oklch(0.92_0.06_145)] dark:border-[oklch(0.45_0.08_145)] dark:bg-[oklch(0.27_0.05_145)] dark:text-[oklch(0.84_0.1_145)] dark:hover:bg-[oklch(0.3_0.06_145)]"
+          : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground",
+      )}
+    >
+      {done ? <CircleCheck size={15} /> : <Circle size={15} />}
+      {done ? t('lessonOverlay.done') : t('lessonOverlay.markDone')}
+    </button>
   );
 }
 

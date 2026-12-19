@@ -91,3 +91,14 @@ describe('search', () => {
     expect(searchSettings('playground', both, { includeDevOnly: true }).map((r) => r.entry.id)).toEqual(['design-playground']);
   });
 });
+
+describe('shell settings rows', () => {
+  test('Tastaturgenveje and Vis feedback-knap live under Generelt and are searchable', () => {
+    expect(findSettingEntry('behavior-keyboard-shortcuts')?.category).toBe('general');
+    expect(findSettingEntry('behavior-feedback-button')?.category).toBe('general');
+    expect(ids('tastaturgenveje')[0]).toBe('behavior-keyboard-shortcuts');
+    expect(ids('keyboard shortcuts')).toContain('behavior-keyboard-shortcuts');
+    expect(ids('feedback-knap')).toContain('behavior-feedback-button');
+    expect(ids('skjul feedback')).toContain('behavior-feedback-button');
+  });
+});

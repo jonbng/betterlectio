@@ -31,6 +31,7 @@ import { classGroupsMatch, transformYearBasedClassName, transformYearBasedHoldNa
 import { useSchoolStudents, getStudentIdFromPersonId, getStudentFromLookupId, getNameAliasesFromLookupId } from '../lib/supabase/student-lookup';
 import { hasBetterLectio } from '../lib/active-user';
 import { keyEventRoot } from '@/lib/key-events';
+import { formatShortcut } from '@/lib/platform-keys';
 
 type SearchType = 'elev' | 'laerer' | 'stamklasse' | 'lokale' | 'ressource' | 'hold' | 'gruppe' | 'all';
 
@@ -438,7 +439,7 @@ export function FindSkemaPage({ schoolId, searchType = 'all' }: FindSkemaPagePro
               </button>
             ) : (
               <kbd className="hidden sm:inline-flex items-center gap-1 px-2 py-1 font-mono text-xs text-muted-foreground bg-muted border border-border rounded-md">
-                <span>⌘</span>K
+                {formatShortcut(['mod', 'K'])}
               </kbd>
             )}
           </div>

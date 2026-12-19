@@ -9,6 +9,7 @@ import { fetchAvanceretSkemaDropdownItems } from '../lib/findskema-cache';
 import { getFindSkemaTypeKeyFromId, type FindSkemaTypeKey } from '../lib/findskema-types';
 import { useTranslation } from '@/lib/i18n';
 import { keyEventRoot } from '@/lib/key-events';
+import { formatShortcut } from '@/lib/platform-keys';
 
 interface RecentSearch {
   name: string;
@@ -287,7 +288,7 @@ export function StudentSearch({ schoolId, searchType = 'all' }: SearchProps) {
             </button>
           ) : (
             <kbd className="hidden sm:inline-flex h-6 items-center gap-1 rounded border bg-muted px-2 font-mono text-xs text-muted-foreground">
-              <span className="text-xs">⌘</span>K
+              {formatShortcut(['mod', 'K'])}
             </kbd>
           )}
         </div>

@@ -35,8 +35,8 @@ export const THEME_PRESETS = [
     id: "pink",
     label: "Pink",
     colors: {
-      light: { bg: "oklch(0.982 0.012 340)", sidebar: "oklch(0.96 0.022 340)", primary: "oklch(0.58 0.22 350)", accent: "oklch(0.92 0.022 340)" },
-      dark: { bg: "oklch(0.14 0.008 335)", sidebar: "oklch(0.12 0.008 335)", primary: "oklch(0.68 0.18 350)", accent: "oklch(0.21 0.01 335)" },
+      light: { bg: "oklch(0.982 0.012 340)", sidebar: "oklch(0.96 0.022 340)", primary: "oklch(0.62 0.2 15)", accent: "oklch(0.92 0.022 340)" },
+      dark: { bg: "oklch(0.14 0.008 335)", sidebar: "oklch(0.12 0.008 335)", primary: "oklch(0.71 0.15 15)", accent: "oklch(0.21 0.01 335)" },
     },
   },
   {

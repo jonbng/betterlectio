@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { FEEDBACK_IMAGE_MAX_BYTES, fitWithin, needsReencode } from './feedback-image';
+import { FEEDBACK_IMAGE_MAX_BYTES, FEEDBACK_MAX_IMAGE_COUNT, fitWithin, needsReencode, takeFeedbackImages } from './feedback-image';
 
 describe('needsReencode', () => {
   test('small bucket-compatible images pass through', () => {
@@ -20,5 +20,23 @@ describe('fitWithin', () => {
     expect(fitWithin(4000, 3000, 2000)).toEqual({ width: 2000, height: 1500 });
     expect(fitWithin(800, 600, 2000)).toEqual({ width: 800, height: 600 });
     expect(fitWithin(1000, 4000, 2000)).toEqual({ width: 500, height: 2000 });
+  });
+});
+
+describe('takeFeedbackImages', () => {
+  const img = (name: string, type = 'image/png') => ({ name, type });
+
+  test('accepts up to three images in total', () => {
+    expect(takeFeedbackImages(0, [img('a'), img('b')])).toEqual({ accepted: [img('a'), img('b')], rejectedType: false, overLimit: false });
+    expect(takeFeedbackImages(2, [img('c'), img('d')])).toEqual({ accepted: [img('c')], rejectedType: false, overLimit: true });
+    expect(takeFeedbackImages(3, [img('e')])).toEqual({ accepted: [], rejectedType: false, overLimit: true });
+    expect(FEEDBACK_MAX_IMAGE_COUNT).toBe(3);
+  });
+
+  test('drops files that are not images', () => {
+    const result = takeFeedbackImages(0, [img('notes.pdf', 'application/pdf'), img('shot', 'image/heic')]);
+    expect(result.accepted).toEqual([img('shot', 'image/heic')]);
+    expect(result.rejectedType).toBe(true);
+    expect(result.overLimit).toBe(false);
   });
 });

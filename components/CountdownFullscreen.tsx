@@ -16,11 +16,14 @@ export function CountdownFullscreen({
   state,
   subjectColors,
   showPercent,
+  reducedMotion = false,
   onClose,
 }: {
   state: CountdownState;
   subjectColors: boolean;
   showPercent: boolean;
+  /** `prefers-reduced-motion: reduce` (live, from the widget): no animated bar. */
+  reducedMotion?: boolean;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -40,7 +43,7 @@ export function CountdownFullscreen({
           {fmtCountdown(primary.remaining)}
         </div>
         <div className="h-2 w-full max-w-3xl overflow-hidden rounded-full bg-border">
-          <div className="il-cd-bar h-full rounded-full transition-[width] duration-1000 ease-linear" style={{ width: `${((primary.elapsed / primary.total) * 100).toFixed(2)}%` }} />
+          <div className={cn('il-cd-bar h-full rounded-full', reducedMotion ? 'transition-none' : 'transition-[width] duration-1000 ease-linear')} style={{ width: `${((primary.elapsed / primary.total) * 100).toFixed(2)}%` }} />
         </div>
         <div className="text-[clamp(1rem,2vw,1.5rem)] tabular-nums text-muted-foreground">
           {t('scheduleCountdown.endsAt', { time: fmtClock(primary.end) })}
@@ -88,6 +91,7 @@ export function CountdownFullscreen({
       role="dialog"
       aria-modal="true"
       aria-label={t('scheduleCountdown.fullscreen')}
+      data-reduced-motion={reducedMotion ? '' : undefined}
       className={cn(
         'fixed inset-0 z-[10001] flex flex-col items-center justify-center bg-background px-6 font-sans text-foreground',
       )}
@@ -96,7 +100,7 @@ export function CountdownFullscreen({
         ref={closeRef}
         type="button"
         onClick={onClose}
-        className="absolute right-4 top-4 inline-flex size-10 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="absolute right-4 top-4 inline-flex size-10 items-center justify-center rounded-full text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={t('scheduleCountdown.exitFullscreen')}
         title={t('scheduleCountdown.exitFullscreen')}
       >

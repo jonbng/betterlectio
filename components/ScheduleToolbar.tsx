@@ -1,5 +1,6 @@
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useId, useMemo } from "react";
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Plus,
@@ -29,6 +30,16 @@ import { cn } from "@/lib/utils";
 import { PrivatAftaleDialog } from "@/components/PrivatAftaleDialog";
 import { useTranslation } from "@/lib/i18n";
 import { keyEventRoot } from '@/lib/key-events';
+import { getSettings } from "@/lib/settings-storage";
+import {
+  bareShortcutsEnabled,
+  isKeyOwnerTarget,
+  isOverlayOpen,
+  resolveDisplayedWeekStart,
+  scheduleShortcutFor,
+  type ScheduleShortcut,
+} from "@/lib/week-jump";
+import { WeekJumpPopover } from "@/components/WeekJumpPopover";
 
 // ── Data ─────────────────────────────────────────────────────────────────
 
@@ -40,6 +51,8 @@ export interface ScheduleToolbarData {
   year: string;
   isCurrentWeek: boolean;
   todayUrl: string | null;
+  /** The date picker's hidden `d/M-yyyy` day of the shown week (Lectio's own value). */
+  weekDayValue: string | null;
   viewModes: { label: string; url: string | null }[];
   calendarUrl: string | null;
   privatAftalUrl: string | null;
@@ -60,6 +73,9 @@ export function parseScheduleToolbar(
   ) as HTMLAnchorElement | null;
   const weekInput = document.getElementById(
     "s_m_Content_Content_SkemaMedNavigation_datePicker_tb",
+  ) as HTMLInputElement | null;
+  const weekDayInput = document.getElementById(
+    "s_m_Content_Content_SkemaMedNavigation_datePicker_h",
   ) as HTMLInputElement | null;
 
   if (!prevLink?.href || !nextLink?.href) return null;
@@ -134,6 +150,7 @@ export function parseScheduleToolbar(
     year,
     isCurrentWeek,
     todayUrl,
+    weekDayValue: weekDayInput?.value ?? null,
     viewModes,
     calendarUrl,
     privatAftalUrl,
@@ -151,6 +168,61 @@ export function ScheduleToolbar({ data }: { data: ScheduleToolbarData }) {
   const menuRef = useRef<HTMLDivElement>(null);
   const extras = useScheduleExtras();
   const showMenu = data.printActions.length > 0 || extras.active;
+  const [jumpOpen, setJumpOpen] = useState(false);
+  /** Which navigation is loading, so the control that started it shows a spinner. */
+  const [pending, setPending] = useState<ScheduleShortcut | "jump" | null>(null);
+  const jumpTriggerRef = useRef<HTMLButtonElement>(null);
+  const jumpPopoverId = `bl-week-jump-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const displayedWeekStart = useMemo(
+    () => resolveDisplayedWeekStart({ pickerDay: data.weekDayValue, href: window.location.href }),
+    [data.weekDayValue],
+  );
+
+  const closeJump = useCallback((restoreFocus: boolean) => {
+    setJumpOpen(false);
+    if (restoreFocus) jumpTriggerRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  const navigateJump = useCallback((url: string) => {
+    setPending("jump");
+    window.location.assign(url);
+  }, []);
+
+  // ← / → switch week and T goes to the current week. Bare keys only, never
+  // while typing or with a dialog/menu open, and off with Tastaturgenveje.
+  // Bubble-phase on keyEventRoot() (content.tsx stops key events at <body>).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "t" && e.key !== "T") return;
+      const shortcut = scheduleShortcutFor(e, {
+        enabled: bareShortcutsEnabled(getSettings()),
+        typing: isKeyOwnerTarget(e.target as Element | null),
+        overlayOpen: isOverlayOpen(document),
+      });
+      if (!shortcut) return;
+      const url =
+        shortcut === "prev" ? data.prevWeekUrl : shortcut === "next" ? data.nextWeekUrl : data.todayUrl;
+      if (!url) return; // T on the current week: already there
+      e.preventDefault();
+      setPending(shortcut);
+      window.location.assign(url);
+    };
+    const root = keyEventRoot();
+    root.addEventListener("keydown", onKey);
+    return () => root.removeEventListener("keydown", onKey);
+  }, [data.prevWeekUrl, data.nextWeekUrl, data.todayUrl]);
+
+  // Back/forward cache restores this page as it was left: clear the spinner.
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) {
+        setPending(null);
+        setJumpOpen(false);
+      }
+    };
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, []);
 
   const closeMenu = useCallback(() => {
     setMenuOpen(false);
@@ -187,7 +259,10 @@ export function ScheduleToolbar({ data }: { data: ScheduleToolbarData }) {
     (!!extras.nextDay || !!extras.compareTarget || extras.hiddenTotal > 0);
 
   return (
-    <div className="mb-2">
+    // The toolbar is mounted inside #il-original-content, where Tailwind's
+    // preflight is reverted for Lectio's DOM; opt back in so buttons do not
+    // get the browser's default border and grey fill.
+    <div className="mb-2" data-bl-preflight="">
     <div className="flex items-center justify-between gap-3 px-2 pt-3 pb-2">
       {/* Left: week nav + view controls */}
       <div className="flex items-center gap-3">
@@ -195,29 +270,71 @@ export function ScheduleToolbar({ data }: { data: ScheduleToolbarData }) {
         <div className="flex items-center gap-0.5">
           <a
             href={data.prevWeekUrl}
+            onClick={(e) => { if (!e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) setPending("prev"); }}
             className="inline-flex items-center justify-center size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-[color,background-color] duration-150"
             title={t('scheduleToolbar.prevWeek')}
+            aria-label={t('scheduleToolbar.prevWeekPlain')}
+            aria-keyshortcuts="ArrowLeft"
           >
-            <ChevronLeft className="size-4" />
+            {pending === "prev" ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <ChevronLeft className="size-4" aria-hidden="true" />}
           </a>
 
-          <div className="flex items-baseline gap-2 px-1.5 select-none min-w-0">
-            <span className="text-lg font-semibold tabular-nums text-foreground leading-none whitespace-nowrap">
-              {t('scheduleToolbar.week')} {data.weekNumber}
-            </span>
-            {data.dateRange && (
-              <span className="text-sm text-muted-foreground tabular-nums whitespace-nowrap">
-                {data.dateRange}
+          <div className="relative min-w-0">
+            <button
+              ref={jumpTriggerRef}
+              type="button"
+              onClick={() => setJumpOpen((open) => !open)}
+              aria-haspopup="dialog"
+              aria-expanded={jumpOpen}
+              aria-controls={jumpOpen ? jumpPopoverId : undefined}
+              aria-label={t('scheduleToolbar.chooseWeekLabel', { week: data.weekNumber, range: data.dateRange })}
+              title={t('scheduleToolbar.chooseWeek')}
+              className={cn(
+                "group flex items-baseline gap-2 rounded-lg px-1.5 py-1 min-w-0 text-left transition-[background-color] duration-150 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                jumpOpen && "bg-muted",
+              )}
+            >
+              <span className="text-lg font-semibold tabular-nums text-foreground leading-none whitespace-nowrap">
+                {t('scheduleToolbar.week')} {data.weekNumber}
               </span>
+              {data.dateRange && (
+                <span className="text-sm text-muted-foreground tabular-nums whitespace-nowrap">
+                  {data.dateRange}
+                </span>
+              )}
+              {pending === "jump" ? (
+                <Loader2 className="size-3.5 shrink-0 self-center animate-spin text-muted-foreground motion-reduce:animate-none" aria-hidden="true" />
+              ) : (
+                <ChevronDown
+                  className={cn(
+                    "size-3.5 shrink-0 self-center text-muted-foreground transition-transform duration-150 group-hover:text-foreground motion-reduce:transition-none",
+                    jumpOpen && "rotate-180",
+                  )}
+                  aria-hidden="true"
+                />
+              )}
+            </button>
+            {jumpOpen && (
+              <WeekJumpPopover
+                id={jumpPopoverId}
+                displayedWeekStart={displayedWeekStart}
+                todayUrl={data.todayUrl}
+                triggerRef={jumpTriggerRef}
+                onClose={closeJump}
+                onNavigate={navigateJump}
+              />
             )}
           </div>
 
           <a
             href={data.nextWeekUrl}
+            onClick={(e) => { if (!e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) setPending("next"); }}
             className="inline-flex items-center justify-center size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-[color,background-color] duration-150"
             title={t('scheduleToolbar.nextWeek')}
+            aria-label={t('scheduleToolbar.nextWeekPlain')}
+            aria-keyshortcuts="ArrowRight"
           >
-            <ChevronRight className="size-4" />
+            {pending === "next" ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <ChevronRight className="size-4" aria-hidden="true" />}
           </a>
         </div>
 
@@ -230,8 +347,12 @@ export function ScheduleToolbar({ data }: { data: ScheduleToolbarData }) {
         ) : data.todayUrl ? (
           <a
             href={data.todayUrl}
-            className="inline-flex items-center px-2.5 py-1 rounded-md border border-border text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-[color,background-color] duration-150 no-underline"
+            onClick={(e) => { if (!e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) setPending("today"); }}
+            title={t('scheduleToolbar.todayTooltip')}
+            aria-keyshortcuts="T"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-border text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-[color,background-color] duration-150 no-underline"
           >
+            {pending === "today" && <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />}
             {t('scheduleToolbar.today')}
           </a>
         ) : null}
@@ -364,6 +485,7 @@ export function ScheduleToolbar({ data }: { data: ScheduleToolbarData }) {
             {panel && extras.schoolId && (
               <div
                 role="dialog"
+                data-bl-shortcut-block=""
                 aria-label={panel === "compare" ? t("scheduleExtras.compareTitle") : t("scheduleExtras.hideTitle")}
                 className="absolute right-0 top-full mt-1 z-50 w-[340px] max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-popover p-3 shadow-lg animate-in fade-in-0 zoom-in-95 duration-100 origin-top-right"
               >
