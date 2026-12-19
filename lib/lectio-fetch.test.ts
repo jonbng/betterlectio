@@ -722,9 +722,201 @@ describe('session gate', () => {
     ]);
     expect(starts.length).toBe(4);
     for (let i = 1; i < starts.length; i++) {
-      // 1 ms slack for timer rounding.
-      expect(starts[i] - starts[i - 1]).toBeGreaterThanOrEqual(MIN_START_GAP_MS - 1);
+      // The queue stamps a start after the fetch/task call returned and
+      // waits on the same clock (performance.now), so no slack is needed.
+      expect(starts[i] - starts[i - 1]).toBeGreaterThanOrEqual(MIN_START_GAP_MS);
     }
+  });
+
+  test('the start gap is measured on the monotonic clock, not trusted to one timer', async () => {
+    // The clock only moves when the test says so: timers that fire "on
+    // time" in real terms are early on this clock, like Bun's timers under load.
+    let clock = 0;
+    const h = harness({ minStartGapMs: 10, monotonic: () => clock });
+    const first = h.queue.fetch('/lectio/94/a.aspx');
+    const second = h.queue.fetch('/lectio/94/b.aspx');
+    await h.answer();
+    await first;
+    await sleep(40); // several timer rounds, clock still at 0
+    expect(h.log).toEqual(['GET /lectio/94/a.aspx']);
+    clock = 9;
+    await sleep(30);
+    expect(h.log).toEqual(['GET /lectio/94/a.aspx']);
+    clock = 10;
+    await sleep(30);
+    expect(h.log).toEqual(['GET /lectio/94/a.aspx', 'GET /lectio/94/b.aspx']);
+    await h.answer();
+    await second;
+  });
+
+  describe('stale after a login/redirect answer', () => {
+    const loginAnswer = () => {
+      const resp = new Response('<form action="login.aspx"></form>', {
+        status: 200,
+        headers: { 'content-type': 'text/html' },
+      });
+      Object.defineProperty(resp, 'url', { value: 'https://www.lectio.dk/lectio/94/login.aspx' });
+      Object.defineProperty(resp, 'redirected', { value: true });
+      return resp;
+    };
+    const lockedHarness = (cookie = FRESH) =>
+      harness({ readCookie: () => cookie, locks: () => createMemoryLockManager() });
+
+    test('the cross-tab lock is taken after a login redirect, though the cookie is fresh', async () => {
+      const h = lockedHarness();
+      expect(h.queue.isSessionKnownAlive()).toBe(true);
+      const first = h.queue.fetch('/lectio/94/forside.aspx');
+      await h.answer(loginAnswer());
+      await first;
+      expect(h.queue.backgroundPausedReason).toBe('login');
+      expect(h.queue.isSessionKnownAlive()).toBe(false);
+      expect(h.queue.stats.locked).toBe(0);
+      const second = h.queue.fetch('/lectio/94/SkemaNy.aspx');
+      await h.answer(loginAnswer());
+      await second;
+      expect(h.queue.stats.locked).toBe(1);
+    });
+
+    test('a login page body (200 HTML) marks the session stale too', async () => {
+      const h = lockedHarness();
+      const first = h.queue.fetch('/lectio/94/forside.aspx');
+      await h.answer(h.html('<input name="m$Content$username">'));
+      await first;
+      expect(h.queue.backgroundPausedReason).toBe('login');
+      expect(h.queue.isSessionKnownAlive()).toBe(false);
+      expect(h.queue.imageSrcNow('https://www.lectio.dk/lectio/94/GetImage.aspx?pictureid=1')).toBeNull();
+    });
+
+    test('a redirect answer marks the session stale', async () => {
+      const h = lockedHarness();
+      h.settle();
+      const bg = h.queue.fetch('/lectio/94/bg.aspx', { lane: 'background' });
+      await h.answer(opaqueRedirect());
+      await bg;
+      expect(h.queue.backgroundPausedReason).toBe('redirect');
+      expect(h.queue.isSessionKnownAlive()).toBe(false);
+      const next = h.queue.fetch('/lectio/94/forside.aspx');
+      await h.answer();
+      await next;
+      expect(h.queue.stats.locked).toBe(1);
+    });
+
+    test('a logged_out probe marks the session stale', async () => {
+      const h = lockedHarness();
+      const req = h.queue.fetch('/lectio/94/forside.aspx').catch((e) => e);
+      await h.failNetwork();
+      await h.answer(opaqueRedirect()); // the probe
+      expect(isLectioLoggedOut(await req)).toBe(true);
+      expect(h.queue.isSessionKnownAlive()).toBe(false);
+    });
+
+    test('an authenticated answer to a request sent afterwards makes it alive again', async () => {
+      const h = lockedHarness();
+      const first = h.queue.fetch('/lectio/94/forside.aspx');
+      await h.answer(loginAnswer());
+      await first;
+      const second = h.queue.fetch('/lectio/94/forside.aspx');
+      await h.answer(); // re-established (key rotated) under the lock
+      await second;
+      expect(h.queue.stats.locked).toBe(1);
+      expect(h.queue.isSessionKnownAlive()).toBe(true);
+      const third = h.queue.fetch('/lectio/94/SkemaNy.aspx');
+      await h.answer();
+      await third;
+      expect(h.queue.stats.locked).toBe(1);
+    });
+
+    test('an older body that finishes after the login answer does not make it alive', async () => {
+      const h = lockedHarness();
+      const slow = streamed('text/html; charset=utf-8');
+      const older = h.queue.fetch('/lectio/94/a.aspx');
+      const login = h.queue.fetch('/lectio/94/b.aspx');
+      await h.answer(slow.resp); // headers of the older request
+      await h.answer(loginAnswer());
+      await login;
+      slow.finish('<html>ok</html>');
+      await older;
+      expect(h.queue.isSessionKnownAlive()).toBe(false);
+    });
+
+    test('a changed LastAuthenticatedPageLoad2 cookie (another tab logged in) counts', async () => {
+      let cookie = FRESH;
+      const h = harness({ readCookie: () => cookie, locks: () => createMemoryLockManager() });
+      const first = h.queue.fetch('/lectio/94/forside.aspx');
+      await h.answer(loginAnswer());
+      await first;
+      expect(h.queue.isSessionKnownAlive()).toBe(false);
+      cookie = `LastAuthenticatedPageLoad2=${1_700_000_000_000 - 1_000}`;
+      expect(h.queue.isSessionKnownAlive()).toBe(true);
+    });
+  });
+
+  describe('no stale cache after a write', () => {
+    const POST = { method: 'POST', body: 'x=1' } as const;
+
+    test('a GET body that finishes after a POST is not cached', async () => {
+      const h = harness();
+      const slow = streamed('text/html; charset=utf-8');
+      const get = h.queue.fetch('/lectio/94/x.aspx', { cacheTtlMs: 60_000 });
+      await h.answer(slow.resp); // GET headers in, body still downloading
+      const post = h.queue.fetch('/lectio/94/x.aspx', POST);
+      await h.answer(h.html('<html>after</html>'));
+      await post;
+      slow.finish('<html>before</html>');
+      expect(await (await get).text()).toBe('<html>before</html>');
+      const again = h.queue.fetch('/lectio/94/x.aspx', { cacheTtlMs: 60_000 });
+      await h.answer(h.html('<html>after</html>'));
+      expect(await (await again).text()).toBe('<html>after</html>');
+      expect(h.queue.stats.cacheHits).toBe(0);
+      expect(h.log).toEqual(['GET /lectio/94/x.aspx', 'POST /lectio/94/x.aspx', 'GET /lectio/94/x.aspx']);
+    });
+
+    test('a GET whose headers predate a POST is not shared with later callers', async () => {
+      const h = harness();
+      const slow = streamed('text/html; charset=utf-8');
+      const get = h.queue.fetch('/lectio/94/x.aspx', { cacheTtlMs: 60_000 });
+      await h.answer(slow.resp);
+      const post = h.queue.fetch('/lectio/94/x.aspx', POST);
+      await h.answer();
+      await post;
+      const later = h.queue.fetch('/lectio/94/x.aspx', { cacheTtlMs: 60_000 });
+      await h.answer(h.html('<html>after</html>'));
+      expect(await (await later).text()).toBe('<html>after</html>');
+      expect(h.queue.stats.deduped).toBe(0);
+      slow.finish('<html>before</html>');
+      await get;
+      // The fresh answer is the one in the cache.
+      const cached = await h.queue.fetch('/lectio/94/x.aspx', { cacheTtlMs: 60_000 });
+      expect(await cached.text()).toBe('<html>after</html>');
+      expect(h.queue.stats.cacheHits).toBe(1);
+    });
+
+    test('a body that finishes after a pause cleared the cache is not cached', async () => {
+      const h = harness();
+      const slow = streamed('text/html; charset=utf-8');
+      const get = h.queue.fetch('/lectio/94/x.aspx', { cacheTtlMs: 60_000 });
+      await h.answer(slow.resp);
+      h.queue.pauseBackground('school-year-switch');
+      slow.finish('<html>before</html>');
+      await get;
+      const again = h.queue.fetch('/lectio/94/x.aspx', { cacheTtlMs: 60_000 });
+      await h.answer();
+      await again;
+      expect(h.queue.stats.cacheHits).toBe(0);
+    });
+
+    test('a GET answered entirely after the POST is cached as before', async () => {
+      const h = harness();
+      const post = h.queue.fetch('/lectio/94/x.aspx', POST);
+      await h.answer();
+      await post;
+      const get = h.queue.fetch('/lectio/94/x.aspx', { cacheTtlMs: 60_000 });
+      await h.answer(h.html('<html>after</html>'));
+      await get;
+      const cached = await h.queue.fetch('/lectio/94/x.aspx', { cacheTtlMs: 60_000 });
+      expect(await cached.text()).toBe('<html>after</html>');
+      expect(h.queue.stats.cacheHits).toBe(1);
+    });
   });
 
   describe('logged out vs offline', () => {
