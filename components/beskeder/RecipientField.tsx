@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { RefObject } from 'preact';
 import { Loader2, Star, Users, X } from 'lucide-react';
-import { searchRecipients, type RecipientKind, type RecipientOption } from '@/lib/beskeder-recipient-search';
+import { searchRecipients, splitRecipientTitle, type RecipientKind, type RecipientOption } from '@/lib/beskeder-recipient-search';
 import type { SavedRecipient } from '@/lib/beskeder-local';
 import { getDisplayNameFromLookupId, getNameAliasesFromLookupId, type StudentsMap } from '@/lib/supabase/student-lookup';
 import { useTranslation } from '@/lib/i18n';
@@ -131,7 +131,11 @@ export function RecipientField({
   };
 
   const renderRow = (recipient: SavedRecipient, index: number) => {
-    const displayName = getDisplayNameFromLookupId(studentsMap, recipient.key, recipient.title);
+    // Lectio's raw title ("Anna Bang-Olsen(k) (2y 04)") → clean name + class/initials as secondary text.
+    const person = isPersonKind(recipient.kind);
+    const split = person ? splitRecipientTitle(recipient.title) : { name: recipient.title, detail: '' };
+    const displayName = getDisplayNameFromLookupId(studentsMap, recipient.key, split.name);
+    const secondary = split.detail ? `${kindLabel(recipient.kind)} · ${split.detail}` : kindLabel(recipient.kind);
     const fav = favoriteKeys.has(recipient.key);
     return (
       <div
@@ -153,8 +157,8 @@ export function RecipientField({
             ? <ChatAvatar name={displayName} lectioName={recipient.title} contextCardId={recipient.key} schoolId={schoolId} studentsMap={studentsMap} size={34} />
             : <span className="inline-flex size-[34px] shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"><Users size={16} /></span>}
           <span className="min-w-0">
-            <span className="block truncate text-base font-medium text-foreground">{displayName}</span>
-            <span className="block text-sm text-muted-foreground">{kindLabel(recipient.kind)}</span>
+            <span className="block truncate text-base font-medium text-foreground" data-bl-recipient-name>{displayName}</span>
+            <span className="block truncate text-sm text-muted-foreground" data-bl-recipient-detail>{secondary}</span>
           </span>
         </button>
         <button
@@ -182,7 +186,8 @@ export function RecipientField({
         onClick={() => inputRef.current?.focus()}
       >
         {chips.map((chip) => {
-          const displayName = chip.contextId ? getDisplayNameFromLookupId(studentsMap, chip.contextId, chip.name) : chip.name;
+          const chipName = isPersonKind(chip.kind) ? splitRecipientTitle(chip.name).name : chip.name;
+          const displayName = chip.contextId ? getDisplayNameFromLookupId(studentsMap, chip.contextId, chipName) : chipName;
           const fav = !!chip.contextId && favoriteKeys.has(chip.contextId);
           return (
             <span

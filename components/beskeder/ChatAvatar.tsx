@@ -134,7 +134,10 @@ export function ChatAvatar({ name, contextCardId, schoolId, studentsMap, size = 
   );
 }
 
-/** Up to three overlapping faces, newest participant last. */
+/**
+ * Up to three overlapping faces, newest participant last. The overlap stays
+ * small (6 px of a 28-30 px face) so centred initials are never covered.
+ */
 export function AvatarStack({
   people,
   schoolId,
@@ -151,7 +154,7 @@ export function AvatarStack({
     return <ChatAvatar {...faces[0]} schoolId={schoolId} studentsMap={studentsMap} size={Math.round(size * 1.25)} />;
   }
   return (
-    <span className="flex shrink-0 -space-x-2.5">
+    <span className="flex shrink-0 -space-x-1.5" data-bl-avatar-stack>
       {faces.map((p, i) => (
         <ChatAvatar
           key={`${p.contextCardId || p.name}-${i}`}

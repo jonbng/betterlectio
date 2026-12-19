@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
-import { ArrowLeft, PenSquare } from 'lucide-react';
+import { ArrowLeft, Menu, PenSquare } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { LIST_MIN_WIDTH } from '@/lib/beskeder-layout';
+import { isAppSidebarOpen, setAppSidebarOpen } from '@/lib/beskeder-sidebar-collapse';
+import { useTranslation } from '@/lib/i18n';
 
 export type ChatShellMode = 'list' | 'thread' | 'compose';
 
@@ -72,7 +74,7 @@ export function ChatShell({ mode, rail, list, main }: ChatShellProps) {
         style={height ? { height } : { height: 'calc(100vh - 2rem)' }}
       >
         {rail && (
-          <aside data-bl-preflight data-bl-chat-rail className="hidden w-[208px] shrink-0 flex-col border-r border-border bg-muted/35 @min-[1100px]:flex">
+          <aside data-bl-preflight data-bl-chat-rail className="hidden w-[216px] shrink-0 flex-col border-r border-border bg-muted/35 @min-[1100px]:flex">
             {rail}
           </aside>
         )}
@@ -80,7 +82,7 @@ export function ChatShell({ mode, rail, list, main }: ChatShellProps) {
           data-bl-preflight
           data-bl-chat-list
           className={cn(
-            'min-h-0 min-w-0 flex-col border-border @min-[720px]:w-[300px] @min-[720px]:shrink-0 @min-[720px]:border-r @min-[1100px]:w-[340px] @min-[1320px]:w-[372px]',
+            'min-h-0 min-w-0 flex-col border-border @min-[720px]:w-[300px] @min-[720px]:shrink-0 @min-[720px]:border-r @min-[860px]:w-[330px] @min-[1100px]:w-[380px] @min-[1320px]:w-[400px]',
             mode === 'list' ? 'flex flex-1 @min-[720px]:flex-none' : 'hidden @min-[720px]:flex',
           )}
         >
@@ -116,6 +118,27 @@ export function useListVisible(): boolean {
 }
 
 /**
+ * Menu button that brings the collapsed app sidebar back as an overlay. Only
+ * displayed on narrow windows with the sidebar layout (CSS in
+ * `lib/beskeder-sidebar-collapse.ts`), so it carries no display utility.
+ */
+export function SidebarToggle() {
+  const { t } = useTranslation();
+  return (
+    <button
+      type="button"
+      data-bl-sidebar-toggle
+      onClick={() => setAppSidebarOpen(!isAppSidebarOpen())}
+      aria-label={t('beskeder.v3.showMenu')}
+      title={t('beskeder.v3.showMenu')}
+      className="size-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+    >
+      <Menu size={18} />
+    </button>
+  );
+}
+
+/**
  * Single-pane only (< 720 px shell): a clear way back to the list, with the
  * folder it returns to, plus "Ny besked". Hidden whenever the list is visible.
  */
@@ -133,7 +156,8 @@ export function BackToListBar({
   composeLabel: string;
 }) {
   return (
-    <div data-bl-back-to-list className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-2 @min-[720px]:hidden">
+    <div data-bl-back-to-list className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-2 @min-[720px]:hidden">
+      <SidebarToggle />
       <button
         type="button"
         onClick={onBack}

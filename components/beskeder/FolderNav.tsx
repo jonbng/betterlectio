@@ -86,6 +86,7 @@ function FolderItem({
           disabled={disabled}
           aria-current={isSelected ? 'page' : undefined}
           data-bl-folder={folder.id}
+          title={folder.name}
           onClick={() => onSelect(folder.commandArgument)}
           className="flex min-w-0 flex-1 items-center gap-2.5 py-2 pr-1 text-left disabled:opacity-60"
           style={{ paddingLeft: `${10 + depth * 14}px` }}
@@ -93,7 +94,8 @@ function FolderItem({
           <span className={cn('shrink-0', isSelected ? 'text-primary' : 'text-muted-foreground/80')}>
             {depth === 0 ? <FolderIcon id={folder.id} /> : <FolderOpen size={14} />}
           </span>
-          <span className="min-w-0 flex-1 truncate">{folder.name}</span>
+          {/* Long names ("Indbyggede grupper", "Sendte beskeder") wrap instead of truncating. */}
+          <span className="line-clamp-2 min-w-0 flex-1 break-words leading-snug">{folder.name}</span>
         </button>
         {hasChildren && (
           <button
@@ -179,6 +181,7 @@ export function FolderRail({
         <button
           type="button"
           onClick={onCompose}
+          data-bl-new-message
           className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-3 py-2.5 text-lg font-semibold text-primary-foreground shadow-[0_1px_2px_oklch(0_0_0/0.12)] transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.98]"
         >
           <PenSquare size={16} />

@@ -10,7 +10,7 @@ import { stripSignatures, type ThreadMessage } from '@/lib/beskeder-thread-parse
 import { sanitizeHtml } from '@/lib/sanitize-html';
 import { formatMessageDate } from '@/lib/beskeder-helpers';
 import { formatEditedTime } from '@/lib/message-edit-audit';
-import { titleAddsInfo, type RunPosition } from '@/lib/beskeder-chat';
+import { quietBodyText, titleAddsInfo, type RunPosition } from '@/lib/beskeder-chat';
 import {
   REACTION_EMOJIS,
   sortReactionEmojis,
@@ -201,6 +201,11 @@ export function MessageBubble(props: MessageBubbleProps) {
   const html = useMemo(() => sanitizeHtml(stripSignatures(message.content)), [message.content]);
   const showTitle = titleAddsInfo(message.title, threadSubject);
   const hasText = hasVisibleContent(html);
+  // Nothing left once the signature is stripped (and nothing else to show):
+  // show the signature itself in quiet text, or "(tom besked)", never an empty gap.
+  const quietText = !hasText && !showTitle && message.attachments.length === 0
+    ? (quietBodyText(message.content) || t('beskeder.v3.emptyMessage'))
+    : null;
   const fullTime = formatMessageDate(message.date, message.timestamp);
   const edited = message.editedAt ? formatEditedTime(message.editedAt, now, locale) : null;
   const editedLabel = edited?.kind === 'justNow'
@@ -261,6 +266,14 @@ export function MessageBubble(props: MessageBubbleProps) {
           >
             {showTitle && <div className="mb-0.5 text-xl font-semibold leading-snug">{message.title}</div>}
             {hasText && <div className={RICH_TEXT} dangerouslySetInnerHTML={{ __html: html }} />}
+          </div>
+        ) : quietText ? (
+          <div
+            title={fullTime}
+            data-bl-quiet-bubble
+            className={cn('min-w-0 rounded-[18px] border border-dashed border-border px-3.5 py-1.5 text-base italic text-muted-foreground', bubbleCorners(own, position))}
+          >
+            {quietText}
           </div>
         ) : (
           <span className="sr-only">{fullTime}</span>

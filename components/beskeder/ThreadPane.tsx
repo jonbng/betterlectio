@@ -143,11 +143,13 @@ export interface ThreadPaneProps {
   onDeleted: () => void;
   onToggleMute: () => void;
   onRetry: () => void;
+  /** "Log ind igen" after Lectio answered with its login page. */
+  onLogIn?: () => void;
   onOpenInLectio: () => void;
 }
 
 export function ThreadPane(props: ThreadPaneProps) {
-  const { schoolId, threadId, loaded, loading, error: loadError, folderName, onBack, onCompose, onRetry, onOpenInLectio } = props;
+  const { schoolId, threadId, loaded, loading, error: loadError, folderName, onBack, onCompose, onRetry, onOpenInLectio, onLogIn } = props;
   const { t } = useTranslation();
 
   if (!loaded) {
@@ -163,11 +165,13 @@ export function ThreadPane(props: ThreadPaneProps) {
             <PaneNotice
               tone="error"
               actions={[
-                { label: t('beskeder.v3.retry'), onClick: onRetry, primary: true },
+                loadError === 'session' && onLogIn
+                  ? { label: t('beskeder.v3.logInAgain'), onClick: onLogIn, primary: true }
+                  : { label: t('beskeder.v3.retry'), onClick: onRetry, primary: true },
                 { label: t('beskeder.v3.openInLectio'), onClick: onOpenInLectio, external: true },
               ]}
             >
-              {loadError === 'session' ? t('beskeder.v3.sessionLost') : t('beskeder.v3.threadError')}
+              {loadError === 'session' ? t('beskeder.v3.loggedOut') : t('beskeder.v3.threadError')}
             </PaneNotice>
           </div>
         )}
@@ -179,7 +183,7 @@ export function ThreadPane(props: ThreadPaneProps) {
 
 function ThreadView({
   schoolId, threadId, loaded, ctx, kills, listFlagged, muted, folderName, onBack, onCompose, onComposeDoc,
-  onThreadDoc, onFlagChanged, onMarkUnread, onDeleted, onToggleMute, onOpenInLectio,
+  onThreadDoc, onFlagChanged, onMarkUnread, onDeleted, onToggleMute, onOpenInLectio, onLogIn,
 }: ThreadPaneProps & { loaded: LoadedDoc }) {
   const { t } = useTranslation();
   const { studentsMap } = useSchoolStudents(schoolId);
@@ -894,12 +898,14 @@ function ThreadView({
         onCheck: () => { void checkAgain(); },
         onSendAnyway: sendAnyway,
         onOpenInLectio,
+        onLogIn,
       })}
     >
       {notice.kind === 'error' || notice.kind === 'info' ? notice.text
         : notice.kind === 'not_sure' ? t('beskeder.v3.notSureReply')
           : notice.kind === 'unexpected' ? t('beskeder.v3.formUnexpected')
-            : t('beskeder.v3.sessionLost')}
+            // Only promise the text is kept when there is text (the draft autosave holds it).
+            : replyBody.trim() ? t('beskeder.v3.sessionLost') : t('beskeder.v3.loggedOut')}
     </PaneNotice>
   );
 
@@ -1014,6 +1020,7 @@ function noticeActions(
     onCheck: () => void;
     onSendAnyway: () => void;
     onOpenInLectio: () => void;
+    onLogIn?: () => void;
   },
 ): NoticeAction[] {
   const { t } = opts;
@@ -1025,6 +1032,7 @@ function noticeActions(
   }
   if (notice.kind === 'unexpected') return [{ label: t('beskeder.v3.replyInLectio'), onClick: opts.onOpenInLectio, primary: true, external: true }];
   if (notice.kind === 'error') return [{ label: t('beskeder.v3.openInLectio'), onClick: opts.onOpenInLectio, external: true }];
+  if (notice.kind === 'session' && opts.onLogIn) return [{ label: t('beskeder.v3.logInAgain'), onClick: opts.onLogIn, primary: true }];
   return [];
 }
 

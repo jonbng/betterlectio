@@ -52,12 +52,13 @@ export function PaneNotice({
             <button
               key={action.label}
               type="button"
+              data-bl-notice-action={action.primary ? 'primary' : 'secondary'}
               onClick={action.onClick}
               disabled={action.disabled || action.busy}
               className={cn(
                 'inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-base font-medium transition-[background-color,opacity] disabled:opacity-60',
                 action.primary
-                  ? 'bg-foreground text-background hover:opacity-90'
+                  ? 'bg-primary text-primary-foreground hover:opacity-90'
                   : 'border border-current/25 bg-card/60 text-foreground hover:bg-card',
               )}
             >

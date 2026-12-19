@@ -33,12 +33,14 @@ import { getCachedProfile, getLoggedInUserId } from '@/lib/profile-cache';
 import { hashString } from '@/lib/drafts';
 import { foldDanish } from '@/lib/beskeder-recipient-search';
 import { htmlToText } from '@/lib/write-verify';
-import { formatRelativeDate } from '@/lib/beskeder-helpers';
+import { formatListDate } from '@/lib/beskeder-helpers';
+import { splitRecipientTitle } from '@/lib/beskeder-recipient-search';
 import { useSchoolStudents } from '@/lib/supabase/student-lookup';
 import { useTranslation } from '@/lib/i18n';
-import { ChatShell } from './ChatShell';
+import { ChatShell, SidebarToggle } from './ChatShell';
+import { installSidebarCollapse, setAppSidebarOpen, watchSidebarDismiss } from '@/lib/beskeder-sidebar-collapse';
 import { FolderMenu, FolderRail, findById, findSelected } from './FolderNav';
-import { EmptyConversation, ThreadListPane } from './ThreadList';
+import { EmptyConversation, NewMessageButton, ThreadListPane } from './ThreadList';
 import { ThreadPane } from './ThreadPane';
 import { ComposePane } from './ComposePane';
 import { PaneNotice } from './PaneNotice';
@@ -95,6 +97,8 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
   }, [initial, initialUrl, initialDoc]);
 
   const [route, setRoute] = useState<BeskederRoute>(initialRoute);
+  const routeRef = useRef(route);
+  routeRef.current = route;
   const [folderId, setFolderId] = useState<string>(() => (initial.kind === 'list'
     ? selectedFolderOf(initial) ?? NEWEST_FOLDER_ID
     : findSelected(snapshot?.folders as BeskedFolder[] ?? [])?.id ?? NEWEST_FOLDER_ID));
@@ -179,6 +183,14 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
     window.addEventListener(LOCAL_CHANGED_EVENT, onLocal);
     return () => window.removeEventListener(LOCAL_CHANGED_EVENT, onLocal);
   }, [schoolId, studentId]);
+
+  // Narrow windows: the app sidebar collapses while the app is mounted (menu button brings it back).
+  useEffect(() => {
+    const uninstall = installSidebarCollapse();
+    const unwatch = watchSidebarDismiss();
+    return () => { unwatch(); uninstall(); };
+  }, []);
+  useEffect(() => { setAppSidebarOpen(false); }, [route]);
 
   // ── Navigation ───────────────────────────────────────────────────────
   const push = useCallback((next: BeskederRoute, replace = false) => {
@@ -269,6 +281,11 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
   }, [spa, openFolder, folderId, push, list.doc, loadFolder]);
 
   const nativeHere = useCallback(() => openInLectio(window.location.href), []);
+  /**
+   * "Log ind igen" after Lectio answered with its login page: one plain GET of
+   * the state on screen, so Lectio's own login brings the student back here.
+   */
+  const logInAgain = useCallback(() => { window.location.href = lectio.url(routeRef.current); }, [lectio]);
 
   // popstate: re-render from the cache (GETs only, never a postback).
   useEffect(() => {
@@ -409,7 +426,7 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
       return answer;
     } catch (err) {
       revert?.();
-      setListActionError(err instanceof BeskederSessionLostError ? t('beskeder.v3.sessionLost') : t('beskeder.v3.actionFailed'));
+      setListActionError(err instanceof BeskederSessionLostError ? t('beskeder.v3.loggedOut') : t('beskeder.v3.actionFailed'));
       return null;
     } finally {
       setListBusy(null);
@@ -491,7 +508,7 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
       setListPane('folder');
       if (route.view !== 'list') push({ view: 'list', folderId });
     } catch (err) {
-      setListActionError(err instanceof BeskederSessionLostError ? t('beskeder.v3.sessionLost') : t('beskeder.v3.actionFailed'));
+      setListActionError(err instanceof BeskederSessionLostError ? t('beskeder.v3.loggedOut') : t('beskeder.v3.actionFailed'));
     } finally {
       setListBusy(null);
     }
@@ -606,11 +623,13 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
             <PaneNotice
               tone="error"
               actions={[
-                { label: t('beskeder.v3.retry'), onClick: () => { void loadFolder(folderId, { force: true }); }, primary: true },
+                list.error === 'session'
+                  ? { label: t('beskeder.v3.logInAgain'), onClick: logInAgain, primary: true }
+                  : { label: t('beskeder.v3.retry'), onClick: () => { void loadFolder(folderId, { force: true }); }, primary: true },
                 { label: t('beskeder.v3.openInLectio'), onClick: () => openInLectio(folderUrl(window.location.origin, schoolId, folderId)), external: true },
               ]}
             >
-              {list.error === 'session' ? t('beskeder.v3.sessionLost') : t('beskeder.v3.folderError')}
+              {list.error === 'session' ? t('beskeder.v3.loggedOut') : t('beskeder.v3.folderError')}
             </PaneNotice>
           ) : verifying ? (
             <PaneNotice tone="info">{t('beskeder.v3.verifyPending')}</PaneNotice>
@@ -632,6 +651,9 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
         mutedIds={mutedIds}
         bodyText={bodyText}
         loadState={loadState}
+        loadError={list.error}
+        onLogIn={logInAgain}
+        sentFolder={folderId === SENT_FOLDER_ID && !search}
         onRetry={() => { void loadFolder(folderId, { force: true }); }}
         onOpenInLectio={() => openInLectio(folderUrl(window.location.origin, schoolId, folderId))}
         searchResult={search ? { query: search.query, onClear: () => setSearch(null) } : null}
@@ -682,6 +704,7 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
         onDeleted={onDeletedThread}
         onToggleMute={onToggleMute}
         onRetry={retryThread}
+        onLogIn={logInAgain}
         onOpenInLectio={() => openInLectio(lectio.url({ view: 'thread', threadId: thread.id }))}
       />
     );
@@ -701,11 +724,12 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
         onBack={backToList}
         onSent={onSent}
         onRetry={() => openCompose('compose', route.sendIds, compose.kladde)}
+        onLogIn={logInAgain}
         onOpenInLectio={() => openInLectio(lectio.url({ view: 'compose', sendIds: route.sendIds }))}
       />
     );
   } else {
-    main = <EmptyConversation onCompose={() => openCompose('list')} />;
+    main = <EmptyConversation />;
   }
 
   return (
@@ -747,6 +771,7 @@ function KladderListPane({
     <div className="flex min-h-0 flex-1 flex-col" data-bl-kladder-list>
       <div className="space-y-1 border-b border-border px-4 pb-3 pt-4">
         <div className="flex items-start gap-2">
+          <SidebarToggle />
           <div className="min-w-0 flex-1">
             <div className="@min-[1100px]:hidden">
               <FolderMenuCompat folders={folders} onSelect={onSelectFolder} kladderCount={kladderCount} onOpenKladder={onOpenKladder} />
@@ -754,14 +779,7 @@ function KladderListPane({
             <h1 className="hidden truncate text-2xl font-bold tracking-[-0.01em] text-foreground @min-[1100px]:block">{t('beskeder.v3.kladder')}</h1>
             <p className="mt-0.5 text-base text-muted-foreground">{t('beskeder.v3.kladderHint')}</p>
           </div>
-          <button
-            type="button"
-            onClick={onCompose}
-            data-bl-new-message
-            className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-base font-semibold text-primary-foreground hover:opacity-90"
-          >
-            {t('beskeder.page.newMessage')}
-          </button>
+          <NewMessageButton onClick={onCompose} label={t('beskeder.page.newMessage')} />
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-1.5 py-1.5">
@@ -780,10 +798,10 @@ function KladderListPane({
                   <span className="min-w-0 flex-1">
                     <span className="flex items-baseline gap-2">
                       <span className="min-w-0 flex-1 truncate text-lg font-medium text-foreground">{k.subject.trim() || t('beskeder.v3.kladdeUntitled')}</span>
-                      <span className="shrink-0 text-base tabular-nums text-muted-foreground">{formatRelativeDate('', new Date(k.at))}</span>
+                      <span className="shrink-0 text-base tabular-nums text-muted-foreground">{formatListDate('', new Date(k.at))}</span>
                     </span>
                     <span className="mt-0.5 block truncate text-base text-muted-foreground">
-                      {k.recipients.length ? k.recipients.map((r) => r.title.replace(/\s*\([^)]*\)\s*$/, '')).join(', ') : t('beskeder.v3.kladdeNoRecipients')}
+                      {k.recipients.length ? k.recipients.map((r) => splitRecipientTitle(r.title).name).join(', ') : t('beskeder.v3.kladdeNoRecipients')}
                     </span>
                   </span>
                 </button>

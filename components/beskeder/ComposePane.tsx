@@ -64,12 +64,14 @@ export interface ComposePaneProps {
   onBack: () => void;
   onSent: (outcome: 'sent' | 'already_sent') => void;
   onRetry: () => void;
+  /** "Log ind igen" after Lectio answered with its login page. */
+  onLogIn?: () => void;
   onOpenInLectio: () => void;
 }
 
 export function ComposePane(props: ComposePaneProps) {
   const { t } = useTranslation();
-  const { loaded, loading, error, onBack, onRetry, onOpenInLectio, folderName } = props;
+  const { loaded, loading, error, onBack, onRetry, onOpenInLectio, onLogIn, folderName } = props;
   if (!loaded) {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
@@ -84,11 +86,14 @@ export function ComposePane(props: ComposePaneProps) {
             <PaneNotice
               tone="error"
               actions={[
-                { label: t('beskeder.v3.retry'), onClick: onRetry, primary: true },
+                error === 'session' && onLogIn
+                  ? { label: t('beskeder.v3.logInAgain'), onClick: onLogIn, primary: true }
+                  : { label: t('beskeder.v3.retry'), onClick: onRetry, primary: true },
                 { label: t('beskeder.v3.writeInLectio'), onClick: onOpenInLectio, external: true },
               ]}
             >
-              {error === 'session' ? t('beskeder.v3.sessionLost') : t('beskeder.v3.composeError')}
+              {/* Compose never loaded, so nothing was typed: no "din tekst er gemt". */}
+              {error === 'session' ? t('beskeder.v3.loggedOut') : t('beskeder.v3.composeError')}
             </PaneNotice>
           </div>
         )}
@@ -121,7 +126,7 @@ type ComposeNotice =
 type Missing = 'recipient' | 'subject' | 'body' | null;
 
 function ComposeView({
-  schoolId, studentId, loaded, ctx, kills, kladde, folderName, onBack, onSent, onOpenInLectio,
+  schoolId, studentId, loaded, ctx, kills, kladde, folderName, onBack, onSent, onOpenInLectio, onLogIn,
 }: ComposePaneProps & { loaded: LoadedDoc }) {
   const { t } = useTranslation();
   const { studentsMap } = useSchoolStudents(schoolId);
@@ -442,7 +447,9 @@ function ComposeView({
     ]
     : notice.kind === 'unexpected' || notice.kind === 'error'
       ? [{ label: t('beskeder.v3.writeInLectio'), onClick: onOpenInLectio, external: true, primary: notice.kind === 'unexpected' }]
-      : [];
+      : notice.kind === 'session' && onLogIn
+        ? [{ label: t('beskeder.v3.logInAgain'), onClick: onLogIn, primary: true }]
+        : [];
 
   const missingText = missing === 'recipient' ? t('beskeder.v3.missingRecipient')
     : missing === 'subject' ? t('beskeder.v3.missingSubject')
@@ -452,8 +459,8 @@ function ComposeView({
     <div ref={paneRef} className="relative flex min-h-0 flex-1 flex-col" data-bl-compose-pane>
       <BackToListBar folderName={folderName} onBack={onBack} backLabel={t('beskeder.v3.back')} composeLabel={t('beskeder.page.newMessage')} />
       <ComposeHeader title={kladde ? t('beskeder.v3.kladdeTitle') : t('beskeder.compose.title')} onClose={onBack} />
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 @min-[640px]:px-5">
-        <div className="mx-auto max-w-[860px] space-y-4 rounded-2xl border border-border bg-background p-4 @min-[640px]:p-5">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 @min-[640px]:px-6 @min-[640px]:py-5">
+        <div className="mx-auto max-w-[860px] space-y-4" data-bl-compose-form>
           {notice && (
             <PaneNotice
               tone={notice.kind === 'info' ? 'info' : notice.kind === 'not_sure' ? 'warning' : 'error'}
@@ -462,7 +469,7 @@ function ComposeView({
               {notice.kind === 'error' || notice.kind === 'info' ? notice.text
                 : notice.kind === 'not_sure' ? t('beskeder.v3.notSure')
                   : notice.kind === 'unexpected' ? t('beskeder.v3.formUnexpected')
-                    : t('beskeder.v3.sessionLost')}
+                    : (subject.trim() || bodyFilled) ? t('beskeder.v3.sessionLost') : t('beskeder.v3.loggedOut')}
             </PaneNotice>
           )}
           {kladde && pending.length > 0 && (
