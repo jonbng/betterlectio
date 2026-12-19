@@ -269,6 +269,16 @@ export async function parseScheduleWeekFor(doc: Document, owner: ScheduleOwner):
   if (!new RegExp(`${owner.param}=${owner.id}(?:[&'"]|$)`).test(html)) {
     throw new ScheduleParseError('schedule_identity_mismatch');
   }
+  return parseScheduleWeekTable(doc);
+}
+
+/**
+ * The week grid of a SkemaNy page whose owner the caller already verified
+ * (a student/teacher via `parseScheduleWeekFor`, a room by its own guard in
+ * `lib/lokaler-occupancy.ts`). Same shape guards: exactly one week of 5–8
+ * dated day columns, at most 250 rows.
+ */
+export async function parseScheduleWeekTable(doc: Document): Promise<SyncLesson[]> {
   const table = doc.querySelector('table.s2skema');
   if (!table) throw new ScheduleParseError('schedule_table_missing');
   const days = Array.from(table.querySelectorAll('td[data-date]'));
