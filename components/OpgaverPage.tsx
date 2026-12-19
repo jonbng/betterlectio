@@ -533,7 +533,8 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
   );
   const [pastExpanded, setPastExpanded] = useState(() => readPastExpanded(pastKey));
   useEffect(() => { setPastExpanded(readPastExpanded(pastKey)); }, [pastKey]);
-  const [jumpUseful, setJumpUseful] = useState(false);
+  // Where this week is relative to the view when the "Denne uge" button has a job, else null.
+  const [jumpDirection, setJumpDirection] = useState<'up' | 'down' | null>(null);
   const currentWeekRef = useRef<HTMLDivElement>(null);
   const pastToggleRef = useRef<HTMLButtonElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -867,13 +868,13 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
   useLayoutEffect(() => {
     const container = scrollRef.current;
     if (!container || viewMode !== 'list') {
-      setJumpUseful(false);
+      setJumpDirection(null);
       return;
     }
     const update = () => {
       const anchor = currentWeekRef.current;
       if (!anchor) {
-        setJumpUseful(false);
+        setJumpDirection(null);
         return;
       }
       const top = anchor.getBoundingClientRect().top - container.getBoundingClientRect().top;
@@ -882,7 +883,8 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
         Math.max(0, top + container.scrollTop - 32),
         container.scrollHeight - container.clientHeight,
       );
-      setJumpUseful(outOfView && Math.abs(target - container.scrollTop) > 24);
+      const reachable = Math.abs(target - container.scrollTop) > 24;
+      setJumpDirection(outOfView && reachable ? (top < 0 ? 'up' : 'down') : null);
     };
     update();
     container.addEventListener('scroll', update, { passive: true });
@@ -1056,15 +1058,15 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
               // rather than unmounted so the header never shifts.
               <button
                 type="button"
-                aria-hidden={!jumpUseful}
-                tabIndex={jumpUseful ? 0 : -1}
+                aria-hidden={jumpDirection === null}
+                tabIndex={jumpDirection === null ? -1 : 0}
                 className={cn(
                   'inline-flex min-h-10 shrink-0 items-center gap-2 rounded-xl border border-border bg-card px-4 text-sm font-medium text-muted-foreground transition-[background-color,transform,opacity,visibility] duration-150 hover:bg-accent hover:text-foreground active:scale-[0.97]',
-                  !jumpUseful && 'invisible opacity-0',
+                  jumpDirection === null && 'invisible opacity-0',
                 )}
                 onClick={scrollToCurrentWeek}
               >
-                <ChevronUp size={16} className="rotate-180" />
+                <ChevronUp size={16} aria-hidden className={cn(jumpDirection !== 'up' && 'rotate-180')} />
                 {t('opgaverPage.jumpToCurrentWeek')}
               </button>
             )}
@@ -1278,7 +1280,7 @@ export function OpgaverPage({ entries: entriesProp, schoolId, lectioFilter }: Op
           ref={scrollRef}
           className="h-full overflow-y-auto px-10"
         >
-          <div className={cn('mx-auto max-w-7xl pb-12', viewMode === 'list' ? 'pt-10' : 'pt-2')}>
+          <div className={cn('mx-auto max-w-7xl', viewMode === 'list' ? 'pb-24 pt-10' : 'pb-12 pt-2')}>
             {/* ── Empty state ──────────────────── */}
             {filtered.length === 0 ? (
               <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-card px-8 py-20 text-center">
