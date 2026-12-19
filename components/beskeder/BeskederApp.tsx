@@ -679,7 +679,8 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
     />
   ) : (
     <div className="flex min-h-0 flex-1 flex-col">
-      {(folderError || verifying) && (
+      {/* Only with something to say: an empty wrapper pushed the header down. */}
+      {((folderError && shownListDoc) || verifying) && (
         <div className="px-3 pt-3">
           {folderError && shownListDoc ? (
             <PaneNotice
@@ -791,7 +792,11 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
       />
     );
   } else {
-    main = <EmptyConversation />;
+    const paneKind = listPane === 'kladder' ? (kladder.length === 0 ? 'empty' : 'ready')
+      : loadState === 'loading' ? 'loading'
+        : loadState === 'error' ? (list.error === 'session' ? 'session' : 'error')
+          : !search && threads.length === 0 ? 'empty' : 'ready';
+    main = <EmptyConversation kind={paneKind} />;
   }
 
   return (

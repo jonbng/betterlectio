@@ -4,6 +4,7 @@ import type { AttachmentView } from '@/lib/beskeder-views';
 import { LARGE_FILE_BYTES } from '@/lib/beskeder-writes';
 import { useTranslation } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
+import { IconTip } from './IconTip';
 
 export type UploadOutcome =
   | { kind: 'ok' }
@@ -227,7 +228,14 @@ export function DropOverlay({ visible }: { visible: boolean }) {
 }
 
 /** Hidden multi-file input + a paperclip button. */
-export function AttachButton({ onFiles, disabled, compact }: { onFiles: (files: File[]) => void; disabled?: boolean; compact?: boolean }) {
+export function AttachButton({ onFiles, disabled, compact, labelClassName, tipClassName }: {
+  onFiles: (files: File[]) => void;
+  disabled?: boolean;
+  compact?: boolean;
+  /** Can hide the text label in a narrow pane (the button then shows its tip). */
+  labelClassName?: string;
+  tipClassName?: string;
+}) {
   const { t } = useTranslation();
   const ref = useRef<HTMLInputElement>(null);
   return (
@@ -245,20 +253,22 @@ export function AttachButton({ onFiles, disabled, compact }: { onFiles: (files: 
           onFiles(files);
         }}
       />
-      <button
-        type="button"
-        onClick={() => ref.current?.click()}
-        disabled={disabled}
-        title={t('beskeder.v3.attach')}
-        aria-label={t('beskeder.v3.attach')}
-        className={cn(
-          'inline-flex items-center justify-center text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50',
-          compact ? 'size-9 rounded-full' : 'h-11 gap-2 rounded-md border border-input px-3.5 text-base font-medium',
-        )}
-      >
-        <Paperclip size={17} />
-        {!compact && <span>{t('beskeder.v3.attach')}</span>}
-      </button>
+      <IconTip label={t('beskeder.v3.attach')} tipClassName={compact ? undefined : tipClassName ?? 'hidden'}>
+        <button
+          type="button"
+          onClick={() => ref.current?.click()}
+          disabled={disabled}
+          aria-label={t('beskeder.v3.attach')}
+          data-bl-attach-button
+          className={cn(
+            'inline-flex items-center justify-center text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50',
+            compact ? 'size-9 rounded-full' : 'h-11 min-w-11 gap-2 rounded-md border border-input px-3 text-base font-medium',
+          )}
+        >
+          <Paperclip size={17} />
+          {!compact && <span className={labelClassName}>{t('beskeder.v3.attach')}</span>}
+        </button>
+      </IconTip>
     </>
   );
 }

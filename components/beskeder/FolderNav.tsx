@@ -88,14 +88,14 @@ function FolderItem({
           data-bl-folder={folder.id}
           title={folder.name}
           onClick={() => onSelect(folder.commandArgument)}
-          className="flex min-w-0 flex-1 items-center gap-2.5 py-2 pr-1 text-left disabled:opacity-60"
-          style={{ paddingLeft: `${10 + depth * 14}px` }}
+          className="flex min-w-0 flex-1 items-center gap-2 py-2 pr-0.5 text-left disabled:opacity-60"
+          style={{ paddingLeft: `${8 + depth * 14}px` }}
         >
           <span className={cn('shrink-0', isSelected ? 'text-primary' : 'text-muted-foreground/80')}>
             {depth === 0 ? <FolderIcon id={folder.id} /> : <FolderOpen size={14} />}
           </span>
-          {/* Long names ("Indbyggede grupper", "Sendte beskeder") wrap instead of truncating. */}
-          <span className="line-clamp-2 min-w-0 flex-1 break-words leading-snug">{folder.name}</span>
+          {/* One line: the rail is wide enough for "Indbyggede grupper"; longer custom names truncate (full name in the title). */}
+          <span data-bl-folder-name className="min-w-0 flex-1 truncate">{folder.name}</span>
         </button>
         {hasChildren && (
           <button
@@ -103,7 +103,7 @@ function FolderItem({
             aria-expanded={open}
             aria-label={open ? t('beskeder.v3.collapseFolder', { name: folder.name }) : t('beskeder.v3.expandFolder', { name: folder.name })}
             onClick={() => setOpen((v) => !v)}
-            className="mr-1 inline-flex size-7 shrink-0 items-center justify-center rounded-md opacity-70 transition-[background-color,opacity] hover:bg-muted hover:opacity-100"
+            className="mr-px inline-flex size-7 shrink-0 items-center justify-center rounded-md opacity-70 transition-[background-color,opacity] hover:bg-muted hover:opacity-100"
           >
             {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
           </button>
@@ -136,14 +136,14 @@ function KladderItem({ count, active, onOpen }: { count: number; active?: boolea
         title={t('beskeder.v3.kladderHint')}
         data-bl-folder="kladder"
         className={cn(
-          'flex w-full items-center gap-2.5 rounded-lg py-2 pl-2.5 pr-2 text-left text-lg transition-[background-color,color] duration-150',
+          'flex w-full items-center gap-2 rounded-lg py-2 pl-2 pr-2 text-left text-lg transition-[background-color,color] duration-150',
           active
             ? 'bg-card font-semibold text-foreground shadow-[inset_0_0_0_1px_var(--border)]'
             : 'text-muted-foreground hover:bg-card/70 hover:text-foreground',
         )}
       >
         <span className={cn('shrink-0', active ? 'text-primary' : 'text-muted-foreground/80')}><FileText size={16} /></span>
-        <span className="min-w-0 flex-1 truncate">{t('beskeder.v3.kladder')}</span>
+        <span data-bl-folder-name className="min-w-0 flex-1 truncate">{t('beskeder.v3.kladder')}</span>
         {count > 0 && <span className="shrink-0 rounded-full bg-muted px-1.5 text-sm tabular-nums text-muted-foreground">{count}</span>}
       </button>
     </li>
@@ -182,16 +182,16 @@ export function FolderRail({
           type="button"
           onClick={onCompose}
           data-bl-new-message
-          className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-3 py-2.5 text-lg font-semibold text-primary-foreground shadow-[0_1px_2px_oklch(0_0_0/0.12)] transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.98]"
+          className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary-solid px-3 py-2.5 text-lg font-semibold text-primary-foreground shadow-[0_1px_2px_oklch(0_0_0/0.12)] transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.98]"
         >
           <PenSquare size={16} />
           {t('beskeder.page.newMessage')}
         </button>
       </div>
-      <div className="px-4 pb-1.5 pt-1 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+      <div className="px-3.5 pb-1.5 pt-1 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
         {t('beskeder.chat.folders')}
       </div>
-      <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-3 [scrollbar-gutter:stable]">
+      <nav className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3 [scrollbar-width:thin]">
         <ul className="space-y-0.5">
           {sortFolders(folders).map((folder) => (
             <FolderItem key={folder.id} folder={folder} depth={0} onSelect={onSelect} disabled={disabled} selectedId={selectedId} />

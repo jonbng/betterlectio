@@ -106,6 +106,7 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-solid: var(--primary-solid);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
@@ -533,6 +534,28 @@ html {
   --sidebar-primary: oklch(0.72 0.14 305);
   --sidebar-ring: oklch(0.72 0.14 305);
 }
+
+/* ── Solid primary fills ────────────────────────────────────────────────────
+   --primary-solid is the fill behind --primary-foreground text (own message
+   bubbles, primary buttons) and keeps that text at ≥ 4.5:1 (AA). Where
+   --primary itself is light enough it is just --primary; dark modes keep their
+   lighter --primary for text and links on dark surfaces. Checked by
+   lib/theme-contrast.test.ts. */
+:root { --primary-solid: var(--primary); }
+.dark { --primary-solid: oklch(0.55 0.16 265); }
+:root[data-il-theme="graphite"] { --primary-solid: oklch(0.525 0.16 235); }
+:root.dark[data-il-theme="graphite"] { --primary-solid: oklch(0.535 0.13 235); }
+:root.dark[data-il-theme="sand"] { --primary-solid: var(--primary); }
+:root[data-il-theme="forest"] { --primary-solid: oklch(0.52 0.15 160); }
+:root.dark[data-il-theme="forest"] { --primary-solid: oklch(0.525 0.13 160); }
+:root[data-il-theme="pink"] { --primary-solid: oklch(0.57 0.2 15); }
+:root.dark[data-il-theme="pink"] { --primary-solid: oklch(0.565 0.15 15); }
+:root[data-il-theme="ocean"] { --primary-solid: oklch(0.525 0.17 235); }
+:root.dark[data-il-theme="ocean"] { --primary-solid: oklch(0.53 0.14 235); }
+:root[data-il-theme="copper"] { --primary-solid: oklch(0.56 0.18 45); }
+:root.dark[data-il-theme="copper"] { --primary-solid: oklch(0.56 0.14 45); }
+:root[data-il-theme="iris"] { --primary-solid: oklch(0.565 0.18 305); }
+:root.dark[data-il-theme="iris"] { --primary-solid: oklch(0.56 0.14 305); }
 
 @layer base {
   * {

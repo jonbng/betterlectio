@@ -6,6 +6,7 @@
 //
 // Pairs checked (AA body text, ≥ 4.5:1):
 //   - primary-foreground on primary (buttons, active pills), per theme
+//   - primary-foreground on primary-solid (own bubbles, Beskeder buttons), per theme
 //   - danger soft: text-destructive on bg-destructive/10 over the page, per theme
 //   - changed / cancelled soft badges (forside schedule panel), light + dark
 //   - changed / cancelled schedule-brick badges, light + dark
@@ -119,6 +120,13 @@ function themePairs(themeId: string, mode: Mode): Pair[] {
       id: `${themeId}/${mode}: primary-foreground on primary`,
       fg: need('--primary-foreground'),
       bg: need('--primary'),
+      fix: 'bg',
+    },
+    {
+      // Own message bubbles and primary buttons (Beskeder) fill with --primary-solid.
+      id: `${themeId}/${mode}: primary-foreground on primary-solid`,
+      fg: need('--primary-foreground'),
+      bg: need('--primary-solid'),
       fix: 'bg',
     },
     {

@@ -1,8 +1,8 @@
 import { Fragment } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
-  AlertCircle, ArchiveRestore, BellOff, Check, CheckCheck, ExternalLink, Eye, Flag, FlagOff, Inbox, Loader2, LogIn, Mail, MailOpen, Minus,
-  MoreHorizontal, Paperclip, PenSquare, Pin, PinOff, RefreshCw, Search, SearchX, Users, X,
+  ArchiveRestore, BellOff, Check, CheckCheck, Eye, Flag, FlagOff, Inbox, Loader2, Mail, MailOpen, Minus,
+  MoreHorizontal, Paperclip, PenSquare, Pin, PinOff, Search, SearchX, Users, X,
 } from 'lucide-react';
 import type { BeskedFolder, BeskedThread, PersonRef } from '@/lib/beskeder-parser';
 import { filterThreads, stepIndex, threadUrl, type QuickFilter } from '@/lib/beskeder-chat';
@@ -16,7 +16,8 @@ import { getDisplayNameFromLookupId, type StudentsMap } from '@/lib/supabase/stu
 import { getTeacherContextCardId, getTeacherName, loadTeacherNames, type TeacherCache } from '@/lib/teacher-cache';
 import { cn } from '@/lib/utils';
 import { ChatAvatar, createAvatarBudget, type AvatarBudget } from './ChatAvatar';
-import { FolderMenu, type KladderEntryProps } from './FolderNav';
+import { FolderIcon, FolderMenu, type KladderEntryProps } from './FolderNav';
+import { LoadErrorState, PaneState, SessionLostState } from './PaneNotice';
 import { SidebarToggle } from './ChatShell';
 
 // ── Name resolution ────────────────────────────────────────────────────
@@ -329,7 +330,7 @@ export function NewMessageButton({ onClick, label, hideWithRail = true }: { onCl
       aria-label={label}
       data-bl-new-message
       className={cn(
-        'inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-primary-foreground shadow-[0_1px_2px_oklch(0_0_0/0.12)] transition-[opacity,transform] hover:opacity-90 active:scale-[0.96]',
+        'inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-primary-solid px-3 text-primary-foreground shadow-[0_1px_2px_oklch(0_0_0/0.12)] transition-[opacity,transform] hover:opacity-90 active:scale-[0.96]',
         hideWithRail && '@min-[1100px]:hidden',
       )}
     >
@@ -441,11 +442,14 @@ export function ThreadListPane({
       : null,
   ].filter((part): part is string => !!part) : [];
   const sessionLost = loadState === 'error' && loadError === 'session' && !hasRows;
+  // An empty folder (not a search result) has nothing to search or filter.
+  const emptyFolder = loadState === 'ready' && !hasRows && !searchResult && !snapshotMissing;
+  const deletedFolder = selectedFolderId === '-60';
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-bl-thread-list>
       {/* Header */}
-      <div className="space-y-3 border-b border-border px-4 pb-3 pt-4">
+      <div className="space-y-3 border-b border-border px-4 pb-3 pt-4" data-bl-list-header>
         <div className="flex items-start gap-2">
           <SidebarToggle />
           <div className="min-w-0 flex-1">
@@ -463,14 +467,13 @@ export function ThreadListPane({
             <h1 className="hidden truncate text-2xl font-bold tracking-[-0.01em] text-foreground @min-[1100px]:block">
               {currentFolderName || t('beskeder.page.title')}
             </h1>
-            {(countParts.length > 0 || folderBusy) && (
-              <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-base text-muted-foreground" data-bl-count-line>
-                {folderBusy && <Loader2 size={12} className="animate-spin" />}
-                {countParts.map((part, i) => (
-                  <span key={part} className="whitespace-nowrap">{i > 0 && <span aria-hidden="true">· </span>}{part}</span>
-                ))}
-              </p>
-            )}
+            {/* Always one line tall, so the title sits at the same height in every state. */}
+            <p className="mt-0.5 flex min-h-lh flex-wrap items-center gap-x-1.5 text-base text-muted-foreground" data-bl-count-line={countParts.length > 0 || folderBusy ? '' : undefined} aria-hidden={countParts.length > 0 || folderBusy ? undefined : 'true'}>
+              {folderBusy && <Loader2 size={12} className="animate-spin" />}
+              {countParts.map((part, i) => (
+                <span key={part} className="whitespace-nowrap">{i > 0 && <span aria-hidden="true">· </span>}{part}</span>
+              ))}
+            </p>
           </div>
           <NewMessageButton onClick={onCompose} label={t('beskeder.page.newMessage')} />
           {live && loadState !== 'error' && (
@@ -535,7 +538,7 @@ export function ThreadListPane({
         )}
 
         {/* Search: types filter locally, Enter searches all of Lectio (no <form>: this may sit inside #aspnetForm) */}
-        {loadState !== 'error' && (
+        {loadState !== 'error' && !emptyFolder && (
         <div className="relative">
           <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <input
@@ -603,35 +606,9 @@ export function ThreadListPane({
         {loadState === 'loading' && threads.length === 0 ? (
           <ListSkeleton />
         ) : sessionLost ? (
-          <EmptyList icon={<LogIn size={28} />} title={t('beskeder.v3.loggedOutTitle')} body={t('beskeder.v3.loggedOutBody')} state="session">
-            <div className="mt-4 flex flex-wrap justify-center gap-2">
-              {onLogIn && (
-                <button type="button" onClick={onLogIn} data-bl-log-in className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-lg font-semibold text-primary-foreground transition-opacity hover:opacity-90">
-                  <LogIn size={15} /> {t('beskeder.v3.logInAgain')}
-                </button>
-              )}
-              {onOpenInLectio && (
-                <button type="button" onClick={onOpenInLectio} className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-lg font-medium text-muted-foreground hover:bg-muted hover:text-foreground">
-                  <ExternalLink size={14} /> {t('beskeder.v3.openInLectio')}
-                </button>
-              )}
-            </div>
-          </EmptyList>
+          <SessionLostState body={t('beskeder.v3.loggedOutBody')} onLogIn={onLogIn} onOpenInLectio={onOpenInLectio} />
         ) : loadState === 'error' && threads.length === 0 ? (
-          <EmptyList icon={<AlertCircle size={28} />} title={t('beskeder.v3.listError')} body={t('beskeder.v3.listErrorBody')} state="error">
-            <div className="mt-4 flex flex-wrap justify-center gap-2">
-              {onRetry && (
-                <button type="button" onClick={onRetry} className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-lg font-semibold text-primary-foreground transition-opacity hover:opacity-90">
-                  <RefreshCw size={14} /> {t('beskeder.v3.retry')}
-                </button>
-              )}
-              {onOpenInLectio && (
-                <button type="button" onClick={onOpenInLectio} className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-lg font-medium text-muted-foreground hover:bg-muted hover:text-foreground">
-                  <ExternalLink size={14} /> {t('beskeder.v3.openInLectio')}
-                </button>
-              )}
-            </div>
-          </EmptyList>
+          <LoadErrorState title={t('beskeder.v3.listError')} body={t('beskeder.v3.listErrorBody')} onRetry={onRetry} onOpenInLectio={onOpenInLectio} />
         ) : snapshotMissing ? (
           <EmptyList icon={<Inbox size={28} />} title={t('beskeder.chat.snapshotMissingTitle')} body={t('beskeder.chat.snapshotMissing')}>
             <a
@@ -642,7 +619,15 @@ export function ThreadListPane({
             </a>
           </EmptyList>
         ) : threads.length === 0 ? (
-          <EmptyList icon={<Inbox size={28} />} title={searchResult ? t('beskeder.v3.noMatchesFor', { query: searchResult.query }) : t('beskeder.v3.emptyFolder')} state="empty" />
+          searchResult ? (
+            <PaneState icon={<SearchX size={28} />} title={t('beskeder.v3.noMatchesFor', { query: searchResult.query })} state="empty" />
+          ) : (
+            <PaneState
+              icon={selectedFolderId && selectedFolderId !== '-70' ? <FolderIcon id={selectedFolderId} size={28} /> : <Inbox size={28} />}
+              title={deletedFolder ? t('beskeder.v3.emptyDeleted') : t('beskeder.v3.emptyFolder')}
+              state="empty"
+            />
+          )
         ) : visible.length === 0 ? (
           <EmptyList icon={<SearchX size={28} />} title={query ? t('beskeder.v3.noMatchesFor', { query }) : t('beskeder.chat.noMatches')} body={query && live ? t('beskeder.chat.searchHint') : ''}>
             {query && live && (
@@ -729,7 +714,7 @@ function MenuItem({ onClick, children }: { onClick: () => void; children: preact
 
 function EmptyList({ icon, title, body, children, state }: { icon: preact.ComponentChildren; title: string; body?: string; children?: preact.ComponentChildren; state?: string }) {
   return (
-    <div className="flex flex-col items-center px-6 py-14 text-center" data-bl-list-state={state}>
+    <div className="flex flex-col items-center px-6 py-14 text-center" data-bl-pane-state={state}>
       <span className="mb-3 inline-flex size-14 items-center justify-center rounded-full bg-muted text-muted-foreground">{icon}</span>
       <p className="text-lg font-semibold text-foreground">{title}</p>
       {body && <p className="mt-1 max-w-64 text-base text-muted-foreground">{body}</p>}
@@ -739,20 +724,31 @@ function EmptyList({ icon, title, body, children, state }: { icon: preact.Compon
 }
 
 /**
- * Conversation pane placeholder on the list page. No "Ny besked" button: the
- * rail or the list header already has the one entry point (and `c`).
+ * Conversation pane placeholder on the list page. Its copy follows the list:
+ * "Vælg en samtale" only when there is something to pick. No "Ny besked"
+ * button: the rail or the list header already has the one entry point (and `c`).
  */
-export function EmptyConversation() {
+export function EmptyConversation({ kind = 'ready' }: { kind?: 'ready' | 'empty' | 'error' | 'session' | 'loading' }) {
   const { t } = useTranslation();
+  const copy = kind === 'ready' ? [t('beskeder.chat.selectConversation'), t('beskeder.chat.selectConversationHint')]
+    : kind === 'empty' ? [t('beskeder.v3.paneEmptyTitle'), t('beskeder.v3.paneEmptyHint')]
+      : kind === 'error' ? [t('beskeder.v3.paneErrorTitle'), t('beskeder.v3.paneErrorHint')]
+        : kind === 'session' ? [t('beskeder.v3.paneSessionTitle'), t('beskeder.v3.paneSessionHint')]
+          : null;
+  const quiet = kind === 'error' || kind === 'session';
   return (
-    <div className="flex flex-1 flex-col items-center justify-center px-8 text-center">
-      <div className="relative mb-5">
+    <div className="flex flex-1 flex-col items-center justify-center px-8 text-center" data-bl-empty-pane={kind}>
+      <div className={cn('relative mb-5 transition-opacity', quiet && 'opacity-50 grayscale')} aria-hidden="true">
         <span className="absolute -left-5 top-2 h-10 w-24 rounded-2xl rounded-bl-md bg-muted" />
         <span className="relative left-6 top-12 block h-10 w-20 rounded-2xl rounded-br-md bg-primary/80" />
         <span className="block h-14" />
       </div>
-      <p className="mt-6 text-xl font-semibold text-foreground">{t('beskeder.chat.selectConversation')}</p>
-      <p className="mt-1 max-w-80 text-lg text-muted-foreground">{t('beskeder.chat.selectConversationHint')}</p>
+      {copy && (
+        <>
+          <p className="mt-6 text-xl font-semibold text-foreground">{copy[0]}</p>
+          <p className="mt-1 max-w-80 text-lg text-muted-foreground">{copy[1]}</p>
+        </>
+      )}
     </div>
   );
 }

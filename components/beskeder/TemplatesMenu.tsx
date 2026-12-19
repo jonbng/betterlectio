@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { BookmarkPlus, FileText, Trash2 } from 'lucide-react';
+import { BookMarked, BookmarkPlus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslation } from '@/lib/i18n';
 import {
@@ -12,6 +12,7 @@ import {
 } from '@/lib/message-templates';
 import { suggestTemplateName, TEMPLATE_LIMITS } from '@/lib/message-templates-schema';
 import { cn } from '@/lib/utils';
+import { IconTip } from './IconTip';
 
 interface TemplatesMenuProps {
   /** Current composer text (BBCode), read when saving (never during render). */
@@ -25,6 +26,14 @@ interface TemplatesMenuProps {
   placement?: 'up' | 'down';
   disabled?: boolean;
   className?: string;
+  /**
+   * `icon`: round icon button with a hover/focus label (reply composer).
+   * `labeled`: outlined button with icon + "Skabeloner" (compose footer);
+   * `labelClassName` can hide the text in a narrow pane.
+   */
+  variant?: 'icon' | 'labeled';
+  labelClassName?: string;
+  tipClassName?: string;
 }
 
 /** Put the caret at the end of the composer after a template was inserted. */
@@ -42,7 +51,7 @@ export function focusEditableEnd(root: ParentNode | null): void {
 }
 
 /** "Skabeloner" button for the Beskeder composers: insert, save current text, delete. */
-export function TemplatesMenu({ getBody, hasBody, getSubject, onInsert, placement = 'down', disabled, className }: TemplatesMenuProps) {
+export function TemplatesMenu({ getBody, hasBody, getSubject, onInsert, placement = 'down', disabled, className, variant = 'icon', labelClassName, tipClassName }: TemplatesMenuProps) {
   const { t } = useTranslation();
   const templates = useMessageTemplates();
   const [open, setOpen] = useState(false);
@@ -100,18 +109,24 @@ export function TemplatesMenu({ getBody, hasBody, getSubject, onInsert, placemen
 
   return (
     <div ref={rootRef} className={cn('relative', className)}>
-      <button
-        type="button"
-        onClick={() => (open ? close() : setOpen(true))}
-        disabled={disabled}
-        aria-expanded={open}
-        aria-haspopup="menu"
-        title={t('beskeder.templates.button')}
-        aria-label={t('beskeder.templates.button')}
-        className="inline-flex size-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
-      >
-        <FileText size={17} />
-      </button>
+      <IconTip label={t('beskeder.templates.button')} tipClassName={tipClassName}>
+        <button
+          type="button"
+          onClick={() => (open ? close() : setOpen(true))}
+          disabled={disabled}
+          aria-expanded={open}
+          aria-haspopup="menu"
+          aria-label={t('beskeder.templates.button')}
+          data-bl-templates-button
+          className={cn(
+            'inline-flex items-center justify-center text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50',
+            variant === 'icon' ? 'size-9 rounded-full' : 'h-11 min-w-11 gap-2 rounded-md border border-input px-3 text-base font-medium',
+          )}
+        >
+          <BookMarked size={17} />
+          {variant === 'labeled' && <span className={labelClassName}>{t('beskeder.templates.button')}</span>}
+        </button>
+      </IconTip>
       {open && (
         <div
           role="menu"
@@ -185,7 +200,7 @@ export function TemplatesMenu({ getBody, hasBody, getSubject, onInsert, placemen
                 type="button"
                 onClick={save}
                 disabled={!name.trim()}
-                className="h-9 rounded-md bg-primary px-3 text-base font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+                className="h-9 rounded-md bg-primary-solid px-3 text-base font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
               >
                 {t('beskeder.templates.save')}
               </button>

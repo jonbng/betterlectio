@@ -258,9 +258,10 @@ export function MessageBubble(props: MessageBubbleProps) {
         {(hasText || showTitle) ? (
           <div
             title={fullTime}
+            data-bl-own-bubble={own ? '' : undefined}
             className={cn(
               'min-w-0 rounded-[18px] px-3.5 py-2',
-              own ? 'bg-primary text-primary-foreground [&_a]:text-primary-foreground' : 'bg-muted text-foreground [&_a]:text-primary',
+              own ? 'bg-primary-solid text-primary-foreground [&_a]:text-primary-foreground' : 'bg-muted text-foreground [&_a]:text-primary',
               bubbleCorners(own, position),
             )}
           >
@@ -440,7 +441,7 @@ function EditCard({ message, editState, editError, onEditChange, onSaveEdit, onC
             </button>
             <button
               type="button"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-lg font-medium text-primary-foreground disabled:opacity-45"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-primary-solid px-3 py-1.5 text-lg font-medium text-primary-foreground disabled:opacity-45"
               disabled={editState.loading || editState.saving || length > 100000 || unchanged}
               onClick={onSaveEdit}
             >
@@ -459,7 +460,7 @@ export function PendingBubble({ html }: { html: string }) {
   const { t } = useTranslation();
   return (
     <div className="flex w-full flex-col items-end" aria-live="polite">
-      <div className="max-w-[min(78%,640px)] rounded-[18px] bg-primary px-3.5 py-2 text-primary-foreground opacity-60 [&_a]:text-primary-foreground">
+      <div className="max-w-[min(78%,640px)] rounded-[18px] bg-primary-solid px-3.5 py-2 text-primary-foreground opacity-60 [&_a]:text-primary-foreground">
         <div className={RICH_TEXT} dangerouslySetInnerHTML={{ __html: html }} />
       </div>
       <span className="mt-0.5 inline-flex items-center gap-1 px-2 text-sm text-muted-foreground">

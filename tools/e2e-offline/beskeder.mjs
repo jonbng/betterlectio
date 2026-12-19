@@ -8,7 +8,7 @@
 //
 // Scenarios: new-message, folder, parent-folder, deeplink, layout, send,
 // send-reload, send-timeout, reply, mutated, native-flow, states, polish,
-// narrow, bulk, thread-switch.
+// narrow, bulk, thread-switch, dark.
 //
 // Fixtures are private real Lectio HTML and are never committed. Point the
 // harness at them with env vars (defaults are the owner's local paths):
@@ -595,9 +595,29 @@ async function listHeader(page) {
   return page.evaluate(() => ({
     count: document.querySelector('[data-bl-count-line]')?.textContent?.trim() || '',
     chips: !!document.querySelector('[data-bl-filter-chips]'),
-    state: document.querySelector('[data-bl-list-state]')?.getAttribute('data-bl-list-state') || '',
+    state: document.querySelector('[data-bl-thread-list] [data-bl-pane-state]')?.getAttribute('data-bl-pane-state') || '',
     text: document.querySelector('[data-bl-thread-list]')?.textContent || '',
+    titleTop: Math.round(document.querySelector('[data-bl-thread-list] h1')?.getBoundingClientRect().top ?? -1),
+    headerHeight: Math.round(document.querySelector('[data-bl-list-header]')?.getBoundingClientRect().height ?? -1),
+    search: !!document.querySelector('[data-bl-thread-list] input[type="search"]'),
+    emptyPane: document.querySelector('[data-bl-empty-pane]')?.getAttribute('data-bl-empty-pane') || '',
+    paneText: document.querySelector('[data-bl-chat-main]')?.textContent || '',
   }));
+}
+
+/** WCAG contrast of an element's text on its own background, colours resolved through a canvas (handles oklch). */
+async function textContrast(page, selector) {
+  return page.evaluate((selector) => {
+    const el = document.querySelector(selector);
+    if (!el) return null;
+    const ctx = document.createElement('canvas').getContext('2d');
+    const rgb = (color) => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = '#000'; ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1); return Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3); };
+    const lum = ([r, g, b]) => [r, g, b].map((v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+    const cs = getComputedStyle(el);
+    const a = lum(rgb(cs.color));
+    const b = lum(rgb(cs.backgroundColor));
+    return Math.round(((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)) * 100) / 100;
+  }, selector);
 }
 
 /** Folder answered by a login page, by HTTP 500, or empty: each says what happened, without "0 tråde" or chips. */
@@ -612,6 +632,7 @@ scenarios.states = async () => {
       abortSends(mock);
       await page.goto(`${BASE}?mappeid=-70`);
       await settle(page);
+      const before = await listHeader(page);
       mock.folders['-80'] = answer ? answer() : { html: await folderDoc(page, '-80', { empty: true }) };
       await page.locator('[data-bl-chat-rail] [data-bl-folder="-80"]').first().click({ timeout: 5000 });
       await settle(page, 3500);
@@ -619,6 +640,9 @@ scenarios.states = async () => {
       check(`${label}: list state "${state}"`, h.state === state, `state=${h.state}`);
       check(`${label}: no "0 tråde" header`, !/\b0 tråde\b/.test(h.count), h.count);
       check(`${label}: no filter chips`, !h.chips);
+      check(`${label}: folder title at the same height as in a full folder`, h.titleTop === before.titleTop, `${h.titleTop} vs ${before.titleTop}`);
+      check(`${label}: no search box`, state === 'empty' ? !h.search : true);
+      check(`${label}: empty pane says "${state}", not "Vælg en tråd"`, h.emptyPane === state && !/Vælg en tråd/.test(h.paneText), `${h.emptyPane}: ${h.paneText.trim().slice(0, 120)}`);
       await page.screenshot({ path: join(OUT, `state-${state}.png`) });
       if (state === 'session') {
         check('session lost: says "Du er blevet logget ud af Lectio"', /Du er blevet logget ud af Lectio/.test(h.text));
@@ -635,6 +659,27 @@ scenarios.states = async () => {
       check(`${label}: zero POSTs`, mock.posts().length === 0, describeRequests(mock.posts()));
     });
   }
+  // Alle slettede, empty: trash icon, heading without a period, no search box.
+  await withPage(1440, async (page, mock) => {
+    abortSends(mock);
+    await page.goto(`${BASE}?mappeid=-70`);
+    await settle(page);
+    mock.folders['-60'] = { html: await folderDoc(page, '-60', { empty: true }) };
+    await page.locator('[data-bl-chat-rail] [data-bl-folder="-60"]').first().click({ timeout: 5000 });
+    await settle(page, 3000);
+    const facts = await page.evaluate(() => {
+      const block = document.querySelector('[data-bl-thread-list] [data-bl-pane-state="empty"]');
+      return {
+        icon: block?.querySelector('svg')?.getAttribute('class') || '',
+        heading: block?.querySelector('p')?.textContent?.trim() || '',
+        search: !!document.querySelector('[data-bl-thread-list] input[type="search"]'),
+      };
+    });
+    check('Alle slettede empty: trash icon', /lucide-trash/.test(facts.icon), facts.icon);
+    check('Alle slettede empty: heading without a period', !!facts.heading && !/\.$/.test(facts.heading), facts.heading);
+    check('Alle slettede empty: no search box', !facts.search);
+    await page.screenshot({ path: join(OUT, 'state-deleted-empty.png') });
+  });
   // Compose answered by the login page: truthful copy (nothing was typed) and a blue primary button.
   await withPage(1440, async (page, mock) => {
     abortSends(mock);
@@ -643,11 +688,12 @@ scenarios.states = async () => {
     mock.hooks.push(({ method, url }) => (method === 'GET' && url.searchParams.get('type') === 'nybesked' ? { html: fx.login } : null));
     await visibleNewMessage(page).first().click({ timeout: 5000 });
     await settle(page, 3500);
-    const notice = await page.locator('[data-bl-chat-main] [data-bl-notice]').first().textContent().catch(() => '');
-    check('compose session lost: says logged out', /logget ud/.test(notice || ''), notice || '');
+    const notice = await page.locator('[data-bl-chat-main] [data-bl-pane-state="session"]').first().textContent().catch(() => '');
+    check('compose session lost: the same logged-out block as the list', /Du er blevet logget ud af Lectio/.test(notice || '') && (await page.locator('[data-bl-chat-main] [data-bl-log-in]').count()) === 1, notice || '');
     check('compose session lost: does not claim text was saved', !/gemt/.test(notice || ''), notice || '');
+    check('compose session lost: no red banner', (await page.locator('[data-bl-chat-main] [data-bl-notice="error"]').count()) === 0);
     const colours = await page.evaluate(() => ({
-      primary: getComputedStyle(document.querySelector('[data-bl-notice-action="primary"]') || document.body).backgroundColor,
+      primary: getComputedStyle(document.querySelector('[data-bl-chat-main] [data-bl-state-action="primary"]') || document.body).backgroundColor,
       brand: getComputedStyle(document.querySelector('[data-bl-chat-rail] [data-bl-new-message]') || document.body).backgroundColor,
     }));
     check('compose session lost: primary button is the app\'s blue', colours.primary === colours.brand, JSON.stringify(colours));
@@ -666,8 +712,8 @@ scenarios.polish = async () => {
       const h1 = document.querySelector('[data-bl-thread-list] h1');
       const count = document.querySelector('[data-bl-count-line]');
       const tops = Array.from(count?.children || []).map((el) => el.getBoundingClientRect().top);
-      const folders = Array.from(document.querySelectorAll('[data-bl-chat-rail] [data-bl-folder] span.line-clamp-2'))
-        .filter((el) => el.scrollHeight > el.clientHeight + 1).map((el) => el.textContent);
+      const folders = Array.from(document.querySelectorAll('[data-bl-chat-rail] [data-bl-folder-name]'))
+        .filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => `${el.textContent} (+${el.scrollWidth - el.clientWidth}px)`);
       return {
         listWidth: list?.getBoundingClientRect().width || 0,
         titleClipped: !!h1 && h1.scrollWidth > h1.clientWidth + 1,
@@ -677,11 +723,11 @@ scenarios.polish = async () => {
         dates: Array.from(document.querySelectorAll('[data-bl-row-date]')).map((el) => el.textContent.trim()),
       };
     });
-    check('1440: list column ≥ 380 px', facts.listWidth >= 380, `width=${facts.listWidth}`);
+    check('1440: list column ≥ 420 px', facts.listWidth >= 420, `width=${facts.listWidth}`);
     check('1440: folder title not truncated', !facts.titleClipped);
     check('1440: count line on one line', facts.countOneLine, facts.countText);
     check('1440: "1 ulæst", never "1 ulæste"', !/\b1 ulæste\b/.test(facts.countText), facts.countText);
-    check('1440: folder rail names fit (wrap, no clipping)', facts.clippedFolders.length === 0, facts.clippedFolders.join(', '));
+    check('1440: folder rail names fit on one line', facts.clippedFolders.length === 0, facts.clippedFolders.join(', '));
     const dateRe = /^(\d{2}:\d{2}|I går|Mandag|Tirsdag|Onsdag|Torsdag|Fredag|Lørdag|Søndag|\d{1,2}\. [a-zæøå]{3}( \d{4})?)$/;
     const odd = facts.dates.filter((d) => !dateRe.test(d));
     check('list dates: one format for every row', facts.dates.length > 0 && odd.length === 0, odd.slice(0, 5).join(' | '));
@@ -700,6 +746,35 @@ scenarios.polish = async () => {
     check('row click: hover toolbar hidden over the open thread', !!reveal && reveal.actions === 0, JSON.stringify(reveal));
     check('row click: avatar stays an avatar (no checkbox)', !!reveal && reveal.select === 0 && reveal.avatar === 1, JSON.stringify(reveal));
     check('thread open: exactly one visible "Ny besked"', (await visibleNewMessage(page).count()) === 1);
+
+    // The first visible message shows its sender/time line and a date band above it.
+    const top = await page.evaluate(() => {
+      const log = document.querySelector('[data-bl-thread-log]');
+      if (!log) return null;
+      const box = log.getBoundingClientRect();
+      const group = Array.from(log.querySelectorAll('[data-bl-msg-group]')).find((g) => g.getBoundingClientRect().bottom > box.top + 1);
+      const head = group?.querySelector('[data-bl-msg-head]')?.getBoundingClientRect();
+      const day = Array.from(log.querySelectorAll('[data-bl-day]')).map((d) => d.getBoundingClientRect()).find((r) => r.top >= box.top - 1 && r.bottom <= (head?.top ?? box.top) + 1);
+      return { head: !!head && head.top >= box.top - 1 && head.bottom <= box.bottom, day: !!day };
+    });
+    check('thread open: first visible message shows sender/time', !!top?.head, JSON.stringify(top));
+    check('thread open: a date separator is visible above it', !!top?.day, JSON.stringify(top));
+
+    // Composer: one border (toolbar is a flush strip), labelled icon buttons, distinct templates icon.
+    const composer = await page.evaluate(() => {
+      const bar = document.querySelector('[data-bl-reply-composer] [data-bl-editor-toolbar]');
+      const cs = bar ? getComputedStyle(bar) : null;
+      const btns = Array.from(document.querySelectorAll('[data-bl-reply-composer] [data-bl-templates-button], [data-bl-reply-composer] [data-bl-attach-button]'));
+      return {
+        toolbarBox: cs ? `${cs.borderTopWidth}/${cs.borderLeftWidth}/${cs.borderTopLeftRadius}` : null,
+        labels: btns.map((b) => b.getAttribute('aria-label') || ''),
+        tips: btns.map((b) => b.parentElement?.querySelector('[data-bl-icon-tip]')?.textContent || ''),
+        templatesIcon: document.querySelector('[data-bl-reply-composer] [data-bl-templates-button] svg')?.getAttribute('class') || '',
+      };
+    });
+    check('reply composer: toolbar has no box of its own', composer.toolbarBox === '0px/0px/0px', String(composer.toolbarBox));
+    check('reply composer: icon buttons have aria-labels and visible tips', composer.labels.length === 2 && composer.labels.every(Boolean) && composer.tips.every(Boolean), JSON.stringify(composer));
+    check('reply composer: Skabeloner icon is not FileText', !/lucide-file-text/.test(composer.templatesIcon), composer.templatesIcon);
 
     // Signature-only messages (the fixture's bodies are only "Sendt fra …") are never empty gaps.
     const quiet = await page.locator('[data-bl-quiet-bubble]').allTextContents();
@@ -726,6 +801,10 @@ scenarios.polish = async () => {
     await page.locator('[data-bl-chat-rail] [data-bl-folder="kladder"]').first().click();
     await settle(page, 1200);
     check('Kladder: exactly one visible "Ny besked"', (await visibleNewMessage(page).count()) === 1);
+    const kladderText = await page.locator('[data-bl-kladder-list]').first().textContent();
+    check('Kladder: Danish quotes, no straight quotes', /„Gem kladde“/.test(kladderText || '') && !/"/.test(kladderText || ''), (kladderText || '').slice(0, 160));
+    const kladderPane = await page.locator('[data-bl-empty-pane]').first().getAttribute('data-bl-empty-pane').catch(() => '');
+    check('Kladder empty: the pane does not say "Vælg en samtale"', kladderPane === 'empty', String(kladderPane));
   });
 
   // Compose: flat form, clean recipient names with class/initials as secondary text.
@@ -735,6 +814,21 @@ scenarios.polish = async () => {
     await settle(page, 3000);
     const border = await page.evaluate(() => getComputedStyle(document.querySelector('[data-bl-compose-form]') || document.body).borderTopWidth);
     check('compose: no card inside the pane (form has no border)', border === '0px', border);
+    const footer = await page.evaluate(() => {
+      const tpl = document.querySelector('[data-bl-compose-pane] [data-bl-templates-button] svg')?.getAttribute('class') || '';
+      const draft = Array.from(document.querySelectorAll('[data-bl-compose-pane] button')).find((b) => /Gem kladde/.test(b.textContent || ''));
+      const bar = document.querySelector('[data-bl-compose-editor] [data-bl-editor-toolbar]');
+      return {
+        tpl,
+        draft: draft?.querySelector('svg')?.getAttribute('class') || '',
+        label: document.querySelector('[data-bl-compose-pane] [data-bl-templates-button]')?.getAttribute('aria-label') || '',
+        toolbar: bar ? getComputedStyle(bar).borderTopWidth : null,
+      };
+    });
+    check('compose: Skabeloner and Gem kladde have different icons', !!footer.tpl && !!footer.draft && footer.tpl !== footer.draft, JSON.stringify(footer));
+    check('compose: Skabeloner has an aria-label', footer.label === 'Skabeloner', footer.label);
+    check('compose: editor toolbar has no box of its own', footer.toolbar === '0px', String(footer.toolbar));
+    check('compose 1440: no single-pane back bar', (await page.locator('[data-bl-compose-pane] [data-bl-back-to-list]:visible').count()) === 0);
     const input = page.locator('[data-bl-recipient-field] input[role="combobox"]').first();
     await input.click();
     await input.type('ann', { delay: 40 });
@@ -998,6 +1092,38 @@ scenarios['thread-switch'] = async () => {
     await settle(page, 300);
     const cached = await paneSubject(page);
     check('thread-switch (refresh): B from cache is still B', cached.includes(`M${B}`) && !cached.includes(`M${A}`), cached);
+  });
+};
+
+/** Dark mode: white text on the own bubble and on primary buttons meets AA (4.5:1). */
+scenarios.dark = async () => {
+  await withPage(1440, async (page, mock) => {
+    abortSends(mock);
+    await page.addInitScript(() => { try { localStorage.setItem('bl-feature-settings', JSON.stringify({ version: 1, visual: { darkMode: true } })); } catch { /* ignore */ } });
+    await page.goto(`${BASE}?mappeid=-70`);
+    await settle(page, 3500);
+    check('dark: html has .dark', await page.evaluate(() => document.documentElement.classList.contains('dark')));
+    const rail = await textContrast(page, '[data-bl-chat-rail] [data-bl-new-message]');
+    check('dark: "Ny besked" ≥ 4.5:1', (rail ?? 0) >= 4.5, String(rail));
+    await page.locator('[data-bl-thread-list] li a[href*="visbesked"]').first().click();
+    await settle(page, 3000);
+    const own = await page.evaluate(() => !!document.querySelector('[data-bl-own-bubble]'));
+    if (own) {
+      const ratio = await textContrast(page, '[data-bl-own-bubble]');
+      check('dark: own bubble ≥ 4.5:1', (ratio ?? 0) >= 4.5, String(ratio));
+    } else {
+      // The fixture thread may have no own message: check the token the bubble uses.
+      const ratio = await page.evaluate(() => {
+        const probe = document.createElement('div');
+        probe.className = 'bg-primary-solid text-primary-foreground';
+        probe.setAttribute('data-bl-probe', '');
+        document.querySelector('[data-bl-chat-main]')?.appendChild(probe);
+        return true;
+      }).then(() => textContrast(page, '[data-bl-probe]'));
+      check('dark: own-bubble colours ≥ 4.5:1', (ratio ?? 0) >= 4.5, String(ratio));
+    }
+    await page.screenshot({ path: join(OUT, 'dark-thread-1440.png') });
+    check('dark: zero Send POSTs', mock.sendPosts().length === 0);
   });
 };
 

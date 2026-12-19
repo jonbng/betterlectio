@@ -74,7 +74,7 @@ export function ChatShell({ mode, rail, list, main }: ChatShellProps) {
         style={height ? { height } : { height: 'calc(100vh - 2rem)' }}
       >
         {rail && (
-          <aside data-bl-preflight data-bl-chat-rail className="hidden w-[216px] shrink-0 flex-col border-r border-border bg-muted/35 @min-[1100px]:flex">
+          <aside data-bl-preflight data-bl-chat-rail className="hidden w-[240px] shrink-0 flex-col border-r border-border bg-muted/35 @min-[1100px]:flex">
             {rail}
           </aside>
         )}
@@ -82,7 +82,7 @@ export function ChatShell({ mode, rail, list, main }: ChatShellProps) {
           data-bl-preflight
           data-bl-chat-list
           className={cn(
-            'min-h-0 min-w-0 flex-col border-border @min-[720px]:w-[300px] @min-[720px]:shrink-0 @min-[720px]:border-r @min-[860px]:w-[330px] @min-[1100px]:w-[380px] @min-[1320px]:w-[400px]',
+            'min-h-0 min-w-0 flex-col border-border @min-[720px]:w-[300px] @min-[720px]:shrink-0 @min-[720px]:border-r @min-[860px]:w-[330px] @min-[1100px]:w-[380px] @min-[1140px]:w-[420px] @min-[1320px]:w-[440px]',
             mode === 'list' ? 'flex flex-1 @min-[720px]:flex-none' : 'hidden @min-[720px]:flex',
           )}
         >
@@ -172,7 +172,7 @@ export function BackToListBar({
           type="button"
           onClick={onCompose}
           data-bl-new-message
-          className="ml-auto inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 text-base font-semibold text-primary-foreground transition-[opacity,transform] hover:opacity-90 active:scale-[0.97]"
+          className="ml-auto inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-primary-solid px-3 text-base font-semibold text-primary-foreground transition-[opacity,transform] hover:opacity-90 active:scale-[0.97]"
         >
           <PenSquare size={15} />
           {composeLabel}

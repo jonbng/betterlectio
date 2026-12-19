@@ -51,7 +51,7 @@ import { keyEventRoot } from '@/lib/key-events';
 import { BackToListBar } from '@/components/beskeder/ChatShell';
 import { ChatAvatar, AvatarStack } from '@/components/beskeder/ChatAvatar';
 import { MessageBubble, PendingBubble } from '@/components/beskeder/ChatMessage';
-import { PaneNotice, ConfirmDialog, type NoticeAction } from '@/components/beskeder/PaneNotice';
+import { PaneNotice, ConfirmDialog, LoadErrorState, SessionLostState, type NoticeAction } from '@/components/beskeder/PaneNotice';
 import { AttachButton, AttachmentTray, DropOverlay, useAttachmentQueue, useFileDrop, type UploadOutcome } from '@/components/beskeder/AttachmentTray';
 
 /** "Anna Marie Testesen(k) (1x 17)" → "Anna Testesen" */
@@ -66,6 +66,37 @@ function firstName(fullName: string): string {
   return fullName.replace(/\([^)]*\)/g, '').trim().split(/\s+/)[0] || fullName;
 }
 
+/**
+ * Sender/time line of a message group. Sticky below the day band, so a group
+ * cut off at the top of the log still shows who wrote it and when.
+ */
+const STICKY_HEAD = 'sticky top-[var(--bl-day-h)] z-[4] flex items-baseline gap-1.5 self-stretch bg-card px-2 pb-0.5 text-sm text-muted-foreground';
+
+/**
+ * Where a thread opens: the newest message group with its header in view
+ * (with its date when it opens the day), else the bottom when everything
+ * from there down fits. Never a cut-off bubble without sender, time or date.
+ */
+export function openScrollTop(log: HTMLElement): number {
+  const bottom = Math.max(0, log.scrollHeight - log.clientHeight);
+  const groups = log.querySelectorAll<HTMLElement>('[data-bl-msg-group]');
+  const last = groups[groups.length - 1];
+  if (!last) return bottom;
+  const logTop = log.getBoundingClientRect().top;
+  const css = (node: Element, prop: 'marginTop' | 'marginBottom') => parseFloat(getComputedStyle(node)[prop]) || 0;
+  const groupTop = last.getBoundingClientRect().top - logTop + log.scrollTop;
+  const prev = last.previousElementSibling as HTMLElement | null;
+  let blockTop: number;
+  if (prev?.hasAttribute('data-bl-day')) {
+    // The separator may be stuck (sticky), so derive its natural place from the group's.
+    blockTop = groupTop - css(last, 'marginTop') - css(prev, 'marginBottom') - prev.offsetHeight - 4;
+  } else {
+    const dayBand = log.querySelector<HTMLElement>('[data-bl-day]')?.offsetHeight ?? 0;
+    blockTop = groupTop - css(last, 'marginTop') - dayBand;
+  }
+  return Math.max(0, Math.min(bottom, Math.floor(blockTop)));
+}
+
 function DaySeparator({ date }: { date: Date }) {
   const { t } = useTranslation();
   const kind = dayLabelKind(date, new Date());
@@ -77,7 +108,8 @@ function DaySeparator({ date }: { date: Date }) {
         ? formatWeekdayCapitalized(date)
         : `${date.getDate()}. ${formatMonth(date, 'short')}${kind === 'dateWithYear' ? ` ${date.getFullYear()}` : ''}`;
   return (
-    <div className="my-5 flex items-center gap-3 text-base font-medium text-muted-foreground first:mt-1" role="separator">
+    // Sticky: while a day's messages scroll past, its date stays on top of the log.
+    <div data-bl-day className="sticky top-0 z-[5] my-5 flex h-[var(--bl-day-h)] items-center gap-3 bg-card text-base font-medium text-muted-foreground first:mt-1" role="separator">
       <span className="h-px flex-1 bg-border" />
       <span>{label}</span>
       <span className="h-px flex-1 bg-border" />
@@ -161,20 +193,10 @@ export function ThreadPane(props: ThreadPaneProps) {
           <div className="flex flex-1 items-center justify-center gap-2 text-lg text-muted-foreground" aria-busy="true">
             <Loader2 size={18} className="animate-spin" /> {t('beskeder.v3.loading')}
           </div>
+        ) : loadError === 'session' ? (
+          <SessionLostState body={t('beskeder.v3.loggedOutThreadBody')} onLogIn={onLogIn} onOpenInLectio={onOpenInLectio} />
         ) : (
-          <div className="p-4">
-            <PaneNotice
-              tone="error"
-              actions={[
-                loadError === 'session' && onLogIn
-                  ? { label: t('beskeder.v3.logInAgain'), onClick: onLogIn, primary: true }
-                  : { label: t('beskeder.v3.retry'), onClick: onRetry, primary: true },
-                { label: t('beskeder.v3.openInLectio'), onClick: onOpenInLectio, external: true },
-              ]}
-            >
-              {loadError === 'session' ? t('beskeder.v3.loggedOut') : t('beskeder.v3.threadError')}
-            </PaneNotice>
-          </div>
+          <LoadErrorState title={t('beskeder.v3.threadErrorTitle')} body={t('beskeder.v3.listErrorBody')} onRetry={onRetry} onOpenInLectio={onOpenInLectio} />
         )}
       </div>
     );
@@ -636,6 +658,7 @@ function ThreadView({
     const el = logRef.current;
     if (!el) return;
     el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+    userScrolledRef.current = true;
     pinnedRef.current = true;
     setNewCount(0);
     setShowJump(false);
@@ -643,19 +666,43 @@ function ThreadView({
   const scrollToLatestRef = useRef(scrollToLatest);
   scrollToLatestRef.current = scrollToLatest;
 
+  /** False until the student scrolls the log themselves; until then the open position is kept. */
+  const userScrolledRef = useRef(false);
+  const placeOnOpen = useCallback(() => {
+    const el = logRef.current;
+    if (!el) return;
+    const top = openScrollTop(el);
+    el.scrollTop = top;
+    pinnedRef.current = top >= el.scrollHeight - el.clientHeight - 1;
+  }, []);
+
   useLayoutEffect(() => {
     const el = logRef.current;
     if (!el) return;
-    el.scrollTop = el.scrollHeight;
-    const keepPinned = () => { if (pinnedRef.current) el.scrollTop = el.scrollHeight; };
-    el.addEventListener('load', keepPinned, true);
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(keepPinned) : null;
+    placeOnOpen();
+    // Images and late layout: keep the open position (or the bottom) until the student scrolls.
+    const keep = () => {
+      if (!userScrolledRef.current) placeOnOpen();
+      else if (pinnedRef.current) el.scrollTop = el.scrollHeight;
+    };
+    const markUser = () => { userScrolledRef.current = true; };
+    el.addEventListener('load', keep, true);
+    el.addEventListener('wheel', markUser, { passive: true });
+    el.addEventListener('touchstart', markUser, { passive: true });
+    el.addEventListener('pointerdown', markUser);
+    el.addEventListener('keydown', markUser);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(keep) : null;
     ro?.observe(el);
+    if (el.firstElementChild) ro?.observe(el.firstElementChild);
     return () => {
-      el.removeEventListener('load', keepPinned, true);
+      el.removeEventListener('load', keep, true);
+      el.removeEventListener('wheel', markUser);
+      el.removeEventListener('touchstart', markUser);
+      el.removeEventListener('pointerdown', markUser);
+      el.removeEventListener('keydown', markUser);
       ro?.disconnect();
     };
-  }, []);
+  }, [placeOnOpen]);
 
   useLayoutEffect(() => {
     const el = logRef.current;
@@ -663,9 +710,10 @@ function ThreadView({
     const delta = count - lastCountRef.current;
     lastCountRef.current = count;
     if (!el) return;
-    if (pinnedRef.current) el.scrollTop = el.scrollHeight;
+    if (!userScrolledRef.current) placeOnOpen();
+    else if (pinnedRef.current) el.scrollTop = el.scrollHeight;
     else if (delta > 0) setNewCount((n) => n + delta);
-  }, [resolvedThread.messages.length, sending]);
+  }, [resolvedThread.messages.length, sending, placeOnOpen]);
 
   const onLogScroll = () => {
     const el = logRef.current;
@@ -820,8 +868,9 @@ function ThreadView({
 
   const log = (
     <div className="relative min-h-0 flex-1">
-      <div ref={logRef} onScroll={onLogScroll} className="h-full overflow-y-auto px-3 pb-4 pt-2 @min-[640px]:px-5" role="log" aria-live="polite">
-        <div className="mx-auto flex max-w-[860px] flex-col">
+      <div ref={logRef} onScroll={onLogScroll} className="h-full overflow-y-auto px-3 pb-4 [--bl-day-h:2.25rem] @min-[640px]:px-5" role="log" aria-live="polite" data-bl-thread-log>
+        {/* Top padding inside the column, not on the scroller: the sticky day band must reach the very top. */}
+        <div className="mx-auto flex max-w-[860px] flex-col pt-2">
           {items.map((item) => {
             if (item.type === 'day') return <DaySeparator key={item.key} date={item.date} />;
             const first = item.messages[0].message;
@@ -859,19 +908,19 @@ function ThreadView({
             const time = item.date ? clockTime(item.date) : first.timestamp;
             if (item.own) {
               return (
-                <div key={item.key} className="mt-3 flex flex-col items-end gap-[3px]">
-                  <span className="px-2 text-sm tabular-nums text-muted-foreground">{time}</span>
+                <div key={item.key} data-bl-msg-group className="mt-3 flex flex-col items-end gap-[3px]">
+                  <span data-bl-msg-head className={cn(STICKY_HEAD, 'justify-end tabular-nums')}>{time}</span>
                   {bubbles}
                 </div>
               );
             }
             return (
-              <div key={item.key} className="mt-3 flex items-end gap-2">
+              <div key={item.key} data-bl-msg-group className="mt-3 flex items-end gap-2">
                 <div className="mb-0.5 w-8 shrink-0">
                   <ChatAvatar name={senderName} lectioName={first.senderName} contextCardId={first.senderContextCardId} schoolId={schoolId} studentsMap={studentsMap} size={30} />
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col items-start gap-[3px]">
-                  <span className="flex items-baseline gap-1.5 px-2 text-sm text-muted-foreground">
+                  <span data-bl-msg-head className={STICKY_HEAD}>
                     {multiParty && (scheduleUrl ? (
                       <a href={scheduleUrl} className="font-semibold text-foreground/80 no-underline hover:text-primary" title={t('beskeder.thread.viewSchedule', { name: shortName(senderName) })}>
                         {shortName(senderName)}
@@ -994,7 +1043,7 @@ function ThreadView({
                   data-bl-send
                   className={cn(
                     'ml-auto inline-flex size-9 shrink-0 items-center justify-center rounded-full transition-[background-color,color,transform] duration-150 active:scale-95 @min-[640px]:ml-1',
-                    canSend ? 'bg-primary text-primary-foreground hover:opacity-90' : 'bg-muted text-muted-foreground',
+                    canSend ? 'bg-primary-solid text-primary-foreground hover:opacity-90' : 'bg-muted text-muted-foreground',
                   )}
                 >
                   {sending ? <Loader2 size={16} className="animate-spin" /> : <SendHorizontal size={16} />}

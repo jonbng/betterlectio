@@ -28,7 +28,10 @@ interface BBCodeToolbarPropsEditor {
   onFormat?: () => void;
 }
 
-type BBCodeToolbarProps = BBCodeToolbarPropsTextarea | BBCodeToolbarPropsEditor;
+type BBCodeToolbarProps = (BBCodeToolbarPropsTextarea | BBCodeToolbarPropsEditor) & {
+  /** Embedded in a bordered editor: a flush strip with a divider instead of its own box. */
+  embedded?: boolean;
+};
 
 // ── Textarea mode helpers (legacy) ────────────────────────────────────
 
@@ -199,7 +202,7 @@ function LinkPopover({ onInsert, onCancel, anchorRef }: LinkPopoverProps) {
         </button>
         <button
           type="button"
-          className="inline-flex h-8 items-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
+          className="inline-flex h-8 items-center rounded-md bg-primary-solid px-3 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
           onClick={handleSubmit}
         >
           Indsæt
@@ -378,7 +381,11 @@ export function BBCodeToolbar(props: BBCodeToolbarProps) {
 
   return (
     <div
-      className="flex flex-wrap items-center gap-1 rounded-lg border border-border bg-card p-1"
+      data-bl-editor-toolbar
+      className={cn(
+        'flex flex-wrap items-center gap-1',
+        props.embedded ? 'border-b border-border px-1.5 py-1' : 'rounded-lg border border-border bg-card p-1',
+      )}
       role="toolbar"
       aria-label="Tekstformatering"
     >

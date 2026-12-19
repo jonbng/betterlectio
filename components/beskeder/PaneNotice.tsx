@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
-import { AlertCircle, CheckCircle2, ExternalLink, Info, Loader2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, ExternalLink, Info, Loader2, LogIn, RefreshCw } from 'lucide-react';
+import { useTranslation } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { keyEventRoot } from '@/lib/key-events';
 
@@ -58,7 +59,7 @@ export function PaneNotice({
               className={cn(
                 'inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-base font-medium transition-[background-color,opacity] disabled:opacity-60',
                 action.primary
-                  ? 'bg-primary text-primary-foreground hover:opacity-90'
+                  ? 'bg-primary-solid text-primary-foreground hover:opacity-90'
                   : 'border border-current/25 bg-card/60 text-foreground hover:bg-card',
               )}
             >
@@ -120,7 +121,7 @@ export function ConfirmDialog({
             onClick={onConfirm}
             className={cn(
               'h-10 rounded-lg px-4 text-base font-semibold transition-opacity hover:opacity-90',
-              danger ? 'bg-destructive text-white' : 'bg-primary text-primary-foreground',
+              danger ? 'bg-destructive text-white' : 'bg-primary-solid text-primary-foreground',
             )}
           >
             {confirmLabel}
@@ -129,4 +130,94 @@ export function ConfirmDialog({
       </div>
     </div>
   );
+}
+
+export interface PaneStateAction {
+  label: string;
+  onClick: () => void;
+  primary?: boolean;
+  icon?: ComponentChildren;
+  external?: boolean;
+  /** Extra hook for tests (e.g. "log-in"). */
+  id?: string;
+}
+
+/**
+ * The one centred state block of every Beskeder pane (empty folder, failed
+ * load, logged out): icon, a heading without a period, one line of help and
+ * at most a primary and a quiet secondary action. List, thread and compose
+ * all use it, so the same situation looks the same everywhere.
+ */
+export function PaneState({ icon, title, body, actions, state, className }: {
+  icon: ComponentChildren;
+  title: string;
+  body?: string;
+  actions?: PaneStateAction[];
+  /** data-bl-pane-state: "empty" | "error" | "session" | … */
+  state?: string;
+  className?: string;
+}) {
+  return (
+    <div className={cn('flex flex-col items-center px-6 py-14 text-center', className)} data-bl-pane-state={state} role={state === 'error' || state === 'session' ? 'alert' : undefined}>
+      <span className="mb-3 inline-flex size-14 items-center justify-center rounded-full bg-muted text-muted-foreground">{icon}</span>
+      <p className="text-lg font-semibold text-foreground">{title}</p>
+      {body && <p className="mt-1 max-w-72 text-base text-muted-foreground">{body}</p>}
+      {actions && actions.length > 0 && (
+        <div className="mt-4 flex flex-wrap justify-center gap-2">
+          {actions.map((action) => (
+            <button
+              key={action.label}
+              type="button"
+              onClick={action.onClick}
+              data-bl-state-action={action.primary ? 'primary' : 'secondary'}
+              data-bl-log-in={action.id === 'log-in' ? '' : undefined}
+              className={cn(
+                'inline-flex h-10 items-center gap-1.5 rounded-lg px-3.5 text-lg transition-[background-color,opacity]',
+                action.primary
+                  ? 'bg-primary-solid font-semibold text-primary-foreground hover:opacity-90'
+                  : 'font-medium text-muted-foreground hover:bg-muted hover:text-foreground',
+              )}
+            >
+              {action.icon}
+              {action.label}
+              {action.external && <ExternalLink size={14} />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Lectio answered with its login page. Same block in the list, a thread and
+ * compose: "Log ind igen" (one plain GET of the state on screen) plus the
+ * matching way into Lectio itself. Never "Prøv igen": that cannot help.
+ */
+export function SessionLostState({ body, onLogIn, onOpenInLectio, openLabel }: {
+  body: string;
+  onLogIn?: () => void;
+  onOpenInLectio?: () => void;
+  openLabel?: string;
+}) {
+  const { t } = useTranslation();
+  const actions: PaneStateAction[] = [];
+  if (onLogIn) actions.push({ label: t('beskeder.v3.logInAgain'), onClick: onLogIn, primary: true, icon: <LogIn size={15} />, id: 'log-in' });
+  if (onOpenInLectio) actions.push({ label: openLabel ?? t('beskeder.v3.openInLectio'), onClick: onOpenInLectio, external: true });
+  return <PaneState icon={<LogIn size={28} />} title={t('beskeder.v3.loggedOutTitle')} body={body} actions={actions} state="session" />;
+}
+
+/** A load that failed for any other reason: Prøv igen + the way into Lectio. */
+export function LoadErrorState({ title, body, onRetry, onOpenInLectio, openLabel }: {
+  title: string;
+  body: string;
+  onRetry?: () => void;
+  onOpenInLectio?: () => void;
+  openLabel?: string;
+}) {
+  const { t } = useTranslation();
+  const actions: PaneStateAction[] = [];
+  if (onRetry) actions.push({ label: t('beskeder.v3.retry'), onClick: onRetry, primary: true, icon: <RefreshCw size={14} /> });
+  if (onOpenInLectio) actions.push({ label: openLabel ?? t('beskeder.v3.openInLectio'), onClick: onOpenInLectio, external: true });
+  return <PaneState icon={<AlertCircle size={28} />} title={title} body={body} actions={actions} state="error" />;
 }

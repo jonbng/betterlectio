@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { chatPanes, RAIL_WIDTH } from './beskeder-layout';
+import { chatPanes, listPaneWidth, RAIL_WIDTH } from './beskeder-layout';
 
 describe('chatPanes', () => {
   test('600 px: one pane, back arrow in thread and compose', () => {
@@ -23,15 +23,22 @@ describe('chatPanes', () => {
 
   test('1100 px and 1400 px: rail + list + conversation', () => {
     assert.deepEqual(chatPanes(1100, 'thread'), { rail: true, list: true, main: true, folderMenu: false, backToList: false, listWidth: 380 });
-    assert.deepEqual(chatPanes(1400, 'list'), { rail: true, list: true, main: true, folderMenu: false, backToList: false, listWidth: 400 });
+    assert.deepEqual(chatPanes(1400, 'list'), { rail: true, list: true, main: true, folderMenu: false, backToList: false, listWidth: 440 });
   });
 
-  test('1440 px window (≈ 1152 px shell): the list keeps ≥ 380 px and the conversation ≥ 520 px', () => {
+  test('1440 px window (≈ 1152 px shell): rail 240, list 420, conversation ≥ 480 px', () => {
     const shell = 1440 - 256 - 32;
     const panes = chatPanes(shell, 'thread');
     assert.equal(panes.rail, true);
-    assert.ok((panes.listWidth ?? 0) >= 380);
-    assert.ok(shell - RAIL_WIDTH - (panes.listWidth ?? 0) >= 520);
+    assert.equal(RAIL_WIDTH, 240);
+    assert.equal(panes.listWidth, 420);
+    assert.ok(shell - RAIL_WIDTH - (panes.listWidth ?? 0) >= 480);
+  });
+
+  test('every rail width leaves the conversation ≥ 480 px', () => {
+    for (let width = 1100; width <= 1600; width += 10) {
+      assert.ok(width - RAIL_WIDTH - listPaneWidth(width) >= 480, `${width}`);
+    }
   });
 
   test('1000 px window (255 px app sidebar): one pane with "← Beskeder"; 1280 px: list + conversation', () => {

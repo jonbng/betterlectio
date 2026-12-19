@@ -201,7 +201,7 @@ export function WysiwygEditor({
         className,
       )}
     >
-      <BBCodeToolbar editorRef={editorRef} onFormat={() => syncBBCodeRef.current()} />
+      <BBCodeToolbar embedded editorRef={editorRef} onFormat={() => syncBBCodeRef.current()} />
       <div className="relative">
         {isEmpty && (
           <div className="pointer-events-none absolute left-3 top-2.5 text-base text-muted-foreground/70">

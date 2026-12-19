@@ -44,9 +44,18 @@ import { useSchoolStudents } from '@/lib/supabase/student-lookup';
 import { useTranslation } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { BackToListBar } from './ChatShell';
-import { PaneNotice, ConfirmDialog, type NoticeAction } from './PaneNotice';
+import { PaneNotice, ConfirmDialog, LoadErrorState, SessionLostState, type NoticeAction } from './PaneNotice';
 import { RecipientField, type RecipientChip } from './RecipientField';
 import { AttachButton, AttachmentTray, DropOverlay, useAttachmentQueue, useFileDrop, type UploadOutcome } from './AttachmentTray';
+
+/**
+ * Compose footer in a narrow pane: Skabeloner and Vedhæft show only their
+ * icon (with a hover/focus label) so Gem kladde and Send stay on one row.
+ * The footer itself is the (named) container: a container on the pane root
+ * would also answer the pane's unnamed `@min-[…]` queries.
+ */
+const NARROW_LABEL = 'hidden @min-[600px]/compose:inline';
+const NARROW_TIP = '@min-[600px]/compose:hidden';
 
 /** More resolved people than this (or any Hold/Gruppe) asks before sending. */
 const LARGE_AUDIENCE = 30;
@@ -82,21 +91,11 @@ export function ComposePane(props: ComposePaneProps) {
           <div className="flex flex-1 items-center justify-center gap-2 text-lg text-muted-foreground" aria-busy="true">
             <Loader2 size={18} className="animate-spin" /> {t('beskeder.v3.loading')}
           </div>
+        ) : error === 'session' ? (
+          // Compose never loaded, so nothing was typed: no "din tekst er gemt".
+          <SessionLostState body={t('beskeder.v3.loggedOutComposeBody')} onLogIn={onLogIn} onOpenInLectio={onOpenInLectio} openLabel={t('beskeder.v3.writeInLectio')} />
         ) : (
-          <div className="p-4">
-            <PaneNotice
-              tone="error"
-              actions={[
-                error === 'session' && onLogIn
-                  ? { label: t('beskeder.v3.logInAgain'), onClick: onLogIn, primary: true }
-                  : { label: t('beskeder.v3.retry'), onClick: onRetry, primary: true },
-                { label: t('beskeder.v3.writeInLectio'), onClick: onOpenInLectio, external: true },
-              ]}
-            >
-              {/* Compose never loaded, so nothing was typed: no "din tekst er gemt". */}
-              {error === 'session' ? t('beskeder.v3.loggedOut') : t('beskeder.v3.composeError')}
-            </PaneNotice>
-          </div>
+          <LoadErrorState title={t('beskeder.v3.composeErrorTitle')} body={t('beskeder.v3.listErrorBody')} onRetry={onRetry} onOpenInLectio={onOpenInLectio} openLabel={t('beskeder.v3.writeInLectio')} />
         )}
       </div>
     );
@@ -567,7 +566,7 @@ function ComposeView({
 
           <AttachmentTray attached={view.attachments} queue={queue} onRemoveAttached={removeAttached} removingNames={removingFiles} />
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-4">
+          <div className="@container/compose flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-4" data-bl-compose-footer>
             <div className="inline-flex items-center gap-2">
               <TemplatesMenu
                 placement="up"
@@ -576,9 +575,11 @@ function ComposeView({
                 getSubject={() => subjectRef.current}
                 onInsert={insertTemplate}
                 disabled={sending}
-                className="[&>button]:size-11 [&>button]:rounded-md [&>button]:border [&>button]:border-input"
+                variant="labeled"
+                labelClassName={NARROW_LABEL}
+                tipClassName={NARROW_TIP}
               />
-              {canAttach && <AttachButton onFiles={queue.add} disabled={sending} />}
+              {canAttach && <AttachButton onFiles={queue.add} disabled={sending} labelClassName={NARROW_LABEL} tipClassName={NARROW_TIP} />}
             </div>
             <div className="inline-flex items-center gap-2">
               <button
@@ -590,7 +591,7 @@ function ComposeView({
                 <FileText size={16} /> {t('beskeder.v3.saveDraft')}
               </button>
               {sendKilled ? (
-                <button type="button" onClick={onOpenInLectio} title={t('beskeder.v3.sendKilled')} className="inline-flex h-11 items-center gap-2 rounded-md bg-primary px-4 text-base font-medium text-primary-foreground hover:opacity-90">
+                <button type="button" onClick={onOpenInLectio} title={t('beskeder.v3.sendKilled')} className="inline-flex h-11 items-center gap-2 rounded-md bg-primary-solid px-4 text-base font-medium text-primary-foreground hover:opacity-90">
                   {t('beskeder.v3.writeInLectio')} <ExternalLink size={16} />
                 </button>
               ) : (
@@ -602,7 +603,7 @@ function ComposeView({
                   title={t('beskeder.v3.sendShortcut', { mod: MOD })}
                   data-bl-send
                   className={cn(
-                    'inline-flex h-11 items-center gap-2 rounded-md border-0 bg-primary px-4 text-base font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50',
+                    'inline-flex h-11 items-center gap-2 rounded-md border-0 bg-primary-solid px-4 text-base font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50',
                     !ready && 'opacity-60',
                   )}
                 >
