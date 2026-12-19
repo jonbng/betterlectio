@@ -1905,6 +1905,41 @@ export const da = {
     writeToUs: 'Skriv til os',
     privateNote: 'Beskederne er private mellem dig og BetterLectio.',
   },
+  navShell: {
+    search: 'Søg…',
+    searchAria: 'Søg i BetterLectio ({shortcut})',
+    searchTooltip: 'Søg efter sider, personer, opgaver og beskeder',
+    skipToContent: 'Spring til indhold',
+    studiekort: 'Studiekort',
+    help: 'Hjælp',
+    contactLectio: 'Kontakt Lectio',
+    helpFeedback: 'Hjælp & feedback',
+    settings: 'Indstillinger',
+    expandMenu: 'Fold menuen ud',
+    collapseMenu: 'Fold menuen sammen',
+    palette: {
+      actions: 'Handlinger',
+      recent: 'Senest besøgt',
+      openHint: '{shortcut} åbner søgningen',
+    },
+    settingsRows: {
+      keyboardShortcutsLabel: 'Tastaturgenveje',
+      keyboardShortcutsDescription: 'Brug tasterne 1–9 til at skifte side og piletasterne til at skifte uge. {shortcut} virker altid.',
+      keyboardShortcutsSearchDescription: 'Brug tasterne 1–9 til at skifte side og piletasterne til at skifte uge. ⌘K / Ctrl K virker altid.',
+      showFeedbackButtonLabel: 'Vis feedback-knap',
+      showFeedbackButtonDescription: 'Du kan altid give feedback fra menuen under dit navn.',
+    },
+    feedback: {
+      addImage: 'Tilføj billede (max 3)',
+      imagesFull: 'Du har vedhæftet 3 billeder',
+      tooManyImages: 'Du kan højst vedhæfte 3 billeder.',
+      removeImage: 'Fjern billede {n}',
+      imageAlt: 'Vedhæftet billede {n}',
+      pasteHint: 'Du kan også indsætte et billede med {shortcut}.',
+      someImagesFailed: 'Beskeden er gemt, men {n} af billederne kunne ikke vedhæftes.',
+      sendHint: '{shortcut} sender',
+    },
+  },
 } as const;
 
 /**
