@@ -15,12 +15,21 @@
 //   have the same number of lines"),
 // - has no empty title, group title or item, and an ISO yyyy-mm-dd date.
 //
+// It also warns, without failing, when the newest entry is dated more than
+// STALE_NOTES_DAYS before the newest commit that touched components/: the
+// notes were probably written before the last UI work landed and may not
+// describe what ships (the first 0.0.51 notes predated the rebuilt Beskeder
+// and most of the release). In a shallow clone (CI's default checkout) the
+// history is not there, so the warning is skipped with a notice.
+// BL_COMPONENTS_LAST_CHANGED=yyyy-mm-dd overrides the git lookup (tests).
+//
 // Usage:
 //   node tools/check-student-changelog.mjs <version> [path/to/changelog.ts]
 //
 // lib/changelog.ts is TypeScript; it is transpiled in memory with the
 // project's own `typescript` package (a devDependency, so run after
 // `bun install`) and imported as a module. Nothing is written to disk.
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
@@ -30,6 +39,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_CHANGELOG = join(ROOT, 'lib/changelog.ts');
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** Days the newest entry may trail the newest components/ commit before we warn. */
+export const STALE_NOTES_DAYS = 3;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Load the CHANGELOG array from a changelog.ts file. */
 export async function loadChangelog(path = DEFAULT_CHANGELOG) {
@@ -114,6 +126,86 @@ export function checkStudentChangelog(changelog, version) {
   return problems;
 }
 
+/** `"0.0.9"` → `[0, 0, 9]`, or null. */
+function versionParts(version) {
+  return VERSION_RE.test(String(version ?? '')) ? String(version).split('.').map(Number) : null;
+}
+
+/** Numeric compare of two dotted versions; unparseable sorts first. */
+function compareVersions(a, b) {
+  const pa = versionParts(a);
+  const pb = versionParts(b);
+  if (!pa || !pb) return (pa ? 1 : 0) - (pb ? 1 : 0);
+  for (let i = 0; i < pa.length; i++) if (pa[i] !== pb[i]) return pa[i] - pb[i];
+  return 0;
+}
+
+/** The entry with the highest version (the list is meant to be newest first, but do not rely on it). */
+export function newestEntry(changelog) {
+  let best = null;
+  for (const entry of changelog) {
+    if (!versionParts(entry?.version)) continue;
+    if (!best || compareVersions(entry.version, best.version) > 0) best = entry;
+  }
+  return best;
+}
+
+/** Whole days from `from` to `to` (both yyyy-mm-dd, read as UTC); null if either is not a real date. */
+function daysBetween(from, to) {
+  if (!DATE_RE.test(String(from ?? '')) || !DATE_RE.test(String(to ?? ''))) return null;
+  const a = Date.parse(`${from}T00:00:00Z`);
+  const b = Date.parse(`${to}T00:00:00Z`);
+  if (Number.isNaN(a) || Number.isNaN(b)) return null;
+  return Math.round((b - a) / DAY_MS);
+}
+
+/**
+ * Non-blocking freshness check: a warning when the newest entry is dated more
+ * than `maxLagDays` before `componentsChangedOn` (the newest components/
+ * commit, yyyy-mm-dd). Unknown dates give no warning.
+ */
+export function staleNotesWarnings(changelog, componentsChangedOn, maxLagDays = STALE_NOTES_DAYS) {
+  const entry = newestEntry(changelog);
+  if (!entry || !componentsChangedOn) return [];
+  const lag = daysBetween(entry.date, componentsChangedOn);
+  if (lag === null || lag <= maxLagDays) return [];
+  return [
+    `The ${entry.version} notes are dated ${entry.date}, but components/ last changed on ${componentsChangedOn} ` +
+      `(${lag} days later). Check that "Hvad er nyt" still describes what ships ` +
+      `(git log --oneline --since=${entry.date} -- components/), then update the entry and its date.`,
+  ];
+}
+
+/**
+ * Date (yyyy-mm-dd) of the newest commit touching components/, from git.
+ * Returns `{ date }` or `{ date: null, reason }`; never throws.
+ */
+export function componentsLastChanged({ env = process.env, cwd = ROOT, git = defaultGit } = {}) {
+  const override = env.BL_COMPONENTS_LAST_CHANGED;
+  if (override !== undefined) {
+    return DATE_RE.test(override) ? { date: override } : { date: null, reason: `BL_COMPONENTS_LAST_CHANGED="${override}" is not yyyy-mm-dd` };
+  }
+  try {
+    if (git(['rev-parse', '--is-shallow-repository'], cwd).trim() === 'true') {
+      return { date: null, reason: 'shallow clone, no history to compare with' };
+    }
+    // Committer dates of the last few commits; take the newest, since merges
+    // and rebases do not always come out in date order.
+    const dates = git(['log', '-n', '20', '--format=%cs', '--', 'components/'], cwd)
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => DATE_RE.test(line))
+      .sort();
+    return dates.length ? { date: dates[dates.length - 1] } : { date: null, reason: 'no commits touch components/' };
+  } catch {
+    return { date: null, reason: 'git is not available here' };
+  }
+}
+
+function defaultGit(args, cwd) {
+  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+}
+
 async function main(argv) {
   const [version, path] = argv;
   if (!version) {
@@ -129,6 +221,14 @@ async function main(argv) {
   }
   const entry = changelog.find((e) => e.version === version);
   console.log(`Student changelog for ${version}: ${itemCount(entry.da)} items in da and en.`);
+
+  // Warnings only: a stale-looking entry never blocks a release.
+  const changed = componentsLastChanged();
+  if (changed.date) {
+    for (const warning of staleNotesWarnings(changelog, changed.date)) console.error(`::warning file=lib/changelog.ts::${warning}`);
+  } else {
+    console.log(`Skipped the notes freshness check: ${changed.reason}.`);
+  }
   return 0;
 }
 
