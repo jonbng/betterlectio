@@ -154,6 +154,28 @@ describe('spørgeskemaer on the lesson page', () => {
     );
   });
 
+  test('teacher prose around the link never sets a state', () => {
+    const doc = lessonPage(
+      `<li><div class="ls-homework-toc"><a href="/lectio/94/spoergeskema/spoergeskema_besvar.aspx?id=11">Evaluering</a> – skal være besvaret inden fredag</div></li>
+       <li><div class="ls-homework-toc"><a href="/lectio/94/spoergeskema/spoergeskema_besvar.aspx?id=12">Spørgeskema om det afsluttede forløb</a></div></li>`,
+      `<h1 class="ls-paper-section-heading">Lektier</h1>
+       <article><h2>Evaluering af forløbet</h2>
+         <p>Nu hvor forløbet er afsluttet, vil jeg gerne høre jeres mening.</p>
+         <p><a href="/lectio/94/spoergeskema/spoergeskema_besvar.aspx?id=5">Besvar</a></p>
+         <p>Det skal være besvaret inden fredag.</p>
+       </article>
+       <article><h2>Afstemning</h2>
+         <p>Afstemningen er lukket for jer, der har været på ekskursion.</p>
+         <ul><li><a href="/lectio/94/spoergeskema/spoergeskema_besvar.aspx?id=6">Afstemning</a> (besvaret)</li></ul>
+       </article>`,
+    );
+    const list = parseActivityQuestionnaires(doc, BASE_URL);
+    assert.deepEqual(
+      list.map((q) => [q.id, q.action, q.state]),
+      [['11', 'answer', null], ['12', 'answer', null], ['5', 'answer', null], ['6', 'answer', null]],
+    );
+  });
+
   test('ignores the menu link, links without a numeric id, other hosts and links outside the lesson content', () => {
     const doc = lessonPage(
       `<li><div class="ls-homework-toc"><a href="/lectio/94/spoergeskema/spoergeskema_rapport.aspx">Spørgeskema</a></div></li>

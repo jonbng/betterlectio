@@ -95,7 +95,10 @@ export interface ActivityQuestionnaire {
   action: "answer" | "view" | "results";
   /** A separate results link when Lectio shows one next to the form link. */
   resultsUrl: string | null;
-  /** Only set when Lectio's own text says so. */
+  /**
+   * Only set from a bare status label right next to the link in its own side-list
+   * item, never from article or teacher text. Null whenever unsure.
+   */
   state: "answered" | "closed" | null;
 }
 
@@ -790,13 +793,36 @@ function questionnaireTitle(anchor: HTMLAnchorElement): string {
   return "";
 }
 
+/**
+ * A status label written right after the link inside its own side-list item,
+ * e.g. `<a>Titel</a> (besvaret)`. The whole trailing text must be the label and
+ * nothing else, so a title or teacher sentence that merely contains "besvaret"
+ * or "afsluttet" never counts. Links inside a lektie/øvrigt indhold article or
+ * a table are never read: that text is the teacher's own and Lectio puts no
+ * status there. No captured lesson shows a status yet, so this stays null in
+ * practice until a real capture proves Lectio's markup.
+ */
+const QUESTIONNAIRE_STATE_LABEL =
+  /^[\s([\-–—:·]*(ikke besvaret|ubesvaret|besvaret|indsendt|lukket|udløbet)[\s)\].]*$/i;
+
 function questionnaireState(anchor: HTMLAnchorElement): ActivityQuestionnaire["state"] {
-  const scope = anchor.closest("li, tr, article, .ls-homework-toc") || anchor;
-  const text = textOf(scope).toLowerCase();
-  if (/\bikke besvaret\b|\bubesvaret\b/.test(text)) return null;
-  if (/\bbesvaret\b|\bindsendt\b/.test(text)) return "answered";
-  if (/\blukket\b|\bafsluttet\b|\budløbet\b/.test(text)) return "closed";
-  return null;
+  if (anchor.closest("article, tr, table")) return null;
+  if (!anchor.closest(".ls-homework-toc, li")) return null;
+
+  let trailing = "";
+  for (let node = anchor.nextSibling; node; node = node.nextSibling) {
+    if (node.nodeType === 1) {
+      const el = node as Element;
+      // Stop at the next link or block: that is another item, not this link's label.
+      if (el.matches("a, br, div, p, ul, ol, li") || el.querySelector("a")) break;
+    }
+    trailing += node.textContent || "";
+  }
+
+  const label = trailing.replace(/\s+/g, " ").trim().toLowerCase().match(QUESTIONNAIRE_STATE_LABEL)?.[1];
+  if (!label || label === "ikke besvaret" || label === "ubesvaret") return null;
+  if (label === "besvaret" || label === "indsendt") return "answered";
+  return "closed";
 }
 
 /**
