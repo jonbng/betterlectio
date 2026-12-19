@@ -8,7 +8,7 @@
 //
 // Scenarios: new-message, folder, parent-folder, deeplink, layout, send,
 // send-reload, send-timeout, reply, mutated, native-flow, states, polish,
-// narrow, bulk, thread-switch, dark.
+// narrow, bulk, thread-switch, dark, open-scroll.
 //
 // Fixtures are private real Lectio HTML and are never committed. Point the
 // harness at them with env vars (defaults are the owner's local paths):
@@ -1124,6 +1124,174 @@ scenarios.dark = async () => {
     }
     await page.screenshot({ path: join(OUT, 'dark-thread-1440.png') });
     check('dark: zero Send POSTs', mock.sendPosts().length === 0);
+  });
+};
+
+/**
+ * A thread built from the thread fixture with these messages instead of its
+ * own (same markup, sender/time/title/body swapped in, row ids renumbered).
+ */
+function threadWith(messages) {
+  const html = fx.thread;
+  const first = html.indexOf('id="GridRowMessage"');
+  const start = html.lastIndexOf('<tr', first);
+  let last = first;
+  for (let i = html.indexOf('id="GridRowMessage"', first + 1); i > 0; i = html.indexOf('id="GridRowMessage"', i + 1)) {
+    // Only message rows (a sender line), not the reply/writing row.
+    if (html.slice(i, i + 400).includes('message-thread-message-sender')) last = i;
+  }
+  const end = html.indexOf('</tr>', last) + 5;
+  const template = html.slice(start, html.indexOf('</tr>', first) + 5);
+  const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const rows = messages.map((m, i) => template
+    .replace(/MessagesGV([$_])ctl02/g, (_, sep) => `MessagesGV${sep}ctl${String(2 + i).padStart(2, '0')}`)
+    .replace(/(<span data-lectioContextCard=')[^']*('>)[^<]*(<\/span>), [\d\- :]+/, `$1${m.card}$2${esc(m.sender)}$3, ${m.at}`)
+    .replace(/(class="message-thread-message-header">)[\s\S]*?(<\/div>)/, `$1${esc(m.title)}$2`)
+    .replace(/(class="message-thread-message-content">)[\s\S]*?(<\/div>)/, `$1${m.body.split('\n').map(esc).join('<br />')}$2`)).join('');
+  return html.slice(0, start) + rows + html.slice(end);
+}
+
+const TEACHER = { card: 'T90010', sender: 'Karen Testesen (KT)' };
+const STUDENT = { card: 'S90001', sender: 'Anna Bang-Olsen (2y 04)' };
+const LONG_ANNOUNCEMENT = [
+  'Kære alle elever på 2. og 3. år',
+  '',
+  'Her kommer praktisk information om terminsprøverne i januar. Læs det hele igennem, også selvom du har været til prøver før, for der er et par ting, der er ændret siden sidst.',
+  '',
+  'Prøverne foregår i idrætshallen. Mød op senest 15 minutter før start, og husk studiekort. Telefoner afleveres ved indgangen og ligger i en mærket kasse, til du går igen.',
+  '',
+  'Til de skriftlige prøver må du have din egen computer med. Den skal være opdateret og opladet, og du skal kunne logge på skolens netværk. Tjek det gerne dagen før, så vi undgår kø om morgenen.',
+  '',
+  'Har du brug for ekstra tid eller andre særlige vilkår, så skal du skrive til din studievejleder senest fredag. Det gælder også, hvis du havde det sidste år.',
+  '',
+  'Sygdom på prøvedagen meldes til kontoret inden kl. 8. Du får så en ny dato for sygeprøven, som typisk ligger i ugen efter.',
+  '',
+  'Der er frugt og vand i pauserne, men tag gerne din egen madpakke med til de lange prøver.',
+  '',
+  'Spørgsmål kan stilles til mig eller til jeres kontaktlærer. Held og lykke med forberedelsen!',
+  '',
+  'Venlig hilsen',
+  'Karen',
+].join('\n');
+const PARAGRAPHS = (n, who) => Array.from({ length: n }, (_, i) => `${who} skriver afsnit ${i + 1}: lidt tekst, så beskeden fylder noget i tråden og ikke bare er en enkelt linje.`).join('\n\n');
+
+/** Where message `index`'s sender line and day line sit (px from the log's top edge). */
+async function logPosition(page, index) {
+  return page.evaluate((i) => {
+    const log = document.querySelector('[data-bl-thread-log]');
+    if (!log) return null;
+    const box = log.getBoundingClientRect();
+    const group = log.querySelector(`[data-bl-msg="${i}"]`)?.closest('[data-bl-msg-group]');
+    const head = group?.querySelector('[data-bl-msg-head]');
+    const prev = group?.previousElementSibling;
+    const rel = (el) => (el ? Math.round(el.getBoundingClientRect().top - box.top) : null);
+    return {
+      scrollTop: Math.round(log.scrollTop),
+      atMax: log.scrollHeight - log.clientHeight - log.scrollTop <= 1,
+      overflows: log.scrollHeight > log.clientHeight + 1,
+      head: rel(head),
+      day: prev?.hasAttribute('data-bl-day') ? rel(prev) : null,
+      jump: !!document.querySelector('[data-bl-thread-pane] [data-bl-jump-newest]'),
+    };
+  }, index);
+}
+
+/**
+ * Opening a thread lands on its first unread message / the top of its last
+ * message, and a long single announcement at its top (sender + time visible),
+ * not on "Venlig hilsen" at the bottom.
+ */
+scenarios['open-scroll'] = async () => {
+  const single = threadWith([{ ...TEACHER, at: '12-12-2026 09:14:00', title: 'Terminsprøver i januar', body: LONG_ANNOUNCEMENT }]);
+  const multi = threadWith([
+    { ...TEACHER, at: '10-12-2026 08:00:00', title: 'Ekskursion', body: PARAGRAPHS(4, 'Karen') },
+    { ...STUDENT, at: '10-12-2026 09:30:00', title: 'Re: Ekskursion', body: PARAGRAPHS(3, 'Anna') },
+    { ...TEACHER, at: '11-12-2026 10:00:00', title: 'Re: Ekskursion', body: PARAGRAPHS(5, 'Karen') },
+    { ...STUDENT, at: '11-12-2026 10:20:00', title: 'Re: Ekskursion', body: PARAGRAPHS(9, 'Anna') },
+  ]);
+  const serve = (mock, html) => mock.hooks.push(({ method, url, target, arg }) => {
+    if (method === 'GET' && url.searchParams.get('type') === 'visbesked') return { html };
+    if (method === 'POST' && target === '__Page' && /\$LB2\$_MC_\$_/.test(arg)) return { html };
+    return null;
+  });
+
+  for (const width of [1440, 1000]) {
+    await withPage(width, async (page, mock) => {
+      serve(mock, single);
+      await page.goto(`${BASE}?type=visbesked&id=${THREAD_ID}`);
+      await settle(page, 3000);
+      const pos = await logPosition(page, 0);
+      check(`open-scroll ${width}: single long message overflows the log`, !!pos?.overflows, JSON.stringify(pos));
+      check(`open-scroll ${width}: single long message opens at the top`, pos?.scrollTop === 0, JSON.stringify(pos));
+      check(`open-scroll ${width}: date and sender/time in view`, pos && pos.day !== null && pos.day >= 0 && pos.head !== null && pos.head > pos.day && pos.head < 120, JSON.stringify(pos));
+      check(`open-scroll ${width}: no "Nyeste" inside a single message`, pos && !pos.jump, JSON.stringify(pos));
+      check(`open-scroll ${width}: zero POSTs`, mock.posts().length === 0, describeRequests(mock.posts()));
+      await page.screenshot({ path: join(OUT, `open-scroll-single-${width}.png`) });
+    });
+  }
+
+  await withPage(1440, async (page, mock) => {
+    serve(mock, multi);
+    // Read (no marker, row flag unknown): the top of the last message.
+    await page.goto(`${BASE}?type=visbesked&id=${THREAD_ID}`);
+    await settle(page, 3000);
+    const read = await logPosition(page, 3);
+    // Same day as the message before: its sender line sits right under the stuck date band.
+    check('open-scroll: read thread opens at the top of the last message', read && !read.atMax && read.scrollTop > 0 && read.head !== null && read.head >= 0 && read.head < 80, JSON.stringify(read));
+    await page.screenshot({ path: join(OUT, 'open-scroll-multi-read.png') });
+
+    // Seen up to message 2 earlier: the first unread (message 3, a new day) opens with its day line on top.
+    const seeded = await page.evaluate(() => {
+      const key = Object.keys(localStorage).find((k) => k.startsWith('bl-beskeder-seen-v1:'));
+      if (!key) return null;
+      const store = JSON.parse(localStorage.getItem(key));
+      for (const id of Object.keys(store.threads)) store.threads[id] = { at: '2026-12-10T09:30:00', n: 1, t: 1 };
+      localStorage.setItem(key, JSON.stringify(store));
+      return key;
+    });
+    check('open-scroll: seen marker stored for the student', !!seeded, String(seeded));
+    if (!seeded) return;
+    await page.goto(`${BASE}?type=visbesked&id=${THREAD_ID}`);
+    await settle(page, 3000);
+    const unread = await logPosition(page, 2);
+    check('open-scroll: first unread opens with its day line at the top', unread && unread.day !== null && unread.day >= 0 && unread.day <= 12 && unread.head > unread.day, JSON.stringify(unread));
+    check('open-scroll: "Nyeste" shown while the newest message is out of view', !!unread?.jump, JSON.stringify(unread));
+    await page.screenshot({ path: join(OUT, 'open-scroll-multi-unread.png') });
+
+    // Reading on: the student scrolls, and later layout changes never pull the log back.
+    await page.mouse.move(1100, 400);
+    await page.mouse.wheel(0, 300);
+    await page.waitForTimeout(900);
+    const after = await logPosition(page, 2);
+    check('open-scroll: a wheel scroll is not undone', after && unread && after.scrollTop > unread.scrollTop + 100, `${unread?.scrollTop} → ${after?.scrollTop}`);
+
+    // A new message while reading further up: no jump, the pill counts it.
+    const extra = (n) => Array.from({ length: n }, (_, i) => ({ ...TEACHER, at: `11-12-2026 11:0${i}:00`, title: 'Re: Ekskursion', body: `Ny besked ${i + 1}` }));
+    const base = [
+      { ...TEACHER, at: '10-12-2026 08:00:00', title: 'Ekskursion', body: PARAGRAPHS(4, 'Karen') },
+      { ...STUDENT, at: '10-12-2026 09:30:00', title: 'Re: Ekskursion', body: PARAGRAPHS(3, 'Anna') },
+      { ...TEACHER, at: '11-12-2026 10:00:00', title: 'Re: Ekskursion', body: PARAGRAPHS(5, 'Karen') },
+      { ...STUDENT, at: '11-12-2026 10:20:00', title: 'Re: Ekskursion', body: PARAGRAPHS(9, 'Anna') },
+    ];
+    mock.hooks.unshift(({ method, url }) => (method === 'GET' && url.searchParams.get('type') === 'visbesked' ? { html: threadWith([...base, ...extra(1)]) } : null));
+    const refresh = () => page.locator('[data-bl-thread-pane] button[aria-label="Opdatér tråden"]:visible').first().click({ timeout: 3000 }).then(() => true).catch(() => false);
+    const refreshed = await refresh();
+    await page.waitForTimeout(1500);
+    const reading = await logPosition(page, 4);
+    const pillText = await page.locator('[data-bl-jump-newest]').first().textContent({ timeout: 1000 }).catch(() => '');
+    check('open-scroll: refresh with a new message ran', refreshed && mock.documentGets().some((r) => /visbesked/.test(r.url)), describeRequests(mock.documentGets()));
+    check('open-scroll: reading further up is not interrupted by a new message', reading && after && Math.abs(reading.scrollTop - after.scrollTop) <= 2, `${after?.scrollTop} → ${reading?.scrollTop}`);
+    check('open-scroll: the pill counts the new message', /1 ny besked/.test(pillText || ''), String(pillText));
+
+    // Jump to newest, then the next message keeps the log at the bottom.
+    await page.locator('[data-bl-jump-newest]').first().click({ timeout: 3000 }).catch(() => {});
+    await page.waitForTimeout(1200);
+    mock.hooks.unshift(({ method, url }) => (method === 'GET' && url.searchParams.get('type') === 'visbesked' ? { html: threadWith([...base, ...extra(2)]) } : null));
+    await refresh();
+    await page.waitForTimeout(1500);
+    const bottom = await logPosition(page, 5);
+    check('open-scroll: at the bottom, a new message sticks to the bottom', !!bottom?.atMax && !bottom.jump, JSON.stringify(bottom));
+    check('open-scroll: zero POSTs', mock.posts().length === 0, describeRequests(mock.posts()));
   });
 };
 
