@@ -52,6 +52,8 @@ const BehaviorSettingsSchema = z.object({
   /** Beta: swap allowlisted read-only pages in place instead of reloading. */
   instantNavigation: z.boolean().default(false),
   offlineCopy: z.boolean().default(true),
+  keyboardShortcuts: z.boolean().default(true),
+  showFeedbackButton: z.boolean().default(true),
 });
 
 const ForsideSettingsSchema = z.object({
@@ -153,7 +155,7 @@ const SHAPE: Record<string, string[]> = {
   visual: ['darkMode'],
   interface: ['language', 'navigationLayout'],
   schedule: ['todayHighlight', 'currentTimeIndicator', 'currentTimeLabel', 'countdownBar', 'subjectColors', 'endOfModuleEffect', 'countdownPercent', 'opgaveDeadlines', 'absence', 'dayNotes', 'freePeriods', 'nextDayLine', 'workload', 'hiddenHolds'],
-  behavior: ['messagesAutoRedirect', 'continueToLastSchool', 'disableSignature', 'analyticsOptOut', 'activityViewMode', 'opgaveViewMode', 'instantNavigation', 'offlineCopy'],
+  behavior: ['messagesAutoRedirect', 'continueToLastSchool', 'disableSignature', 'analyticsOptOut', 'activityViewMode', 'opgaveViewMode', 'instantNavigation', 'offlineCopy', 'keyboardShortcuts', 'showFeedbackButton'],
   forside: ['showAktuelInfo', 'cardLayout'],
   assignments: ['hiddenSubjectKeys'],
   data: ['starredPeople', 'recentSearches'],
