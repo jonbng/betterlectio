@@ -1,0 +1,38 @@
+{
+  "$comment": "Hosts the extension is expected to call. The run still aborts every one of these requests and counts them per host; only a host NOT listed here fails the run. consoleErrors: known benign console errors, each with the reason it is benign. `pattern` (and optional `url`) are case-insensitive regular expressions. Keep this list short: an entry hides a real signal.",
+  "foreignHosts": [
+    {
+      "host": "eu.i.posthog.com",
+      "reason": "Analytics from the background worker (manifest host permission). Aborted, never sent."
+    },
+    {
+      "host": "*.supabase.co",
+      "reason": "Supabase auth, remote config, settings sync (manifest host permission). Aborted, never sent."
+    },
+    {
+      "host": "fonts.googleapis.com",
+      "reason": "Geist font stylesheet injected by content.tsx (injectFont). Aborted."
+    },
+    {
+      "host": "fonts.gstatic.com",
+      "reason": "Geist font files (injectFont). Aborted."
+    }
+  ],
+  "consoleErrors": [
+    {
+      "pattern": "^Failed to load resource: net::ERR_BLOCKED_BY_CLIENT",
+      "url": "^https?://(?!www\\.lectio\\.dk/)",
+      "reason": "The harness aborts every non-Lectio request (blockedbyclient). Those requests are counted per host in the foreign column, so the browser's own load-error line adds nothing."
+    },
+    {
+      "pattern": "^Failed to load resource: the server responded with a status of 404",
+      "url": "^https://www\\.lectio\\.dk/",
+      "reason": "A Lectio page the corpus does not have (FindSkema, bd/userreservations, Elev_SPS …) is answered 404 by the harness. The run lists every one under 'uden fixture'; the browser's load-error line is the harness talking, not the extension."
+    },
+    {
+      "pattern": "^Failed to load resource: the server responded with a status of 403",
+      "url": "^https://www\\.lectio\\.dk/",
+      "reason": "The harness answers every Lectio write 403. The write itself is counted (POSTs column) and fails the run on its own; the browser's load-error line for that 403 would only count it twice."
+    }
+  ]
+}

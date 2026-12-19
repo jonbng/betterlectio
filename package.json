@@ -41,6 +41,7 @@
     "compile": "tsc --noEmit",
     "test": "bun test ./lib ./components ./tools",
     "check:manifest": "node tools/check-manifest-permissions.mjs",
+    "test:fixtures": "node tools/fixture-e2e/run.mjs",
     "test:admin-build-isolation": "node ./tools/verify-admin-build-isolation.mjs",
     "test:navigation": "bun run ./tools/test-lectio-navigation.mjs",
     "test:lokaler": "bun run ./tools/test-lokaler-occupancy.mjs",

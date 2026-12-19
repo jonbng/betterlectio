@@ -1,0 +1,23 @@
+{
+  "$comment": "Lectio GETs are answered from test-corpus/ (paths relative to it). Route keys are normalised: lowercase path, query sorted by key; a URL whose exact key is missing falls back to its path without the query. `pages` lists what the run opens: `route` picks the fixture, `url` is the address bar ({elevid} and {week} come from the fixture), `rendered` is the selector that proves the redesign drew the page. School 999 is the anonymizer's school id.",
+  "routes": {
+    "/lectio/999/forside.aspx": "fixtures/forside/24.092-real.html",
+    "/lectio/999/skemany.aspx": "fixtures/schedule-week/24.092-real-w51.html",
+    "/lectio/999/beskeder2.aspx": "fixtures/beskeder-list/24.092-real.html",
+    "/lectio/999/material_lektieoversigt.aspx": "fixtures/lektier/24.092-real.html",
+    "/lectio/999/opgaverelev.aspx": "fixtures/opgaver-list/24.092-real.html",
+    "/lectio/999/subnav/fravaerelev.aspx": "fixtures/fravaer-overview/24.092-real.html",
+    "/lectio/999/subnav/fravaerelev_fravaersaarsager.aspx": "fixtures/fravaer-aarsager/24.092-real.html",
+    "/lectio/999/grades/grade_report.aspx": "fixtures/grades-report/24.092-real.html"
+  },
+  "pages": [
+    { "page": "forside", "route": "/lectio/999/forside.aspx", "url": "/lectio/999/forside.aspx?elevid={elevid}", "rendered": "#il-forside-greeting" },
+    { "page": "schedule-week", "route": "/lectio/999/skemany.aspx", "url": "/lectio/999/SkemaNy.aspx?type=elev&elevid={elevid}&week={week}", "rendered": "#il-original-content .s2skemabrik .il-enhanced" },
+    { "page": "beskeder-list", "route": "/lectio/999/beskeder2.aspx", "url": "/lectio/999/beskeder2.aspx?type=&elevid={elevid}&mappeid=-70", "rendered": "#il-beskeder-page" },
+    { "page": "lektier", "route": "/lectio/999/material_lektieoversigt.aspx", "url": "/lectio/999/material_lektieoversigt.aspx?elevid={elevid}", "rendered": "#il-lektier-page" },
+    { "page": "opgaver-list", "route": "/lectio/999/opgaverelev.aspx", "url": "/lectio/999/OpgaverElev.aspx?elevid={elevid}", "rendered": "#il-opgaver-page" },
+    { "page": "fravaer-overview", "route": "/lectio/999/subnav/fravaerelev.aspx", "url": "/lectio/999/subnav/fravaerelev.aspx?elevid={elevid}", "rendered": "#il-fravaer-page:not(:has(.il-fravaer-initial-loading))" },
+    { "page": "fravaer-aarsager", "route": "/lectio/999/subnav/fravaerelev_fravaersaarsager.aspx", "url": "/lectio/999/subnav/fravaerelev_fravaersaarsager.aspx?elevid={elevid}", "rendered": "#il-fravaer-page:not(:has(.il-fravaer-initial-loading))" },
+    { "page": "grades-report", "route": "/lectio/999/grades/grade_report.aspx", "url": "/lectio/999/grades/grade_report.aspx?elevid={elevid}", "rendered": "#il-karakterer-page" }
+  ]
+}
