@@ -9,8 +9,10 @@ import {
   parseFravaerViewOptions,
   parseFravaerWeeks,
   postbackTargetOf,
+  periodFieldNames,
   prepareViewToggleFields,
   siblingFravaerUrl,
+  visPeriodeTargetOf,
 } from './fravaer-parse';
 
 function parse(html: string) {
@@ -246,7 +248,7 @@ describe('Oversigt view options', () => {
   });
 
   test('a checkbox toggle posts the box like Lectio does and keeps the period on screen', () => {
-    const base = () => ({
+    const base = (): Record<string, string> => ({
       [`${P}PeriodeVaegler$PeriodePicker$start$_date$tb`]: '12/11-2026',
       [`${P}PeriodeVaegler$PeriodePicker$end$_date$tb`]: '12/12-2026',
       [`${P}VisKunAktuelleCB`]: 'on',
@@ -272,6 +274,25 @@ describe('Oversigt view options', () => {
     const fields: Record<string, string> = { a: '1' };
     expect(prepareViewToggleFields(fields, 'alleUger', { checked: false, target: `${P}PrikOversigt$VisAlleBtn` }, true, { start: '', end: '' })).toBe(true);
     expect(fields).toEqual({ a: '1', __EVENTTARGET: `${P}PrikOversigt$VisAlleBtn`, __EVENTARGUMENT: '' });
+  });
+
+  test('the period "Vis" target is read from the page, outside the PeriodeVaegler wrapper', () => {
+    const doc = fixture('fixtures/fravaer-overview/24.092-real.html');
+    expect(visPeriodeTargetOf(doc)).toBe(`${P}VisPeriodeBtn`);
+    const dateFields = [
+      `${P}PeriodeVaegler$PeriodePicker$start$_date$tb`,
+      `${P}PeriodeVaegler$PeriodePicker$end$_date$tb`,
+    ];
+    expect(periodFieldNames(dateFields, visPeriodeTargetOf(doc))).toEqual({
+      startName: dateFields[0],
+      endName: dateFields[1],
+      visBtnName: `${P}VisPeriodeBtn`,
+    });
+    // Without the page at hand, the fallback derives the same name.
+    expect(periodFieldNames(dateFields).visBtnName).toBe(`${P}VisPeriodeBtn`);
+    // Older layout without the wrapper.
+    expect(periodFieldNames(['s$m$Content$Content$PeriodePicker$start$_date$tb']).visBtnName)
+      .toBe('s$m$Content$Content$VisPeriodeBtn');
   });
 
   test('nothing is sent when the option already has the wanted state', () => {

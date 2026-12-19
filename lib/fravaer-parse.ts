@@ -837,6 +837,8 @@ export async function fetchCombinedFravaerData(): Promise<FravaerPageData> {
 
 // Cache form fields from POST responses so subsequent period changes use fresh ViewState
 let cachedOversigtFields: Record<string, string> | null = null;
+// Postback target of the period picker's "Vis" link, read from the same page as the fields.
+let cachedVisPeriodeTarget: string | null = null;
 
 /**
  * Forget cached period-form fields. Instant navigation re-enters the page
@@ -845,6 +847,26 @@ let cachedOversigtFields: Record<string, string> | null = null;
  */
 export function resetFravaerFormCache(): void {
   cachedOversigtFields = null;
+  cachedVisPeriodeTarget = null;
+}
+
+/**
+ * The period picker's "Vis" control is a postback link, not a form field, so
+ * its target is read from its own `onclick` (it sits outside the
+ * `PeriodeVaegler` wrapper the date fields live in).
+ */
+export function visPeriodeTargetOf(root: Document | Element): string | null {
+  const el = root.querySelector('[id$="_VisPeriodeBtn"]');
+  if (!el) return null;
+  if (el.tagName.toLowerCase() === 'input') return el.getAttribute('name');
+  return postbackTargetOf(el);
+}
+
+/** Read the Oversigt form (fields + the period target) and remember the target. */
+function readOversigtForm(root: Document): Record<string, string> | null {
+  const fields = extractFormFields(root);
+  if (fields) cachedVisPeriodeTarget = visPeriodeTargetOf(root) ?? cachedVisPeriodeTarget;
+  return fields;
 }
 
 function extractFormFields(root: Document | Element): Record<string, string> | null {
@@ -879,14 +901,14 @@ function extractFormFields(root: Document | Element): Record<string, string> | n
 async function oversigtFormFields(oversigtUrl: string): Promise<Record<string, string> | null> {
   if (cachedOversigtFields) return { ...cachedOversigtFields };
   const isOversigt = /\/subnav\/fravaerelev\.aspx/i.test(window.location.pathname);
-  if (isOversigt) return extractFormFields(document);
+  if (isOversigt) return readOversigtForm(document);
   // We're on fraværsårsager — need to GET oversigt to obtain its form fields
   try {
     const resp = await lectioFetch(oversigtUrl, { credentials: 'include', lane: 'page' });
     if (resp.ok) {
       const html = await resp.text();
       const doc = new DOMParser().parseFromString(html, 'text/html');
-      if (!isLoginDocument(doc)) return extractFormFields(doc);
+      if (!isLoginDocument(doc)) return readOversigtForm(doc);
     }
   } catch { /* fall through */ }
   return null;
@@ -897,18 +919,21 @@ async function oversigtFormFields(oversigtUrl: string): Promise<Record<string, s
  * `ElevUpdatePanel`, which inserts `$ElevUpdatePanel$` between
  * `Content$Content` and the control names, so they are found by suffix.
  */
-function periodFieldNames(fieldNames: string[]): { startName: string; endName: string; visBtnName: string } {
+export function periodFieldNames(
+  fieldNames: string[],
+  visTarget: string | null = null,
+): { startName: string; endName: string; visBtnName: string } {
   const startName = fieldNames.find(n => n.endsWith('$PeriodePicker$start$_date$tb'))
     ?? 's$m$Content$Content$PeriodePicker$start$_date$tb';
   const endName = fieldNames.find(n => n.endsWith('$PeriodePicker$end$_date$tb'))
     ?? 's$m$Content$Content$PeriodePicker$end$_date$tb';
-  const visBtnName = fieldNames.find(n => n.endsWith('$VisPeriodeBtn'))
+  const visBtnName = visTarget
+    ?? fieldNames.find(n => n.endsWith('$VisPeriodeBtn'))
     ?? (() => {
-      // The submit button isn't always present in the extracted form fields
-      // (it's rendered as a postback link, not an <input>). Fall back to deriving
-      // it from another control's prefix.
+      // The "Vis" link isn't a form field. Derive it from the date fields'
+      // prefix; it sits next to the `PeriodeVaegler` wrapper, not inside it.
       const sample = fieldNames.find(n => /\$PeriodePicker\$/.test(n));
-      if (sample) return sample.replace(/\$PeriodePicker\$.*$/, '$VisPeriodeBtn');
+      if (sample) return sample.replace(/(?:\$PeriodeVaegler)?\$PeriodePicker\$.*$/, '$VisPeriodeBtn');
       return 's$m$Content$Content$VisPeriodeBtn';
     })();
   return { startName, endName, visBtnName };
@@ -955,7 +980,7 @@ async function postOversigt(
     const oversigtData = parseFravaerOverview(oversigtDoc);
 
     // Cache fresh form fields from POST response for subsequent postbacks
-    cachedOversigtFields = extractFormFields(oversigtDoc);
+    cachedOversigtFields = readOversigtForm(oversigtDoc);
 
     // Fetch fraværsårsager — this page has no period picker, so always returns all records.
     // Client-side filtering by period is done in the component.
@@ -1014,7 +1039,7 @@ export async function submitPeriodChange(
   end: string
 ): Promise<FravaerPageData | null> {
   const result = await postOversigt((fields) => {
-    const { startName, endName, visBtnName } = periodFieldNames(Object.keys(fields));
+    const { startName, endName, visBtnName } = periodFieldNames(Object.keys(fields), cachedVisPeriodeTarget);
     fields[startName] = start;
     fields[endName] = end;
     fields['__EVENTTARGET'] = visBtnName;
