@@ -1,0 +1,250 @@
+{
+  "page": "grades-report",
+  "fixture": "fixtures/grades-report/24.092-synthetic-multi-diploma.html",
+  "lectioVersion": "24.092",
+  "corrections": [],
+  "model": {
+    "columns": [
+      {
+        "key": "1.standpunkt",
+        "label": "1.standpunkt"
+      },
+      {
+        "key": "2.standpunkt",
+        "label": "2.standpunkt"
+      },
+      {
+        "key": "årskarakter",
+        "label": "Årskarakter"
+      },
+      {
+        "key": "eksamenskarakter",
+        "label": "Eksamens-/ årsprøvekarakter"
+      }
+    ],
+    "rows": [
+      {
+        "hold": "2g3g la",
+        "subject": "Latin C, Mundtlig",
+        "grades": {
+          "1.standpunkt": "7"
+        }
+      },
+      {
+        "hold": "2v En",
+        "subject": "Engelsk B, Skriftlig",
+        "grades": {
+          "1.standpunkt": "7"
+        }
+      },
+      {
+        "hold": "2v En",
+        "subject": "Engelsk B, Mundtlig",
+        "grades": {
+          "1.standpunkt": "12"
+        }
+      },
+      {
+        "hold": "2v fy",
+        "subject": "Fysik C, Mundtlig",
+        "grades": {
+          "1.standpunkt": "02"
+        }
+      },
+      {
+        "hold": "2v Ke",
+        "subject": "Kemi B, Skriftlig",
+        "grades": {
+          "1.standpunkt": "02"
+        }
+      },
+      {
+        "hold": "2v Ke",
+        "subject": "Kemi B, Mundtlig",
+        "grades": {
+          "1.standpunkt": "02"
+        }
+      },
+      {
+        "hold": "2v Ma",
+        "subject": "Matematik B, Skriftlig",
+        "grades": {
+          "1.standpunkt": "7"
+        }
+      },
+      {
+        "hold": "2v Ma",
+        "subject": "Matematik B, Mundtlig",
+        "grades": {
+          "1.standpunkt": "12"
+        }
+      }
+    ],
+    "notes": [
+      {
+        "hold": "2v fy",
+        "type": "1. standpunkt - mundtlig\nFysik C",
+        "grade": "02",
+        "dateInitials": "22/11-2026 13:03 - EL",
+        "note": "Av fuled ze gezo egefusiris i inisaza, fasu av si.a. kuma aporat vim bag mapapogopa bag sefupi. Uzokun afa sak."
+      },
+      {
+        "hold": "2g3g la",
+        "type": "1. standpunkt - mundtlig\nLatin C",
+        "grade": "7",
+        "dateInitials": "22/11-2026 09:32 - LO",
+        "note": "Av zal mifasutugu pir ripu. Mof nu uloz ru lafinu ugoruza nogin, ur av upi fitu tuf, dova av upi!"
+      },
+      {
+        "hold": "2v Ma",
+        "type": "1. standpunkt - skriftlig\nMatematik B",
+        "grade": "7",
+        "dateInitials": "18/11-2026 08:54 - UF",
+        "note": "Av ureme tedod pev rezo, son pir taberu zal ru imab bafope. Av uniz vozevup ki ek amuvi ripu rutidi ki isefinabol."
+      },
+      {
+        "hold": "2v Ma",
+        "type": "1. standpunkt - mundtlig\nMatematik B",
+        "grade": "12",
+        "dateInitials": "18/11-2026 08:54 - UF",
+        "note": "Bekifepuz fimobobomu"
+      }
+    ],
+    "remarks": [],
+    "diplomaTypes": [
+      {
+        "name": null,
+        "average": "Eksamensresultat ekskl. irube: &#160;&#160;&#160;&#160;0,5 (ubosata på bemelitag eksamenskarakterer)\nEksamensresultat inkl. evt. irube: 0,5 (ubosata på bemelitag eksamenskarakterer)",
+        "lines": [
+          {
+            "fag": "Billedkunst C",
+            "aarsVaegt": "1",
+            "aarsKarakter": "12",
+            "aarsECTS": "C",
+            "eksVaegt": "-",
+            "eksKarakter": "-",
+            "eksECTS": "-"
+          },
+          {
+            "fag": "Samfundsfag C",
+            "aarsVaegt": "1",
+            "aarsKarakter": "12",
+            "aarsECTS": "C",
+            "eksVaegt": "1",
+            "eksKarakter": "12",
+            "eksECTS": "C"
+          },
+          {
+            "fag": "Almen sprogforståelse, skr.",
+            "aarsVaegt": "0,25",
+            "aarsKarakter": "7",
+            "aarsECTS": "D",
+            "eksVaegt": "-",
+            "eksKarakter": "-",
+            "eksECTS": "-"
+          },
+          {
+            "fag": "Naturvidenskabeligt grundforløb",
+            "aarsVaegt": "0,25",
+            "aarsKarakter": "7",
+            "aarsECTS": "D",
+            "eksVaegt": "-",
+            "eksKarakter": "-",
+            "eksECTS": "-"
+          }
+        ]
+      },
+      {
+        "name": null,
+        "average": "Eksamensresultat ekskl. irube: &#160;&#160;&#160;&#160;7,3 (ubosata på bemelitag eksamenskarakterer)\nEksamensresultat inkl. evt. irube: 7,3 (ubosata på bemelitag eksamenskarakterer)",
+        "lines": [
+          {
+            "fag": "Billedkunst C",
+            "aarsVaegt": "1",
+            "aarsKarakter": "12",
+            "aarsECTS": "C",
+            "eksVaegt": "-",
+            "eksKarakter": "-",
+            "eksECTS": "-"
+          },
+          {
+            "fag": "Samfundsfag C",
+            "aarsVaegt": "1",
+            "aarsKarakter": "12",
+            "aarsECTS": "C",
+            "eksVaegt": "1",
+            "eksKarakter": "12",
+            "eksECTS": "C"
+          },
+          {
+            "fag": "Almen sprogforståelse, skr.",
+            "aarsVaegt": "0,25",
+            "aarsKarakter": "7",
+            "aarsECTS": "D",
+            "eksVaegt": "-",
+            "eksKarakter": "-",
+            "eksECTS": "-"
+          }
+        ]
+      }
+    ],
+    "protocolLines": [
+      {
+        "termin": "Vinter 2025/26",
+        "type": "Intern prøve",
+        "medtaeller": "Ja",
+        "xprsFag": "8068- Naturvidenskabeligt grundforløb",
+        "evalueringsform": "Mundtlig",
+        "hold": "2025 1g6 nv",
+        "vaegt": "0,25",
+        "karakter": "7",
+        "skala": "12-trinsskala"
+      },
+      {
+        "termin": "Vinter 2025/26",
+        "type": "Intern prøve",
+        "medtaeller": "Ja",
+        "xprsFag": "5731- Almen sprogforståelse",
+        "evalueringsform": "Skriftlig",
+        "hold": "2025 1g6 ap la",
+        "vaegt": "0,25",
+        "karakter": "7",
+        "skala": "12-trinsskala"
+      },
+      {
+        "termin": "Sommer 2026",
+        "type": "Afsl. Standpkt.",
+        "medtaeller": "Ja",
+        "xprsFag": "7932C Billedkunst",
+        "evalueringsform": "Mundtlig",
+        "hold": "2025 1v bk 1",
+        "vaegt": "1,00",
+        "karakter": "12",
+        "skala": "12-trinsskala"
+      },
+      {
+        "termin": "Sommer 2026",
+        "type": "Afsl. Standpkt.",
+        "medtaeller": "Ja",
+        "xprsFag": "6626C Samfundsfag",
+        "evalueringsform": "Mundtlig",
+        "hold": "2025v sa",
+        "vaegt": "1,00",
+        "karakter": "12",
+        "skala": "12-trinsskala"
+      },
+      {
+        "termin": "Sommer 2026",
+        "type": "Eksamenskar.",
+        "medtaeller": "Ja",
+        "xprsFag": "6626C Samfundsfag",
+        "evalueringsform": "Mundtlig",
+        "hold": "2025v sa",
+        "vaegt": "1,00",
+        "karakter": "12",
+        "skala": "12-trinsskala"
+      }
+    ],
+    "alerts": []
+  }
+}

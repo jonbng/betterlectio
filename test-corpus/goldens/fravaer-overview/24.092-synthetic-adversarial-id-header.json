@@ -1,0 +1,22 @@
+{
+  "page": "fravaer-overview",
+  "fixture": "fixtures/fravaer-overview/24.092-synthetic-adversarial-id-header.html",
+  "lectioVersion": "24.092",
+  "corrections": [],
+  "model": {
+    "period": {
+      "start": "12/11-2026",
+      "end": "12/12-2026"
+    },
+    "holds": [],
+    "totals": null,
+    "warnings": [
+      {
+        "date": "21-10-2026",
+        "initials": "EF",
+        "type": "Andet",
+        "note": "Noz edumoku ot ugu lerirer tut ogaz dobif egorev raru mel gosudizuzog me osatufiz pus. lalugano (ep asenarapu ifaniz)"
+      }
+    ]
+  }
+}

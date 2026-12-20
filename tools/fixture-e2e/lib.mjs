@@ -71,20 +71,75 @@ export function allowedConsoleError(message, entries) {
 }
 
 /**
+ * Value of one form field in a write's body, or null when the field is
+ * absent (an empty value stays ''). Handles urlencoded and multipart bodies.
+ */
+export function formField(body, contentType, name) {
+  const text = String(body ?? '');
+  if (!text) return null;
+  if (/multipart\/form-data/i.test(contentType || '') || /^--/.test(text)) {
+    const escaped = String(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const m = text.match(new RegExp(`name="${escaped}"\\r?\\n\\r?\\n([^\\r\\n]*)`));
+    return m ? m[1] : null;
+  }
+  try {
+    return new URLSearchParams(text).get(name);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * ASP.NET postback target (`__EVENTTARGET`) of a write, for the report:
  * names the control that posted. Handles urlencoded and multipart bodies.
  */
 export function postbackTarget(body, contentType = '') {
-  const text = String(body ?? '');
-  if (!text) return null;
-  if (/multipart\/form-data/i.test(contentType) || /^--/.test(text)) {
-    return text.match(/name="__EVENTTARGET"\r?\n\r?\n([^\r\n]*)/)?.[1] || null;
+  return formField(body, contentType, '__EVENTTARGET') || null;
+}
+
+/**
+ * Why a `writes` allowlist entry is unusable, or null when it is fine. An
+ * entry names the page kind it applies to, the method, an optional `path`
+ * (case-insensitive regex on the URL path), a non-empty `bodyMatch`
+ * ({ field: regex }, every field must be present and match) and a reason.
+ */
+export function invalidWriteEntry(entry) {
+  if (!entry || typeof entry !== 'object') return 'not an object';
+  if (!entry.page || typeof entry.page !== 'string') return 'no page';
+  if (!entry.method || typeof entry.method !== 'string') return 'no method';
+  if (!isWriteMethod(entry.method)) return `${entry.method} is not a write`;
+  if (!entry.reason || typeof entry.reason !== 'string') return 'no reason';
+  const fields = entry.bodyMatch && typeof entry.bodyMatch === 'object' ? Object.entries(entry.bodyMatch) : [];
+  if (fields.length === 0) return 'no bodyMatch (a write is allowed only for a known body)';
+  for (const [field, pattern] of fields) {
+    if (typeof pattern !== 'string') return `bodyMatch.${field} is not a regex source`;
+    try { new RegExp(pattern); } catch { return `bodyMatch.${field} is not a valid regex`; }
   }
-  try {
-    return new URLSearchParams(text).get('__EVENTTARGET') || null;
-  } catch {
-    return null;
+  if (entry.path !== undefined) {
+    if (typeof entry.path !== 'string') return 'path is not a regex source';
+    try { new RegExp(entry.path); } catch { return 'path is not a valid regex'; }
   }
+  return null;
+}
+
+/**
+ * Allowlist entry for a Lectio write, or null (then the write fails the run).
+ * `write` is { page, method, path, body, contentType }; `page` is the corpus
+ * kind of the page under test. Allowed writes are still answered 403 and
+ * reported; they just do not fail the run.
+ */
+export function allowedWrite(write, entries) {
+  const method = String(write?.method || '').toUpperCase();
+  return (entries || []).find((entry) => {
+    if (invalidWriteEntry(entry)) return false;
+    if (entry.page !== write?.page) return false;
+    if (entry.method.toUpperCase() !== method) return false;
+    if (entry.path !== undefined && !new RegExp(entry.path, 'i').test(String(write?.path ?? ''))) return false;
+    return Object.entries(entry.bodyMatch).every(([field, pattern]) => {
+      const value = formField(write?.body, write?.contentType, field);
+      return value !== null && new RegExp(pattern).test(value);
+    });
+  }) ?? null;
 }
 
 // 1×1 transparent PNG for every Lectio image (profile pictures, icons).

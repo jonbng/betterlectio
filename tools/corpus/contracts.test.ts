@@ -226,8 +226,12 @@ describe('every corpus fixture against its page contract', () => {
       if (want.result === 'ok') {
         expect(run.health).toEqual({ ok: true });
       } else {
+        // An adversarial page: the contract must catch it on a first visit,
+        // with exactly the reason the corpus pins (extension check_kind codes).
+        expect(entry.kind, 'a real capture must always pass its contract').toBe('synthetic');
+        expect(want.reason, 'an expectHealth fail entry names its reason').toBeDefined();
         expect(run.health.ok).toBe(false);
-        if (want.reason) expect(reasonOf(run.health)).toBe(want.reason);
+        expect(reasonOf(run.health)).toBe(want.reason!);
       }
       if (want.result === 'ok' && PAGES[entry.page].guard) {
         // A returning visitor with a bigger memory is never pushed to native.
@@ -236,6 +240,9 @@ describe('every corpus fixture against its page contract', () => {
     });
 
     test(`${entry.fixture}: an empty parse fails when Lectio shows content`, async () => {
+      // An adversarial page is already unreadable (its verdict is pinned
+      // above), so the healthy-page premise of this check does not hold.
+      if (entry.expectHealth?.result === 'fail') return;
       const html = readFileSync(join(root, entry.fixture), 'utf8');
       const doc = load(entry.fixture);
       const run = await PAGES[entry.page].run(doc, html);

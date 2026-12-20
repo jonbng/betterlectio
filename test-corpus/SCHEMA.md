@@ -48,3 +48,51 @@ lessons[]: { key, date, start, end, allDay, title, teacher, room, status, note, 
 non-subset fields above (`period`, `warnings`, grade `notes`/`remarks`/`diplomaTypes`/
 `protocolLines`/`alerts`). Field names are listed in the goldens themselves; mobile
 platforms may add comparisons for these later.
+
+# Manifest (`manifest.json`)
+
+`{ version: 1, entries: Entry[] }`, sorted by fixture path. `build-corpus` writes it; never edit by hand.
+```
+Entry: {
+  page, fixture, golden, lectioVersion, variant,
+  kind: 'real' | 'synthetic',
+  capturedAt: "YYYY-MM-DDTHH:mm",      // local wall clock; parsers use it as "now"
+  description?,                        // synthetic only: what the fixture covers
+  derivedFrom?,                        // synthetic only: the real fixture it was rewritten from
+  expectHealth?: { result: 'ok' | 'fail', reason?: string }
+}
+```
+
+## `expectHealth`
+
+What the page contract (the `check*` health check that decides between BetterLectio and plain
+Lectio) must return for the fixture.
+- **Absent means `{ result: 'ok' }`.** Real fixtures never carry it: a real page always has to
+  pass. Every synthetic fixture carries it.
+- `result: 'ok'`: the contract returns healthy.
+- `result: 'fail'`: the contract returns unhealthy. With `reason`, the failure reason must equal
+  it exactly (a static `check_kind` code, `^[a-z0-9_]{1,60}$`, e.g. `opgaver_empty`). Platforms
+  whose contracts use other reason codes compare `result` only.
+- `fail` fixtures are **adversarial**: a real page with a simulated Lectio markup change (a table
+  id renamed, headers relabelled, both, forside islands renamed). The parser no longer reads the
+  page, so the contract must catch it on a first visit, without the was-non-empty guard.
+- Their golden is the extension's output on the broken page (mostly empty lists). It documents the
+  degraded parse and is not truth: consumers skip the model comparison for `fail` entries (or
+  compare it only to detect a parser that started reading the renamed markup), and skip checks
+  that assume a healthy page (e.g. "an empty parse must fail").
+- Consumers that apply their own in-test mutations to real pages pick only entries with
+  `kind: 'real'` (adversarial fixtures are already mutated).
+
+## Synthetic fixtures (`tools/synthesize.ts`)
+
+Generated, never hand-edited (`tools/synthesize.test.ts` checks each committed file against the
+generator). Two kinds:
+- hand-written: `synthetic-4cell`, `synthetic-edge` (invented values, real markup);
+- derived from a committed real fixture (`derivedFrom`), so they contain only already anonymized
+  text plus invented values: dates moved by whole weeks (week 53 / week 1 2027, holiday and empty
+  weeks, lektier / beskeder / årsager across New Year), rows moved (årsager majority-missing,
+  noRecord), columns or blocks added (grades exam columns, multi-diploma), entity-encoded text and
+  invented Danish names, and the adversarial `synthetic-adversarial-*` pages.
+
+Year-less dates (`ma 4/1`, `on 30/12`) belong to the occurrence closest to `capturedAt`. The
+synthetic test pins the hand-verified golden values for these edge cases.

@@ -4,11 +4,14 @@ import path from 'node:path';
 import {
   allowedConsoleError,
   allowedHost,
+  allowedWrite,
   elevIdFromFixture,
   fillTemplate,
+  formField,
   formatTable,
   hostMatches,
   injectViewState,
+  invalidWriteEntry,
   isFullPage,
   isLectioHost,
   isWriteMethod,
@@ -79,6 +82,108 @@ describe('request classes', () => {
     expect(postbackTarget(multipart, 'multipart/form-data; boundary=b')).toBe('s$m$x');
     expect(postbackTarget('', '')).toBeNull();
     expect(postbackTarget('a=1', 'application/x-www-form-urlencoded')).toBeNull();
+  });
+});
+
+describe('write allowlist', () => {
+  const URLENC = 'application/x-www-form-urlencoded';
+  const FILTER_CB = 's$m$Content$Content$CurrentExerciseFilterCB';
+  // The body fetchAllOpgaver (components/OpgaverPage.tsx) posts: every form
+  // field except the unticked filter boxes, then the postback target.
+  const filterBody = (overrides: Record<string, string | null> = {}) => {
+    const form = new URLSearchParams({
+      __LASTFOCUS: '',
+      __VIEWSTATEX: 'sentinel',
+      __VIEWSTATEY_KEY: '',
+      's$m$searchinputfield': '',
+      __EVENTTARGET: FILTER_CB,
+      __EVENTARGUMENT: '',
+    });
+    for (const [k, v] of Object.entries(overrides)) {
+      if (v === null) form.delete(k);
+      else form.set(k, v);
+    }
+    return form.toString();
+  };
+  const opgaverPost = (over: Partial<{ page: string; method: string; path: string; body: string; contentType: string }> = {}) => ({
+    page: 'opgaver-list',
+    method: 'POST',
+    path: '/lectio/999/OpgaverElev.aspx',
+    body: filterBody(),
+    contentType: URLENC,
+    ...over,
+  });
+
+  test('allowlist.json accepts exactly one write: the Opgaver filter postback', () => {
+    expect(allow.writes).toHaveLength(1);
+    for (const entry of allow.writes) {
+      expect(invalidWriteEntry(entry)).toBeNull();
+      expect(entry.reason.length).toBeGreaterThan(40);
+    }
+    expect(allowedWrite(opgaverPost(), allow.writes)?.page).toBe('opgaver-list');
+  });
+
+  test('the allowed postback is the one OpgaverPage.tsx documents', () => {
+    const src = readFileSync(path.resolve(HERE, '..', '..', 'components', 'OpgaverPage.tsx'), 'utf8');
+    expect(src).toContain('export async function fetchAllOpgaver');
+    expect(src).toContain(`'${FILTER_CB}'`);
+    expect(allow.writes[0].reason).toContain('OpgaverPage.tsx');
+  });
+
+  test('every other write still fails the run', () => {
+    const W = allow.writes;
+    // Another control on the same page (the term filter, a hand-in, a delete …).
+    expect(allowedWrite(opgaverPost({ body: filterBody({ __EVENTTARGET: 's$m$Content$Content$ShowThisTermOnlyCB' }) }), W)).toBeNull();
+    expect(allowedWrite(opgaverPost({ body: filterBody({ __EVENTTARGET: `${FILTER_CB}2` }) }), W)).toBeNull();
+    expect(allowedWrite(opgaverPost({ body: filterBody({ __EVENTTARGET: `x${FILTER_CB}` }) }), W)).toBeNull();
+    expect(allowedWrite(opgaverPost({ body: filterBody({ __EVENTTARGET: '' }) }), W)).toBeNull();
+    expect(allowedWrite(opgaverPost({ body: filterBody({ __EVENTTARGET: null }) }), W)).toBeNull();
+    expect(allowedWrite(opgaverPost({ body: filterBody({ __EVENTARGUMENT: 'delete$1' }) }), W)).toBeNull();
+    expect(allowedWrite(opgaverPost({ body: filterBody({ __EVENTARGUMENT: null }) }), W)).toBeNull();
+    expect(allowedWrite(opgaverPost({ body: '' }), W)).toBeNull();
+    // The same body anywhere else.
+    expect(allowedWrite(opgaverPost({ page: 'forside' }), W)).toBeNull();
+    expect(allowedWrite(opgaverPost({ path: '/lectio/999/ElevAflevering.aspx' }), W)).toBeNull();
+    expect(allowedWrite(opgaverPost({ path: '/lectio/999/OpgaverElev.aspx/x' }), W)).toBeNull();
+    expect(allowedWrite(opgaverPost({ method: 'PUT' }), W)).toBeNull();
+    expect(allowedWrite(opgaverPost({ method: 'DELETE' }), W)).toBeNull();
+  });
+
+  test('path is case-insensitive, method too; multipart bodies are read', () => {
+    expect(allowedWrite(opgaverPost({ path: '/lectio/94/opgaverelev.aspx', method: 'post' }), allow.writes)).not.toBeNull();
+    const multipart = [
+      '--b', 'Content-Disposition: form-data; name="__EVENTTARGET"', '', FILTER_CB,
+      '--b', 'Content-Disposition: form-data; name="__EVENTARGUMENT"', '', '',
+      '--b--', '',
+    ].join('\r\n');
+    expect(allowedWrite(opgaverPost({ body: multipart, contentType: 'multipart/form-data; boundary=b' }), allow.writes)).not.toBeNull();
+  });
+
+  test('form fields: absent is null, empty is empty', () => {
+    expect(formField('a=1&b=', URLENC, 'b')).toBe('');
+    expect(formField('a=1', URLENC, 'b')).toBeNull();
+    expect(formField('', URLENC, 'a')).toBeNull();
+    expect(formField('--b\r\nContent-Disposition: form-data; name="a.b"\r\n\r\nv\r\n--b--', 'multipart/form-data', 'a.b')).toBe('v');
+    expect(formField('--b\r\nContent-Disposition: form-data; name="aXb"\r\n\r\nv\r\n--b--', 'multipart/form-data', 'a.b')).toBeNull();
+  });
+
+  test('an unusable entry allows nothing', () => {
+    const base = { page: 'opgaver-list', method: 'POST', bodyMatch: { __EVENTTARGET: '.*' }, reason: 'test' };
+    expect(invalidWriteEntry(base)).toBeNull();
+    for (const bad of [
+      { ...base, reason: '' },
+      { ...base, page: undefined },
+      { ...base, method: 'GET' },
+      { ...base, bodyMatch: {} },
+      { ...base, bodyMatch: undefined },
+      { ...base, bodyMatch: { __EVENTTARGET: '(' } },
+      { ...base, path: '(' },
+    ]) {
+      expect(invalidWriteEntry(bad)).not.toBeNull();
+      expect(allowedWrite(opgaverPost(), [bad])).toBeNull();
+    }
+    expect(allowedWrite(opgaverPost(), [])).toBeNull();
+    expect(allowedWrite(opgaverPost(), undefined)).toBeNull();
   });
 });
 

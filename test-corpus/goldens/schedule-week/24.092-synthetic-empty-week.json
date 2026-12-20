@@ -1,0 +1,18 @@
+{
+  "page": "schedule-week",
+  "fixture": "fixtures/schedule-week/24.092-synthetic-empty-week.html",
+  "lectioVersion": "24.092",
+  "corrections": [],
+  "model": {
+    "days": [
+      "2026-12-07",
+      "2026-12-08",
+      "2026-12-09",
+      "2026-12-10",
+      "2026-12-11",
+      "2026-12-12",
+      "2026-12-13"
+    ],
+    "lessons": []
+  }
+}

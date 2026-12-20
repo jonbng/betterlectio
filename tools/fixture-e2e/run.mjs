@@ -3,7 +3,8 @@
 //
 // Loads the built Chrome extension into Chromium and answers every
 // www.lectio.dk GET from test-corpus/ (routes.json). Lectio writes (POST and
-// friends) get a 403 and are counted; every other host is aborted and
+// friends) get a 403 and are counted (only the few in allowlist.json `writes`,
+// each with its reason, do not fail the run); every other host is aborted and
 // counted. Nothing leaves the machine: on top of the route, the browser's
 // host resolver maps every name to NOTFOUND, so a request the route never
 // saw (preconnect, a worker fetch) still cannot reach the network.
@@ -27,12 +28,14 @@ import {
   LECTIO_ORIGIN,
   allowedConsoleError,
   allowedHost,
+  allowedWrite,
   elevIdFromFixture,
   fillTemplate,
   formatTable,
   injectViewState,
   isFullPage,
   isLectioHost,
+  invalidWriteEntry,
   isWriteMethod,
   planRuns,
   postbackTarget,
@@ -155,6 +158,8 @@ async function runPage(chromium, run, ctx) {
     viewState: { expected: null, rendered: null, native: null },
     native: { restored: false, rootGone: false, missingIds: [], headerVisible: false },
     lectioWrites: [],
+    /** Writes matching an allowlist `writes` entry: still answered 403, listed, not a failure. */
+    allowedWrites: [],
     foreign: {},
     escaped: [],
     served: [],
@@ -207,9 +212,13 @@ async function runPage(chromium, run, ctx) {
       return route.abort('blockedbyclient');
     }
     if (isWriteMethod(request.method())) {
-      let target = null;
-      try { target = postbackTarget(request.postData(), request.headers()['content-type']); } catch { /* binary body */ }
-      result.lectioWrites.push({ method: request.method(), path: url.pathname, type: request.resourceType(), target });
+      let body = null;
+      try { body = request.postData(); } catch { /* binary body */ }
+      const contentType = request.headers()['content-type'] ?? '';
+      const write = { method: request.method(), path: url.pathname, type: request.resourceType(), target: postbackTarget(body, contentType) };
+      const allowed = allowedWrite({ page: run.page, method: write.method, path: write.path, body, contentType }, allow.writes);
+      if (allowed) result.allowedWrites.push({ ...write, reason: allowed.reason });
+      else result.lectioWrites.push(write);
       return route.fulfill({ status: 403, contentType: 'text/plain; charset=utf-8', body: 'fixture-e2e: skrivning til Lectio er blokeret' });
     }
 
@@ -417,6 +426,10 @@ async function main() {
   for (const list of [allow.foreignHosts, allow.consoleErrors]) {
     for (const entry of list ?? []) if (!entry.reason) throw new Error(`allowlist-post uden reason: ${JSON.stringify(entry)}`);
   }
+  for (const entry of allow.writes ?? []) {
+    const problem = invalidWriteEntry(entry);
+    if (problem) throw new Error(`ugyldig writes-post i allowlist.json (${problem}): ${JSON.stringify(entry)}`);
+  }
   const manifest = JSON.parse(readFileSync(path.join(CORPUS, 'manifest.json'), 'utf8'));
   const outDir = resolveOutDir(opts.out);
 
@@ -454,7 +467,7 @@ async function main() {
     r.rendered ? 'ja' : 'NEJ',
     r.fallback ? 'JA' : 'nej',
     String(r.consoleErrors.length),
-    String(r.lectioWrites.length),
+    r.allowedWrites.length ? `${r.lectioWrites.length} (+${r.allowedWrites.length} tilladt)` : String(r.lectioWrites.length),
     Object.entries(r.foreign).map(([h, n]) => `${h.replace(/^.*\.(supabase\.co)$/, '*.$1')}:${n}`).join(' ') || '0',
     r.native.restored ? 'ok' : 'NEJ',
     r.viewState.expected ? (r.viewState.rendered === r.viewState.expected && r.viewState.native === r.viewState.expected ? 'uændret' : 'ÆNDRET') : 'n/a',
@@ -465,6 +478,7 @@ async function main() {
   for (const r of ran) {
     const lines = [];
     if (r.failures.length) lines.push(...r.failures.map((f) => `  ✗ ${f}`));
+    for (const w of r.allowedWrites) lines.push(`  · tilladt skrivning (besvaret 403): ${w.method} ${w.path}${w.target ? ` (__EVENTTARGET=${w.target})` : ''}`);
     if (r.causes.length) lines.push(...[...new Set(r.causes)].map((c) => `  · årsag: ${c}`));
     for (const e of r.consoleErrors.slice(0, 8)) lines.push(`  · konsol (${e.source}): ${e.text}${e.url ? ` [${e.url.split('?')[0]}]` : ''}`);
     if (opts.verbose || r.failures.length) {
@@ -485,10 +499,12 @@ async function main() {
     extensionVersion: version,
     seconds: Number(seconds),
     lectioWrites: totalWrites,
+    allowedWrites: ran.reduce((n, r) => n + r.allowedWrites.length, 0),
     results,
     skipped,
   }, null, 2)}\n`);
-  console.log(`\n${ran.length} side(r) på ${seconds} s, ${totalWrites} Lectio-skrivninger, ${failed.length} med fejl. Screenshots: ${outDir}`);
+  const totalAllowed = ran.reduce((n, r) => n + r.allowedWrites.length, 0);
+  console.log(`\n${ran.length} side(r) på ${seconds} s, ${totalWrites} ikke-tilladte Lectio-skrivninger${totalAllowed ? ` (+${totalAllowed} tilladt)` : ''}, ${failed.length} med fejl. Screenshots: ${outDir}`);
   process.exitCode = failed.length || totalWrites ? 1 : 0;
 }
 

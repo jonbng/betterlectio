@@ -1,5 +1,17 @@
 {
-  "$comment": "Hosts the extension is expected to call. The run still aborts every one of these requests and counts them per host; only a host NOT listed here fails the run. consoleErrors: known benign console errors, each with the reason it is benign. `pattern` (and optional `url`) are case-insensitive regular expressions. Keep this list short: an entry hides a real signal.",
+  "$comment": "writes: Lectio writes the run accepts, each {page (corpus kind under test), method, path (optional case-insensitive regex on the URL path), bodyMatch ({form field: regex}, every field present and matching), reason}. An accepted write is still answered 403 and listed; every other write fails the run. foreignHosts: hosts the extension is expected to call. The run still aborts every one of these requests and counts them per host; only a host NOT listed here fails the run. consoleErrors: known benign console errors, each with the reason it is benign. `pattern` (and optional `url`) are case-insensitive regular expressions. Keep this list short: an entry hides a real signal.",
+  "writes": [
+    {
+      "page": "opgaver-list",
+      "method": "POST",
+      "path": "^/lectio/\\d+/opgaverelev\\.aspx$",
+      "bodyMatch": {
+        "__EVENTTARGET": "^s\\$m\\$Content\\$Content\\$CurrentExerciseFilterCB$",
+        "__EVENTARGUMENT": "^$"
+      },
+      "reason": "Lectio's own view filter: with \"Vis alle opgaver\" on (the default), the Opgaver page posts back once to untick \"Vis kun aktuelle\", because Lectio has no GET for the full list (fetchAllOpgaver in components/OpgaverPage.tsx). It changes only what the page shows, nothing on the account. Still answered 403 and reported; any other write fails the run."
+    }
+  ],
   "foreignHosts": [
     {
       "host": "eu.i.posthog.com",

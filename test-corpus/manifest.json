@@ -12,12 +12,40 @@
     },
     {
       "page": "beskeder-list",
+      "fixture": "fixtures/beskeder-list/24.031-synthetic-names-entities.html",
+      "golden": "goldens/beskeder-list/24.031-synthetic-names-entities.json",
+      "lectioVersion": "24.031",
+      "variant": "synthetic-names-entities",
+      "kind": "synthetic",
+      "capturedAt": "2026-09-15T13:40",
+      "description": "Real unread-messages list with invented Danish names (æ/ø/å, one written as HTML entities in text and title attributes) and entity-encoded subjects (&amp; &lt; &quot; &#8211; &AElig;).",
+      "derivedFrom": "fixtures/beskeder-list/24.031-real-ulaeste.html",
+      "expectHealth": {
+        "result": "ok"
+      }
+    },
+    {
+      "page": "beskeder-list",
       "fixture": "fixtures/beskeder-list/24.092-real.html",
       "golden": "goldens/beskeder-list/24.092-real.json",
       "lectioVersion": "24.092",
       "variant": "real",
       "kind": "real",
       "capturedAt": "2026-12-12T18:25"
+    },
+    {
+      "page": "beskeder-list",
+      "fixture": "fixtures/beskeder-list/24.092-synthetic-newyear.html",
+      "golden": "goldens/beskeder-list/24.092-synthetic-newyear.json",
+      "lectioVersion": "24.092",
+      "variant": "synthetic-newyear",
+      "kind": "synthetic",
+      "capturedAt": "2027-01-02T18:25",
+      "description": "Real message list moved three weeks, captured Sat 2/1-2027: weekday-and-time rows fall on 1/1-2027 and 31/12-2026, year-less \"on 30/12\" rows, full dates in late December.",
+      "derivedFrom": "fixtures/beskeder-list/24.092-real.html",
+      "expectHealth": {
+        "result": "ok"
+      }
     },
     {
       "page": "forside",
@@ -38,6 +66,21 @@
       "capturedAt": "2026-12-12T18:21"
     },
     {
+      "page": "forside",
+      "fixture": "fixtures/forside/24.092-synthetic-adversarial-islands.html",
+      "golden": "goldens/forside/24.092-synthetic-adversarial-islands.json",
+      "lectioVersion": "24.092",
+      "variant": "synthetic-adversarial-islands",
+      "kind": "synthetic",
+      "capturedAt": "2026-12-12T18:21",
+      "description": "Adversarial: the four card islands (Aktuel, Lektier, Opgaver, Beskeder) renamed with a \"_v2\" suffix. The contract must fail.",
+      "derivedFrom": "fixtures/forside/24.092-real.html",
+      "expectHealth": {
+        "result": "fail",
+        "reason": "forside_aktuel_empty"
+      }
+    },
+    {
       "page": "fravaer-aarsager",
       "fixture": "fixtures/fravaer-aarsager/24.031-real.html",
       "golden": "goldens/fravaer-aarsager/24.031-real.json",
@@ -48,12 +91,54 @@
     },
     {
       "page": "fravaer-aarsager",
+      "fixture": "fixtures/fravaer-aarsager/24.031-synthetic-norecord.html",
+      "golden": "goldens/fravaer-aarsager/24.031-synthetic-norecord.json",
+      "lectioVersion": "24.031",
+      "variant": "synthetic-norecord",
+      "kind": "synthetic",
+      "capturedAt": "2026-09-15T13:40",
+      "description": "Real 24.031 fraværsårsager with no registrations: both tables show Lectio's noRecord row. A legitimately empty page.",
+      "derivedFrom": "fixtures/fravaer-aarsager/24.031-real.html",
+      "expectHealth": {
+        "result": "ok"
+      }
+    },
+    {
+      "page": "fravaer-aarsager",
       "fixture": "fixtures/fravaer-aarsager/24.092-real.html",
       "golden": "goldens/fravaer-aarsager/24.092-real.json",
       "lectioVersion": "24.092",
       "variant": "real",
       "kind": "real",
       "capturedAt": "2026-12-12T18:25"
+    },
+    {
+      "page": "fravaer-aarsager",
+      "fixture": "fixtures/fravaer-aarsager/24.092-synthetic-majority-missing.html",
+      "golden": "goldens/fravaer-aarsager/24.092-synthetic-majority-missing.json",
+      "lectioVersion": "24.092",
+      "variant": "synthetic-majority-missing",
+      "kind": "synthetic",
+      "capturedAt": "2026-12-12T18:25",
+      "description": "Real 24.092 fraværsårsager where two of every three answered registrations lost their reason: each also appears in the missing-reasons table (shorter row) and shows \"(Mangler årsag)\" in the full table. Missing reasons are the majority; the page is healthy.",
+      "derivedFrom": "fixtures/fravaer-aarsager/24.092-real.html",
+      "expectHealth": {
+        "result": "ok"
+      }
+    },
+    {
+      "page": "fravaer-aarsager",
+      "fixture": "fixtures/fravaer-aarsager/24.092-synthetic-newyear.html",
+      "golden": "goldens/fravaer-aarsager/24.092-synthetic-newyear.json",
+      "lectioVersion": "24.092",
+      "variant": "synthetic-newyear",
+      "kind": "synthetic",
+      "capturedAt": "2027-01-09T18:25",
+      "description": "Real 24.092 fraværsårsager moved four weeks, captured Sat 9/1-2027: year-less \"fr 1/1\" / \"ti 5/1\" next to December rows, Uge column 53 and 1.",
+      "derivedFrom": "fixtures/fravaer-aarsager/24.092-real.html",
+      "expectHealth": {
+        "result": "ok"
+      }
     },
     {
       "page": "fravaer-overview",
@@ -81,7 +166,40 @@
       "variant": "synthetic-4cell",
       "kind": "synthetic",
       "capturedAt": "2026-12-16T12:00",
-      "description": "Lectio 24.092 4-cell rows: written group has a single Opgjort column; one row without written value, one row without tooltips, an Ej hold row and a bold Samlet row."
+      "description": "Lectio 24.092 4-cell rows: written group has a single Opgjort column; one row without written value, one row without tooltips, an Ej hold row and a bold Samlet row.",
+      "expectHealth": {
+        "result": "ok"
+      }
+    },
+    {
+      "page": "fravaer-overview",
+      "fixture": "fixtures/fravaer-overview/24.092-synthetic-adversarial-header.html",
+      "golden": "goldens/fravaer-overview/24.092-synthetic-adversarial-header.json",
+      "lectioVersion": "24.092",
+      "variant": "synthetic-adversarial-header",
+      "kind": "synthetic",
+      "capturedAt": "2026-12-12T18:25",
+      "description": "Adversarial: every header of the hold table relabelled (\"Hold\" → \"Hold (ny)\"), ids unchanged. The contract must fail.",
+      "derivedFrom": "fixtures/fravaer-overview/24.092-real.html",
+      "expectHealth": {
+        "result": "fail",
+        "reason": "fravaer_holds_empty"
+      }
+    },
+    {
+      "page": "fravaer-overview",
+      "fixture": "fixtures/fravaer-overview/24.092-synthetic-adversarial-id-header.html",
+      "golden": "goldens/fravaer-overview/24.092-synthetic-adversarial-id-header.json",
+      "lectioVersion": "24.092",
+      "variant": "synthetic-adversarial-id-header",
+      "kind": "synthetic",
+      "capturedAt": "2026-12-12T18:25",
+      "description": "Adversarial: hold table id renamed (SFTabStudentAbsenceDataTable → SFTabStudentAbsenceGrid) and its headers relabelled. The contract must fail.",
+      "derivedFrom": "fixtures/fravaer-overview/24.092-real.html",
+      "expectHealth": {
+        "result": "fail",
+        "reason": "fravaer_holds_empty"
+      }
     },
     {
       "page": "grades-report",
@@ -102,6 +220,49 @@
       "capturedAt": "2026-12-12T18:25"
     },
     {
+      "page": "grades-report",
+      "fixture": "fixtures/grades-report/24.092-synthetic-adversarial-table-id.html",
+      "golden": "goldens/grades-report/24.092-synthetic-adversarial-table-id.json",
+      "lectioVersion": "24.092",
+      "variant": "synthetic-adversarial-table-id",
+      "kind": "synthetic",
+      "capturedAt": "2026-12-12T18:25",
+      "description": "Adversarial: the grade table id renamed (karakterView_KarakterGV → karakterView_GradeGrid). The contract must fail.",
+      "derivedFrom": "fixtures/grades-report/24.092-real.html",
+      "expectHealth": {
+        "result": "fail",
+        "reason": "karakterer_no_columns"
+      }
+    },
+    {
+      "page": "grades-report",
+      "fixture": "fixtures/grades-report/24.092-synthetic-exam-columns.html",
+      "golden": "goldens/grades-report/24.092-synthetic-exam-columns.json",
+      "lectioVersion": "24.092",
+      "variant": "synthetic-exam-columns",
+      "kind": "synthetic",
+      "capturedAt": "2026-12-12T18:25",
+      "description": "Real 24.092 grades in exam season: an \"Afsluttende års-/standpunktskarakter\" column inserted before Årskarakter, and Årskarakter, Eksamens-/årsprøvekarakter and Afsluttende filled (desktop and mobile cells).",
+      "derivedFrom": "fixtures/grades-report/24.092-real.html",
+      "expectHealth": {
+        "result": "ok"
+      }
+    },
+    {
+      "page": "grades-report",
+      "fixture": "fixtures/grades-report/24.092-synthetic-multi-diploma.html",
+      "golden": "goldens/grades-report/24.092-synthetic-multi-diploma.json",
+      "lectioVersion": "24.092",
+      "variant": "synthetic-multi-diploma",
+      "kind": "synthetic",
+      "capturedAt": "2026-12-12T18:25",
+      "description": "Real 24.092 grades with a second \"Bevistype\" block (DiplomaTypeRepeater_ctl01) with its own average and one line fewer.",
+      "derivedFrom": "fixtures/grades-report/24.092-real.html",
+      "expectHealth": {
+        "result": "ok"
+      }
+    },
+    {
       "page": "lektier",
       "fixture": "fixtures/lektier/24.031-real.html",
       "golden": "goldens/lektier/24.031-real.json",
@@ -120,6 +281,20 @@
       "capturedAt": "2026-12-12T18:24"
     },
     {
+      "page": "lektier",
+      "fixture": "fixtures/lektier/24.092-synthetic-newyear.html",
+      "golden": "goldens/lektier/24.092-synthetic-newyear.json",
+      "lectioVersion": "24.092",
+      "variant": "synthetic-newyear",
+      "kind": "synthetic",
+      "capturedAt": "2026-12-27T12:00",
+      "description": "Real lektier page captured Sun 27/12-2026 with one December row (ma 28/12) and three January rows (ma 4/1, ti 5/1, on 6/1): year-less date column across New Year.",
+      "derivedFrom": "fixtures/lektier/24.092-real.html",
+      "expectHealth": {
+        "result": "ok"
+      }
+    },
+    {
       "page": "opgaver-list",
       "fixture": "fixtures/opgaver-list/24.031-real.html",
       "golden": "goldens/opgaver-list/24.031-real.json",
@@ -136,6 +311,35 @@
       "variant": "real",
       "kind": "real",
       "capturedAt": "2026-12-12T18:24"
+    },
+    {
+      "page": "opgaver-list",
+      "fixture": "fixtures/opgaver-list/24.092-synthetic-adversarial-table-id.html",
+      "golden": "goldens/opgaver-list/24.092-synthetic-adversarial-table-id.json",
+      "lectioVersion": "24.092",
+      "variant": "synthetic-adversarial-table-id",
+      "kind": "synthetic",
+      "capturedAt": "2026-12-12T18:24",
+      "description": "Adversarial: the assignment table id renamed (ExerciseGV → ExerciseGrid). The contract must fail.",
+      "derivedFrom": "fixtures/opgaver-list/24.092-real.html",
+      "expectHealth": {
+        "result": "fail",
+        "reason": "opgaver_empty"
+      }
+    },
+    {
+      "page": "opgaver-list",
+      "fixture": "fixtures/opgaver-list/24.092-synthetic-entities.html",
+      "golden": "goldens/opgaver-list/24.092-synthetic-entities.json",
+      "lectioVersion": "24.092",
+      "variant": "synthetic-entities",
+      "kind": "synthetic",
+      "capturedAt": "2026-12-12T18:24",
+      "description": "Real assignment list whose first four titles are entity-encoded text: named (&amp; &lt; &quot; &oslash; &AElig; &nbsp; &ndash;), decimal (&#248; &#39;) and hex (&#xE6;) references.",
+      "derivedFrom": "fixtures/opgaver-list/24.092-real.html",
+      "expectHealth": {
+        "result": "ok"
+      }
     },
     {
       "page": "schedule-week",
@@ -181,7 +385,66 @@
       "variant": "synthetic-edge",
       "kind": "synthetic",
       "capturedAt": "2026-12-16T12:00",
-      "description": "7-day week (Mon-Sun) with a weekend lesson, a changed and a cancelled lesson, an exam brick (s2bgboxeksamen, PRH id), a 3-day multi-day brick (Thu-Sat), a day remark (s2dagsbemaerkning, no id) and an all-day info chip with an id."
+      "description": "7-day week (Mon-Sun) with a weekend lesson, a changed and a cancelled lesson, an exam brick (s2bgboxeksamen, PRH id), a 3-day multi-day brick (Thu-Sat), a day remark (s2dagsbemaerkning, no id) and an all-day info chip with an id.",
+      "expectHealth": {
+        "result": "ok"
+      }
+    },
+    {
+      "page": "schedule-week",
+      "fixture": "fixtures/schedule-week/24.092-synthetic-empty-week.html",
+      "golden": "goldens/schedule-week/24.092-synthetic-empty-week.json",
+      "lectioVersion": "24.092",
+      "variant": "synthetic-empty-week",
+      "kind": "synthetic",
+      "capturedAt": "2026-12-12T18:24",
+      "description": "Real 7-day week 50 with every brick removed (lessons and info row): an empty week must parse to no lessons and stay healthy.",
+      "derivedFrom": "fixtures/schedule-week/24.092-real-7day.html",
+      "expectHealth": {
+        "result": "ok"
+      }
+    },
+    {
+      "page": "schedule-week",
+      "fixture": "fixtures/schedule-week/24.092-synthetic-holiday.html",
+      "golden": "goldens/schedule-week/24.092-synthetic-holiday.json",
+      "lectioVersion": "24.092",
+      "variant": "synthetic-holiday",
+      "kind": "synthetic",
+      "capturedAt": "2026-12-19T18:24",
+      "description": "Real week 51 moved to week 52 (21/12-25/12-2026) as a holiday week: no lessons, one \"Juleferie\" day remark (s2dagsbemaerkning, Hele dagen) per day.",
+      "derivedFrom": "fixtures/schedule-week/24.092-real-w51.html",
+      "expectHealth": {
+        "result": "ok"
+      }
+    },
+    {
+      "page": "schedule-week",
+      "fixture": "fixtures/schedule-week/24.092-synthetic-w01.html",
+      "golden": "goldens/schedule-week/24.092-synthetic-w01.json",
+      "lectioVersion": "24.092",
+      "variant": "synthetic-w01",
+      "kind": "synthetic",
+      "capturedAt": "2027-01-09T18:24",
+      "description": "Real 7-day week 50 moved four weeks to week 1 of 2027 (Mon 4/1 to Sun 10/1-2027), captured Sat 9/1-2027.",
+      "derivedFrom": "fixtures/schedule-week/24.092-real-7day.html",
+      "expectHealth": {
+        "result": "ok"
+      }
+    },
+    {
+      "page": "schedule-week",
+      "fixture": "fixtures/schedule-week/24.092-synthetic-w53.html",
+      "golden": "goldens/schedule-week/24.092-synthetic-w53.json",
+      "lectioVersion": "24.092",
+      "variant": "synthetic-w53",
+      "kind": "synthetic",
+      "capturedAt": "2026-12-26T18:24",
+      "description": "Real week 51 moved two weeks to ISO week 53 (Mon 28/12-2026 to Fri 1/1-2027): day columns, tooltips, day headers and week labels cross the year inside one week. Captured Sat 26/12-2026.",
+      "derivedFrom": "fixtures/schedule-week/24.092-real-w51.html",
+      "expectHealth": {
+        "result": "ok"
+      }
     }
   ]
 }

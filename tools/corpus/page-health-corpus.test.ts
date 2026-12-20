@@ -1,4 +1,5 @@
-// Every real corpus page must pass its own parser health contract. A failing
+// Every real corpus page (and every synthetic page with expectHealth ok) must
+// pass its own parser health contract. A failing
 // contract on a real page means BetterLectio would fall back to native Lectio
 // for that student (see lib/page-health.ts), so a false positive shows up here.
 import { describe, expect, test } from 'bun:test';
@@ -26,8 +27,11 @@ import { parseForsideOpgaver } from '../../components/ForsideOpgaverCard';
 // Same override as corpus.test.ts: LECTIO_CORPUS_DIR points at a candidate corpus.
 const root = process.env.LECTIO_CORPUS_DIR || join(import.meta.dir, '../../test-corpus');
 const manifest = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8')) as {
-  entries: Array<{ page: string; fixture: string }>;
+  entries: Array<{ page: string; fixture: string; kind?: string; expectHealth?: { result: 'ok' | 'fail'; reason?: string } }>;
 };
+// Adversarial fixtures (expectHealth fail) are covered by contracts.test.ts;
+// the real-page invariants below hold only for real captures.
+const healthy = manifest.entries.filter((e) => (e.expectHealth?.result ?? 'ok') === 'ok');
 
 function health(page: string, doc: Document): PageHealth {
   switch (page) {
@@ -62,7 +66,7 @@ function health(page: string, doc: Document): PageHealth {
 }
 
 describe('corpus pages pass their health contract', () => {
-  for (const entry of manifest.entries.filter((e) => e.page !== 'schedule-week')) {
+  for (const entry of healthy.filter((e) => e.page !== 'schedule-week')) {
     test(entry.fixture, () => {
       const html = readFileSync(join(root, entry.fixture), 'utf8');
       const doc = parseHTML(html).document as unknown as Document;
@@ -79,11 +83,15 @@ describe('corpus pages pass their health contract', () => {
 describe('fravær corpus pages: parser + contract', () => {
   const load = (fixture: string) =>
     parseHTML(readFileSync(join(root, fixture), 'utf8')).document as unknown as Document;
-  const fravaer = manifest.entries.filter((e) => e.page.startsWith('fravaer-'));
+  // Healthy pages only: adversarial ones fail by design (contracts.test.ts).
+  // Synthetic pages may legitimately hold nothing (e.g. no registrations), so
+  // "the parse found something" is asserted for real captures only.
+  const fravaer = healthy.filter((e) => e.page.startsWith('fravaer-'));
+  const isReal = (e: { kind?: string }) => (e.kind ?? 'real') === 'real';
 
   test('the corpus has fravær pages of both kinds', () => {
-    expect(fravaer.some((e) => e.page === 'fravaer-overview')).toBe(true);
-    expect(fravaer.some((e) => e.page === 'fravaer-aarsager')).toBe(true);
+    expect(fravaer.some((e) => e.page === 'fravaer-overview' && isReal(e))).toBe(true);
+    expect(fravaer.some((e) => e.page === 'fravaer-aarsager' && isReal(e))).toBe(true);
   });
 
   for (const entry of fravaer) {
@@ -91,12 +99,12 @@ describe('fravær corpus pages: parser + contract', () => {
       const doc = load(entry.fixture);
       if (entry.page === 'fravaer-overview') {
         const { holds } = parseFravaerOverview(doc);
-        expect(holds.length).toBeGreaterThan(0);
+        if (isReal(entry)) expect(holds.length).toBeGreaterThan(0);
         expect(contextCardTableRows(doc, 'HE')).toBe(holds.length);
         expect(checkFravaer(doc, { holds, records: [], missingReasons: [] }, true)).toEqual({ ok: true });
       } else if (entry.page === 'fravaer-aarsager') {
         const parsed = parseFravaersaarsager(doc);
-        expect(parsed.records.length + parsed.missingReasons.length).toBeGreaterThan(0);
+        if (isReal(entry)) expect(parsed.records.length + parsed.missingReasons.length).toBeGreaterThan(0);
         expect(checkFravaer(doc, { holds: [], ...parsed }, false)).toEqual({ ok: true });
         expect(contextCardTableRows(doc, 'HE')).toBe(0);
       } else {

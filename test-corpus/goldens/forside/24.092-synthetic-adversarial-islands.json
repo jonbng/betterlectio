@@ -1,0 +1,169 @@
+{
+  "page": "forside",
+  "fixture": "fixtures/forside/24.092-synthetic-adversarial-islands.html",
+  "lectioVersion": "24.092",
+  "corrections": [],
+  "model": {
+    "aktuelInfo": [],
+    "lektier": [],
+    "opgaver": [],
+    "beskeder": {
+      "unreadCount": 0,
+      "entries": []
+    },
+    "otherIslands": [
+      {
+        "id": "s_m_Content_Content_RegistreringerIsland_pa",
+        "title": "Registreringer",
+        "href": null,
+        "infoText": null,
+        "rows": [
+          {
+            "priority": 3,
+            "text": "Lektioner mangler fraværsårsag",
+            "time": null,
+            "timeTitle": null,
+            "attention": false
+          }
+        ]
+      },
+      {
+        "id": "s_m_Content_Content_LektierIsland_pa_v2",
+        "title": "Lektier",
+        "href": "/lectio/999/material_lektieoversigt.aspx",
+        "infoText": null,
+        "rows": [
+          {
+            "priority": 3,
+            "text": "2g SP 2: - la evelu enig -roga i Umanoda, 24-27 (se fil...",
+            "time": "ma 14/12",
+            "timeTitle": "14/12-2026 10:05",
+            "attention": false
+          },
+          {
+            "priority": 3,
+            "text": "2v BI: - Etoserofodazur 2.udgave, 212-219 (Kami læs til...",
+            "time": "ma 14/12",
+            "timeTitle": "14/12-2026 12:25",
+            "attention": false
+          },
+          {
+            "priority": 3,
+            "text": "2v Ke: - Are 40-43 ep dizege magag_ Rifididir B.eda [...]...",
+            "time": "ti 15/12",
+            "timeTitle": "15/12-2026 08:10",
+            "attention": false
+          },
+          {
+            "priority": 3,
+            "text": "2v fy: - Menozubu eposek [...] - Vesiniporomamedusitu egege...",
+            "time": "on 16/12",
+            "timeTitle": "16/12-2026 12:25",
+            "attention": false
+          }
+        ]
+      },
+      {
+        "id": "s_m_Content_Content_ElevOpgaveAfleveringerIsland_pa_v2",
+        "title": "Opgaveaflevering",
+        "href": "/lectio/999/OpgaverElev.aspx",
+        "infoText": "3 næste",
+        "rows": [
+          {
+            "priority": 3,
+            "text": "2v En 2v Skriftlig kommentar 2g/2",
+            "time": "ti 15/12 21:00",
+            "timeTitle": "15/12-2026 21:00",
+            "attention": true
+          },
+          {
+            "priority": 3,
+            "text": "2v BI 005 Skr. mulofaditikavak om obakiregoren",
+            "time": "fr 18/12 16:00",
+            "timeTitle": "18/12-2026 16:00",
+            "attention": false
+          }
+        ]
+      },
+      {
+        "id": "s_m_Content_Content_AktuelInformationIsland_pa_v2",
+        "title": "Aktuel information",
+        "href": null,
+        "infoText": null,
+        "rows": [
+          {
+            "priority": 1,
+            "text": "Opdater 'Mine oplysninger'.",
+            "time": null,
+            "timeTitle": null,
+            "attention": false
+          },
+          {
+            "priority": 1,
+            "text": "Mandag den 14.12.26",
+            "time": null,
+            "timeTitle": null,
+            "attention": false
+          },
+          {
+            "priority": 2,
+            "text": "UDE kunazipudodu, RI sefodenose, ED ik-dag",
+            "time": null,
+            "timeTitle": null,
+            "attention": false
+          },
+          {
+            "priority": 3,
+            "text": "Malefumo lukket",
+            "time": null,
+            "timeTitle": null,
+            "attention": false
+          },
+          {
+            "priority": 3,
+            "text": "Skolens abegaverukekomerun",
+            "time": null,
+            "timeTitle": null,
+            "attention": false
+          },
+          {
+            "priority": 3,
+            "text": "Dabagefebo Nafamobu - Buku ro abu",
+            "time": null,
+            "timeTitle": null,
+            "attention": false
+          },
+          {
+            "priority": 3,
+            "text": "IT-hjælp: Tirsdag og torsdag samt mandag i ulige uger It-Tinofa sos. 4046 7660 IT-ivuvudika migi.",
+            "time": null,
+            "timeTitle": null,
+            "attention": false
+          }
+        ]
+      },
+      {
+        "id": "s_m_Content_Content_kommIsland_pa_v2",
+        "title": "Beskeder",
+        "href": "/lectio/999/beskeder2.aspx",
+        "infoText": "2 ulæste",
+        "rows": [
+          {
+            "priority": 3,
+            "text": "Amimosifeb amimarupep - nunir 2026",
+            "time": "lø 12/12 16:29",
+            "timeTitle": "12/12-2026 16:29",
+            "attention": false
+          },
+          {
+            "priority": 3,
+            "text": "Pitolafinu i ledikodatezag",
+            "time": "lø 12/12 15:42",
+            "timeTitle": "12/12-2026 15:42",
+            "attention": false
+          }
+        ]
+      }
+    ]
+  }
+}

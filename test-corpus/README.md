@@ -17,9 +17,11 @@ tools/                                            anonymizer, leak check, corpus
 
 ## Anonymizer (`tools/anonymize.ts`)
 Keeps every tag/class/id, the Lectio UI vocabulary (`tools/vocab.ts`), dates, times and
-week numbers. Replaces names and free text with consistent fake words, numeric ids (≥ 5
-digits, in attributes, URLs and text) with consistent fake digits, the school id with
-`999`, percentages / absence fractions / grades with synthetic values in the same format,
+week numbers. A `d/M` right after a weekday ("ti 1/9", "fr. 4/12") is a date even inside
+absence tables, where other `d/M`-shaped tokens are faked as absence fractions.
+Replaces names and free text with consistent fake words, numeric ids (≥ 5 digits, in
+attributes, URLs and text) with consistent fake digits, the school id with `999`,
+percentages / absence fractions / grades with synthetic values in the same format,
 and whole prose lines (notes, homework, messages) including their common words. Strips
 inline scripts, comments, `__VIEWSTATE` & co, e-mails, phone and CPR numbers; drops unknown
 attributes. Consistency is per capture; fakes come from a seeded PRNG in order of first
@@ -35,12 +37,23 @@ never hand-edit a fixture.**
 ## Commands
 ```
 bun install
-bun test ./tools                                   # anonymizer + leak-check unit tests
+bun run verify          # everything below in one go; run before every commit
+bun test ./tools        # unit tests (anonymizer, leak check, dates, hashes, manifest)
+bun run leak-check      # every real fixture vs its private source: no leaks, and
+                        # byte-identical to anonymize(source, seed)
+bun run stamp           # VERSION stamp (commit, dirty, sha256) for a vendored copy
+bun run check-vendored <copy>...                 # is a vendored copy current?
+bun run vendor <dest> [--flat]                   # write + stamp a vendored copy
 EXTENSION_DIR=../wt-radar-corpus bun run tools/build-corpus.ts   # anonymize, leak-check, shape-parity, manifest
 bun run ../wt-radar-corpus/tools/corpus/generate-goldens.ts .    # goldens from the extension parsers
 bun run tools/verify-fixtures.ts                   # static checks, no private data needed
 bun run tools/anonymize-cli.ts <src.html> <out.html> --seed N    # one page
 ```
+`verify` skips the private-source checks when `CI` is set or with `--no-sources`; locally a
+missing source fails. Its date step requires every weekday date ("ti 1/9") to be a real
+date in the capture's school year, and every fravær-årsager `dateText` to agree with its
+`date`. CI: `.github/workflows/corpus.yml` (for when this repo has a remote).
+
 Shape parity: the build parses source and anonymized output with the extension parsers and
 requires identical output shape (same counts, same empty fields, same dates/times/status).
 
@@ -51,7 +64,9 @@ bugs must not become truth: `extension/tools/corpus/corrections.ts` rewrites aff
 expected failures. Today: `multi-day-bricks` (the extension drops multi-day bricks).
 
 ## Consumers
-Each app repo vendors a plain copy of this corpus (no submodule) and has a sync script:
+Each app repo vendors a plain copy of this corpus (no submodule) and has a sync script. The
+copy is stamped with the corpus HEAD, a dirty flag and the content hash (`bun run stamp`;
+`bun run vendor <dest> [--flat]` copies and stamps in one step):
 - extension: `test-corpus/`, `tools/corpus/sync-test-corpus.sh`, test `tools/corpus/corpus.test.ts`
 - Android: `app/src/test/resources/test-corpus/`, `scripts/sync-test-corpus.sh`, `CorpusTest.kt`
 - iOS: `BetterLectioTests/TestCorpus/` (flattened names), `scripts/sync-test-corpus.sh`, `CorpusTests.swift`

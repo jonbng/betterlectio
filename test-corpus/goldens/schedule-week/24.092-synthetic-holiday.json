@@ -1,0 +1,82 @@
+{
+  "page": "schedule-week",
+  "fixture": "fixtures/schedule-week/24.092-synthetic-holiday.html",
+  "lectioVersion": "24.092",
+  "corrections": [],
+  "model": {
+    "days": [
+      "2026-12-21",
+      "2026-12-22",
+      "2026-12-23",
+      "2026-12-24",
+      "2026-12-25"
+    ],
+    "lessons": [
+      {
+        "key": "AD9bbc7db647d59f4f34ea4134fd2e2883",
+        "date": "2026-12-21",
+        "start": null,
+        "end": null,
+        "allDay": true,
+        "title": "Juleferie",
+        "teacher": null,
+        "room": null,
+        "status": "normal",
+        "note": null,
+        "homework": null
+      },
+      {
+        "key": "ADeae205e90b2b644b7da7cff9f1a3b342",
+        "date": "2026-12-22",
+        "start": null,
+        "end": null,
+        "allDay": true,
+        "title": "Juleferie",
+        "teacher": null,
+        "room": null,
+        "status": "normal",
+        "note": null,
+        "homework": null
+      },
+      {
+        "key": "AD3b62f6b7f26dd5a92c55ba8344091aeb",
+        "date": "2026-12-23",
+        "start": null,
+        "end": null,
+        "allDay": true,
+        "title": "Juleferie",
+        "teacher": null,
+        "room": null,
+        "status": "normal",
+        "note": null,
+        "homework": null
+      },
+      {
+        "key": "AD4faf29aa5e40c03a196f71accd551bc3",
+        "date": "2026-12-24",
+        "start": null,
+        "end": null,
+        "allDay": true,
+        "title": "Juleferie",
+        "teacher": null,
+        "room": null,
+        "status": "normal",
+        "note": null,
+        "homework": null
+      },
+      {
+        "key": "AD8c09ba230381bb0d6d4cd0a9183684c2",
+        "date": "2026-12-25",
+        "start": null,
+        "end": null,
+        "allDay": true,
+        "title": "Juleferie",
+        "teacher": null,
+        "room": null,
+        "status": "normal",
+        "note": null,
+        "homework": null
+      }
+    ]
+  }
+}

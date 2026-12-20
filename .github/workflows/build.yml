@@ -38,6 +38,56 @@ jobs:
           DENO_NO_PACKAGE_JSON: "1"
         run: deno test --no-prompt --no-lock --node-modules-dir=none --allow-env --allow-read supabase/functions/
 
+  # The whole Chrome extension on the anonymized Lectio pages in test-corpus/,
+  # offline (tools/fixture-e2e/README.md): every page kind must render its
+  # redesign with no native fallback, no console error and no Lectio write
+  # outside tools/fixture-e2e/allowlist.json. Plus the golden corpus and its
+  # page contracts, which gate the same fixtures. Chromium runs headless; the
+  # harness aborts every non-Lectio request and maps every host name to
+  # NOTFOUND, so nothing leaves the runner.
+  fixture-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        run: bunx playwright install --with-deps chromium
+
+      - name: Corpus goldens and page contracts
+        run: bun test tools/corpus
+
+      # Builds .output/chrome-mv3 itself (bun run build), then opens every page.
+      # Build secrets are optional here: Supabase and PostHog are aborted anyway.
+      - name: Fixture e2e (headless Chromium)
+        run: bun run test:fixtures
+        env:
+          FIXTURE_E2E_OUT: ${{ runner.temp }}/fixture-e2e
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_POSTHOG_KEY: ${{ secrets.VITE_POSTHOG_KEY }}
+          VITE_POSTHOG_HOST: ${{ secrets.VITE_POSTHOG_HOST }}
+
+      - name: Upload fixture e2e screenshots and summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fixture-e2e
+          path: ${{ runner.temp }}/fixture-e2e
+          if-no-files-found: ignore
+          retention-days: 7
+
   build:
     runs-on: ubuntu-latest
 

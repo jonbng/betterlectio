@@ -277,7 +277,7 @@ describe('normal content is unchanged', () => {
 // dropped subtrees sat), so unwrapping must never lose a character.
 const corpusPath = (rel: string) => fileURLToPath(new URL(`../test-corpus/${rel}`, import.meta.url));
 const manifest = JSON.parse(readFileSync(corpusPath('manifest.json'), 'utf8')) as {
-  entries: Array<{ page: string; fixture: string }>;
+  entries: Array<{ page: string; fixture: string; expectHealth?: { result: 'ok' | 'fail' } }>;
 };
 
 /** Subtrees the sanitizer drops on purpose (code, embedded documents, form controls, SVG/MathML). */
@@ -307,7 +307,9 @@ const FRAGMENT_SELECTORS: Record<string, string[]> = {
 
 describe('no content loss on corpus fragments', () => {
   for (const entry of manifest.entries) {
-    const selectors = FRAGMENT_SELECTORS[entry.page];
+    // Adversarial fixtures (expectHealth fail) have the ids these selectors
+    // look for renamed on purpose; only their whole-page check applies.
+    const selectors = entry.expectHealth?.result === 'fail' ? undefined : FRAGMENT_SELECTORS[entry.page];
     const html = readFileSync(corpusPath(entry.fixture), 'utf8');
     const { document } = parseHTML(html);
 
