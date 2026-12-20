@@ -58,6 +58,7 @@ import { draftContext, useDraft } from '@/lib/use-draft';
 import { DraftRestoredNotice } from '@/components/DraftRestoredNotice';
 import { LectioImg } from '@/components/LectioImg';
 import { openInLectio } from '@/lib/beskeder-route';
+import { openInLectioHref } from '@/lib/elevaflevering-route';
 
 const EMPTY_COMMENT_DRAFT = { comment: '' };
 
@@ -914,7 +915,7 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
                 </button>
                 {entry && (
                   <a
-                    href={entry.url}
+                    href={openInLectioHref(entry.url)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex h-9 items-center gap-2 rounded-md px-3 text-sm font-medium text-muted-foreground transition-[color,background-color] duration-150 hover:bg-accent hover:text-foreground no-underline"
@@ -1079,7 +1080,7 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
 
             {entry && (
               <a
-                href={entry.url}
+                href={openInLectioHref(entry.url)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className={cn(
@@ -1097,8 +1098,9 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
     </div>
   );
 
-  // Page mode: "Åbn i Lectio" keeps native Lectio for the rest of that flow
-  // (its postbacks too), so the student can finish there.
+  // "Åbn i Lectio" keeps native Lectio for the rest of that flow (its
+  // postbacks too), so the student can finish there. Page mode: same tab.
+  // Sheet/modal (and a modified click): a new tab, marked #bl-native.
   const openNative = (event: MouseEvent) => {
     if (!isPage || !entry) return;
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -1132,7 +1134,7 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
           </a>
           {entry && (
             <a
-              href={entry.url}
+              href={openInLectioHref(entry.url)}
               {...openInLectioProps}
               className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-muted-foreground no-underline transition-[color,background-color] duration-150 hover:bg-muted hover:text-foreground"
             >
@@ -1196,7 +1198,7 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
                   </button>
                   {entry && (
                     <a
-                      href={entry.url}
+                      href={openInLectioHref(entry.url)}
                       {...openInLectioProps}
                       className="inline-flex h-9 items-center gap-2 rounded-md px-3 text-sm font-medium text-muted-foreground transition-[color,background-color] duration-150 hover:bg-accent hover:text-foreground no-underline"
                     >
@@ -1431,7 +1433,7 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
               </div>
               {entry && (
                 <a
-                  href={entry.url}
+                  href={openInLectioHref(entry.url)}
                   {...openInLectioProps}
                   className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm text-muted-foreground no-underline transition-colors duration-150 hover:bg-muted hover:text-foreground"
                 >

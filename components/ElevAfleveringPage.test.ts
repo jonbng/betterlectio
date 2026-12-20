@@ -14,10 +14,16 @@ import {
 import {
   POSTBACK_ANSWER_KEY,
   POSTBACK_ANSWER_MS,
+  OPEN_IN_LECTIO_HASH,
   armPostbackAnswer,
   consumePostbackAnswer,
   exerciseIdFromUrl,
+  hasOpenInLectioMarker,
+  openInLectioHref,
+  startMarkedNativeFlow,
+  withoutOpenInLectioMarker,
 } from '@/lib/elevaflevering-route';
+import { NATIVE_FLOW_KEY, continueNativeFlow, leaveNativeFlow } from '@/lib/beskeder-route';
 import { classifyHealthFailure } from '@/lib/parser-telemetry';
 import { isPageHealthError, PageHealthError } from '@/lib/page-health';
 import { offersShowAnyway } from '@/lib/native-fallback';
@@ -104,6 +110,55 @@ describe('ElevAflevering route predicate', () => {
     assert.equal(consumePostbackAnswer(URL_, store, 10), false);
     assert.equal(store.map.has(POSTBACK_ANSWER_KEY), false);
     assert.equal(consumePostbackAnswer(URL_, null, 10), false);
+  });
+});
+
+describe('"Åbn i Lectio" from the sheet/modal reaches native Lectio', () => {
+  // The sheet/modal link opens a noopener tab: empty sessionStorage, plain GET.
+  const relative = '/lectio/94/ElevAflevering.aspx?elevid=72721772775&exerciseid=81831945779&prevurl=OpgaverElev.aspx';
+
+  test('the link carries the marker; Lectio still gets the exact same request', () => {
+    const href = openInLectioHref(relative);
+    assert.equal(href, relative + OPEN_IN_LECTIO_HASH);
+    assert.equal(openInLectioHref(href), href);
+    const landed = new URL(href, 'https://www.lectio.dk/').href;
+    assert.equal(isElevAfleveringUrl(landed), true);
+    assert.equal(hasOpenInLectioMarker(landed), true);
+    // The hash is never sent: path and query are untouched.
+    const sent = new URL(landed);
+    assert.equal(sent.pathname + sent.search, relative);
+    assert.equal(withoutOpenInLectioMarker(landed), URL_);
+  });
+
+  test('a marked load in a fresh tab stays native, postbacks included', () => {
+    const store = memoryStore();
+    const now = 5_000_000;
+    const landed = new URL(openInLectioHref(relative), 'https://www.lectio.dk/').href;
+    assert.equal(startMarkedNativeFlow(landed, store, now), true);
+    const href = withoutOpenInLectioMarker(landed);
+    assert.equal(continueNativeFlow(href, URL_, store, now + 10), true);
+    // A native upload posts back to the form action: still native.
+    leaveNativeFlow(true, store, now + 20);
+    assert.equal(continueNativeFlow(URL_, URL_, store, now + 30), true);
+  });
+
+  test('an unmarked load in a fresh tab is redesigned (the regression)', () => {
+    const store = memoryStore();
+    assert.equal(startMarkedNativeFlow(URL_, store, 0), false);
+    assert.equal(store.map.has(NATIVE_FLOW_KEY), false);
+    assert.equal(continueNativeFlow(URL_, URL_, store, 0), false);
+    assert.equal(shouldInjectElevAflevering(URL_, { postbackAnswer: false }), true);
+    assert.equal(hasOpenInLectioMarker(URL_ + '#other'), false);
+    assert.equal(withoutOpenInLectioMarker(URL_ + '#other'), URL_ + '#other');
+  });
+});
+
+describe('OpgaveDetailSheet "Åbn i Lectio" links', () => {
+  test('every link to entry.url in the sheet/modal carries the marker', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('./OpgaveDetailSheet.tsx', import.meta.url), 'utf8');
+    assert.equal(/href=\{entry\.url\}/.test(src), false, 'a bare href={entry.url} opens the redesign in the new tab');
+    assert.ok((src.match(/href=\{openInLectioHref\(entry\.url\)\}/g) ?? []).length >= 5);
   });
 });
 

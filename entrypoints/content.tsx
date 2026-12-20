@@ -65,7 +65,9 @@ import {
   consumePostbackAnswer,
   isElevAfleveringUrl,
   shouldInjectElevAflevering,
+  startMarkedNativeFlow,
   watchPostbackAnswer,
+  withoutOpenInLectioMarker,
 } from "@/lib/elevaflevering-route";
 import { countLessonsByDay, recordSchoolDays } from "@/lib/tonight/school-days";
 import { Toaster } from "@/components/ui/sonner";
@@ -1831,6 +1833,15 @@ function layoutAfterRender(
         // (it carries Lectio's own confirmation/validation), and so does the
         // rest of a flow opened with "Åbn i Lectio".
         if (isElevAfleveringUrl(window.location.href)) {
+          // "Åbn i Lectio" from the sheet/modal opens this tab with
+          // #bl-native: start the native flow here and drop the marker.
+          if (startMarkedNativeFlow(window.location.href)) {
+            try {
+              history.replaceState(history.state, "", withoutOpenInLectioMarker(window.location.href));
+            } catch {
+              // The marker just stays in the address bar.
+            }
+          }
           const href = window.location.href;
           const formAction = resolveFormAction(document, href);
           const postbackAnswer = consumePostbackAnswer(href);

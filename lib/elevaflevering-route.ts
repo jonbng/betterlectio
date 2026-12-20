@@ -11,8 +11,18 @@
 // The native flow armed by "Åbn i Lectio" (lib/beskeder-route.ts) covers its
 // own postbacks. `armPostbackAnswer` covers every other native page: when its
 // form is submitted, the next load at its form action is a postback answer.
+//
+// "Åbn i Lectio" from the sheet/modal opens a new tab (noopener), which starts
+// with empty sessionStorage, so it carries `#bl-native` instead. The tab arms
+// the native flow itself (`startMarkedNativeFlow`). A hash never reaches
+// Lectio's server, so the request is exactly the plain GET it always was.
+
+import { armNativeFlow } from './beskeder-route';
 
 export const ELEVAFLEVERING_PAGE = 'elevaflevering';
+
+/** Hash on an "Åbn i Lectio" link that opens in another tab. */
+export const OPEN_IN_LECTIO_HASH = '#bl-native';
 
 /**
  * Static fallback reason (page_fallback / parser_run) when the served page is
@@ -76,6 +86,36 @@ export function isElevAfleveringUrl(href: string): boolean {
 export function shouldInjectElevAflevering(href: string, load: { postbackAnswer: boolean }): boolean {
   if (load.postbackAnswer) return false;
   return isElevAfleveringUrl(href);
+}
+
+function splitHash(href: string): [string, string] {
+  const i = href.indexOf('#');
+  return i < 0 ? [href, ''] : [href.slice(0, i), href.slice(i)];
+}
+
+/** `href` with the "Åbn i Lectio" marker (relative hrefs stay relative). */
+export function openInLectioHref(href: string): string {
+  return splitHash(href)[0] + OPEN_IN_LECTIO_HASH;
+}
+
+/** True when this load came from a marked "Åbn i Lectio" link. */
+export function hasOpenInLectioMarker(href: string): boolean {
+  return splitHash(href)[1] === OPEN_IN_LECTIO_HASH;
+}
+
+/** `href` without the marker (any other hash is kept). */
+export function withoutOpenInLectioMarker(href: string): string {
+  return hasOpenInLectioMarker(href) ? splitHash(href)[0] : href;
+}
+
+/**
+ * A marked load starts the native "Åbn i Lectio" flow for this URL in this
+ * tab, so `continueNativeFlow` keeps it (and its postbacks) native.
+ */
+export function startMarkedNativeFlow(href: string, store: SessionLike | null = session(), now = Date.now()): boolean {
+  if (!hasOpenInLectioMarker(href)) return false;
+  armNativeFlow(withoutOpenInLectioMarker(href), store, now);
+  return true;
 }
 
 function comparable(href: string): string {
