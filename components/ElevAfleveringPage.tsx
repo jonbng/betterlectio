@@ -4,13 +4,10 @@ import type { OpgaveEntry } from '@/components/OpgaverPage';
 import { parseOpgaveDetail, type OpgaveDetail } from '@/lib/opgave-detail';
 import { summarizeTeacherReturn } from '@/lib/opgave-return';
 import { PageHealthError } from '@/lib/page-health';
-import { ELEVAFLEVERING_PAGE } from '@/lib/elevaflevering-route';
+import { ELEVAFLEVERING_PAGE, ELEVAFLEVERING_PARSE_REASON } from '@/lib/elevaflevering-route';
 import { useTranslation } from '@/lib/i18n';
 
-export { isElevAfleveringUrl, shouldInjectElevAflevering } from '@/lib/elevaflevering-route';
-
-/** Static fallback reason (page_fallback / parser_run) when the page cannot be read. */
-export const ELEVAFLEVERING_PARSE_REASON = 'elevaflevering_parse';
+export { ELEVAFLEVERING_PARSE_REASON, isElevAfleveringUrl, shouldInjectElevAflevering } from '@/lib/elevaflevering-route';
 
 /**
  * Parse the assignment page Lectio already served (first paint, no extra

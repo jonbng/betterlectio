@@ -17,7 +17,9 @@ import {
   exerciseIdFromUrl,
 } from '@/lib/elevaflevering-route';
 import { classifyHealthFailure } from '@/lib/parser-telemetry';
-import { isPageHealthError } from '@/lib/page-health';
+import { isPageHealthError, PageHealthError } from '@/lib/page-health';
+import { offersShowAnyway } from '@/lib/native-fallback';
+import { ParseRunTracker } from '@/lib/parse-run';
 
 const URL_ = 'https://www.lectio.dk/lectio/94/ElevAflevering.aspx?elevid=72721772775&exerciseid=81831945779&prevurl=OpgaverElev.aspx';
 
@@ -134,6 +136,47 @@ describe('ElevAflevering parse guard', () => {
       assert.equal(failure.source, 'guard');
       assert.equal((caught as { page: string }).page, 'elevaflevering');
     }
+  });
+});
+
+describe('ElevAflevering fallback offers no show-anyway', () => {
+  // The parse throws before anything is rendered, and the session override is
+  // only honoured inside ParseRunTracker.check(): a "Vis BetterLectio
+  // alligevel" button would reload into the same fallback forever.
+  function tracker(reports: unknown[]) {
+    return new ParseRunTracker({
+      assert: () => {},
+      takeRows: () => undefined,
+      lenient: () => null,
+      showAnyway: () => true,
+      report: (run) => { reports.push(run); },
+    });
+  }
+
+  test('an unreadable assignment page (deleted, Lectio error page) gets no button', () => {
+    let caught: unknown = null;
+    try {
+      parseElevAfleveringDocument(doc('<!doctype html><html><body><h1>Der opstod en fejl</h1></body></html>'), URL_);
+    } catch (err) {
+      caught = err;
+    }
+    const reports: unknown[] = [];
+    // What safeInject does with the error before fallBackToNative.
+    const { source, reason } = tracker(reports).failed('elevaflevering', caught);
+    assert.equal(source, 'guard');
+    assert.equal(reason, ELEVAFLEVERING_PARSE_REASON);
+    assert.equal(offersShowAnyway(source, reason), false);
+    assert.equal(reports.length, 1, 'still one parser_run fallback for telemetry');
+  });
+
+  test('other guard and contract fallbacks keep the button; crashes and remote kills never get it', () => {
+    const guard = Object.assign(new PageHealthError('opgaver', 'opgaver_empty'), { source: 'guard' as const });
+    const { source, reason } = tracker([]).failed('opgaver', guard);
+    assert.equal(offersShowAnyway(source, reason), true);
+    assert.equal(offersShowAnyway('contract', 'skema:rows'), true);
+    assert.equal(offersShowAnyway('exception', 'exception:TypeError'), false);
+    assert.equal(offersShowAnyway('remote', 'remote:elevaflevering'), false);
+    assert.equal(offersShowAnyway('user', 'user:open_in_lectio'), false);
   });
 });
 

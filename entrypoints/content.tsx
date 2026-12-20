@@ -133,7 +133,7 @@ import { mountBypassSurvey, takePendingSurvey } from "@/lib/bypass-survey";
 import { ALL_PAGES_KEY, LAYOUT_KEY, getRemoteLenient, getRemoteOverride, isRemoteNative, refreshRemoteConfigMirror, resolveLayoutOverride } from "@/lib/remote-config";
 import { checkBeskeder, checkBeskederThread, checkDokumenter, checkForside, checkFravaer, checkKarakterer, checkLektier, checkMembers, checkOpgaver, checkProfil, checkSchedule, isPageHealthError } from "@/lib/page-health";
 import { parseScheduleWeekFor } from "@/lib/schedule-week-parse";
-import { hasShowAnywayOverride, reportPageFallback, setShowAnywayOverride, showNativeFallbackPill, type FallbackSource } from "@/lib/native-fallback";
+import { hasShowAnywayOverride, offersShowAnyway, reportPageFallback, setShowAnywayOverride, showNativeFallbackPill, type FallbackSource } from "@/lib/native-fallback";
 import { assertParsedPage, clearParsedPages, parserGuardScope, takeParsedPage, viewedElevIdFromSearch, type GuardOptions } from "@/lib/parser-health";
 import { reportParserRun } from "@/lib/parser-telemetry";
 import { ParseRunTracker, fravaerSiblingDegraded, reportScheduleRun, scheduleOwnerFor } from "@/lib/parse-run";
@@ -857,8 +857,9 @@ function fallBackToNative(
   const restore = injectedPages.get(page);
   injectedPages.delete(page);
   // A failed health check may be our mistake: let the student override it
-  // for this tab (session-scoped). Remote kills and crashes get no button.
-  const showAnyway = source === 'contract' || source === 'guard'
+  // for this tab (session-scoped). Remote kills, crashes and pages with
+  // nothing to render (offersShowAnyway) get no button.
+  const showAnyway = offersShowAnyway(source, reason)
     ? () => {
         setShowAnywayOverride(page);
         // GET the same page (never re-submit a postback).

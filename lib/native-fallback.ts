@@ -12,6 +12,7 @@
 import { captureOncePerSessionByKey, getContentDistinctId } from '@/lib/posthog';
 import { remoteConfigTelemetry, type RemoteConfigAgeBucket } from '@/lib/remote-config';
 import { lectioVersionFromDocument, schoolIdFromPath } from '@/lib/parser-health';
+import { ELEVAFLEVERING_PARSE_REASON } from '@/lib/elevaflevering-route';
 
 export const DEFAULT_FALLBACK_MESSAGE = 'Viser Lectio’s egen side — vi kigger på det';
 export const SHOW_ANYWAY_LABEL = 'Vis BetterLectio alligevel';
@@ -36,6 +37,21 @@ function tabStorage(): SessionStore | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Fallback reasons with nothing to show even if the student insists: the
+ * injector throws before it has anything to render (the served page is not
+ * one we can read at all), and the override is only honoured inside
+ * ParseRunTracker.check(). A button there would just reload into the same
+ * fallback.
+ */
+const NOTHING_TO_SHOW_REASONS: ReadonlySet<string> = new Set([ELEVAFLEVERING_PARSE_REASON]);
+
+/** Does this fallback get the "Vis BetterLectio alligevel" button? */
+export function offersShowAnyway(source: FallbackSource, reason: string): boolean {
+  if (source !== 'contract' && source !== 'guard') return false;
+  return !NOTHING_TO_SHOW_REASONS.has(reason);
 }
 
 /** True when the student chose to see BetterLectio on `page` in this tab. */

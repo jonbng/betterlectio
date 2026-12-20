@@ -14,6 +14,14 @@
 
 export const ELEVAFLEVERING_PAGE = 'elevaflevering';
 
+/**
+ * Static fallback reason (page_fallback / parser_run) when the served page is
+ * not a readable assignment page (deleted assignment, Lectio error page). There
+ * is nothing to render then, so this fallback offers no "Vis BetterLectio
+ * alligevel" (see `offersShowAnyway` in lib/native-fallback).
+ */
+export const ELEVAFLEVERING_PARSE_REASON = 'elevaflevering_parse';
+
 export const POSTBACK_ANSWER_KEY = 'bl-elevaflevering-postback';
 /** A postback answer arrives within seconds; uploads can take a while. */
 export const POSTBACK_ANSWER_MS = 10 * 60_000;
