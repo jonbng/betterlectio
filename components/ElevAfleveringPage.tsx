@@ -1,9 +1,10 @@
-import { useEffect, useMemo } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { OpgaveDetailSheet } from '@/components/OpgaveDetailSheet';
 import type { OpgaveEntry } from '@/components/OpgaverPage';
 import { parseOpgaveDetail, type OpgaveDetail } from '@/lib/opgave-detail';
 import { summarizeTeacherReturn } from '@/lib/opgave-return';
 import { PageHealthError } from '@/lib/page-health';
+import { getExerciseIdFromUrl } from '@/lib/opgaver-ignored';
 import { ELEVAFLEVERING_PAGE, ELEVAFLEVERING_PARSE_REASON } from '@/lib/elevaflevering-route';
 import { useTranslation } from '@/lib/i18n';
 
@@ -85,6 +86,30 @@ export function entryFromDetail(detail: OpgaveDetail, now: Date = new Date()): O
   };
 }
 
+/** The entry as handed in (what the Opgaver list shows after a submit). */
+export function markEntrySubmitted(entry: OpgaveEntry): OpgaveEntry {
+  if (entry.status === 'afleveret') return entry;
+  return { ...entry, status: 'afleveret', statusText: 'Afleveret' };
+}
+
+/**
+ * Calls `onSubmitted` when the detail sheet reports a hand-in that landed
+ * (`betterlectio:opgaveSubmitted`) for this assignment. Returns the unsubscribe.
+ */
+export function subscribeOpgaveSubmitted(
+  target: EventTarget,
+  entryUrl: string,
+  onSubmitted: () => void,
+): () => void {
+  const exerciseId = getExerciseIdFromUrl(entryUrl);
+  const handler = (e: Event) => {
+    const eid = (e as CustomEvent<{ url?: string; exerciseId?: string | null }>).detail?.exerciseId;
+    if (exerciseId && eid === exerciseId) onSubmitted();
+  };
+  target.addEventListener('betterlectio:opgaveSubmitted', handler);
+  return () => target.removeEventListener('betterlectio:opgaveSubmitted', handler);
+}
+
 interface Props {
   detail: OpgaveDetail;
   schoolId: string;
@@ -93,7 +118,19 @@ interface Props {
 /** BetterLectio's assignment page on a direct ElevAflevering link. */
 export function ElevAfleveringPage({ detail, schoolId }: Props) {
   const { t } = useTranslation();
-  const entry = useMemo(() => entryFromDetail(detail), [detail]);
+  const baseEntry = useMemo(() => entryFromDetail(detail), [detail]);
+  // The sheet refetches its own detail after a hand-in, but the status chip,
+  // the overdue text and "Ignorer manglende" come from this entry: flip it to
+  // Afleveret when the hand-in lands, like the Opgaver list does.
+  const [submitted, setSubmitted] = useState(false);
+  useEffect(
+    () => subscribeOpgaveSubmitted(window, baseEntry.url, () => setSubmitted(true)),
+    [baseEntry.url],
+  );
+  const entry = useMemo(
+    () => (submitted ? markEntrySubmitted(baseEntry) : baseEntry),
+    [submitted, baseEntry],
+  );
 
   useEffect(() => {
     try {

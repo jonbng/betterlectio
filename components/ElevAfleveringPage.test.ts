@@ -5,6 +5,8 @@ import {
   ELEVAFLEVERING_PARSE_REASON,
   entryFromDetail,
   isElevAfleveringUrl,
+  markEntrySubmitted,
+  subscribeOpgaveSubmitted,
   parseAfleveringsfrist,
   parseElevAfleveringDocument,
   shouldInjectElevAflevering,
@@ -201,5 +203,46 @@ describe('entryFromDetail', () => {
   test('parseAfleveringsfrist reads Lectio dates', () => {
     assert.equal(parseAfleveringsfrist('7/9-2026 16:00')?.getTime(), new Date(2026, 8, 7, 16, 0).getTime());
     assert.equal(parseAfleveringsfrist('nonsense'), null);
+  });
+});
+
+describe('hand-in on the direct page', () => {
+  const submitted = (exerciseId: string | null) =>
+    new CustomEvent('betterlectio:opgaveSubmitted', { detail: { url: URL_, exerciseId } });
+
+  test('a landed hand-in for this assignment turns Mangler into Afleveret', () => {
+    const detail = parseElevAfleveringDocument(doc(PAGE), URL_);
+    const entry = entryFromDetail(detail, new Date(2026, 8, 26));
+    assert.equal(entry.status, 'mangler');
+
+    const target = new EventTarget();
+    let current = entry;
+    const off = subscribeOpgaveSubmitted(target, entry.url, () => { current = markEntrySubmitted(current); });
+
+    target.dispatchEvent(submitted('99999'));
+    assert.equal(current.status, 'mangler', 'another assignment\'s hand-in is ignored');
+    target.dispatchEvent(submitted(null));
+    assert.equal(current.status, 'mangler');
+
+    target.dispatchEvent(submitted('81831945779'));
+    assert.equal(current.status, 'afleveret');
+    assert.equal(current.statusText, 'Afleveret');
+    assert.equal(current.deadline.getTime(), entry.deadline.getTime());
+    off();
+  });
+
+  test('unsubscribe stops listening', () => {
+    const target = new EventTarget();
+    let calls = 0;
+    const off = subscribeOpgaveSubmitted(target, URL_, () => { calls++; });
+    off();
+    target.dispatchEvent(submitted('81831945779'));
+    assert.equal(calls, 0);
+  });
+
+  test('markEntrySubmitted keeps an already handed-in entry as is', () => {
+    const detail = parseElevAfleveringDocument(doc(PAGE.replace('Ikke aflev./ Fravær: 100%', 'Afleveret / Fravær: 0%')), URL_);
+    const entry = entryFromDetail(detail, new Date(2026, 8, 26));
+    assert.equal(markEntrySubmitted(entry), entry);
   });
 });
