@@ -11,6 +11,7 @@
 //   offline      browser offline: URL unchanged, offline card, back online -> lesson
 //   unavailable  503: URL unchanged, unavailable card, Prøv igen after a 200 -> lesson
 //   reachable    network error while Lectio's forside answers: unavailable card
+//   openlink     503 card: clicking Åbn i Lectio navigates the page to the lesson
 //   login        login page answer: overlay closes and the page navigates (one GET, no retry)
 //   dark         offline card in dark mode (screenshot only)
 //
@@ -200,6 +201,30 @@ const scenarios = {
     check('reachable: URL unchanged', page.url() === before, page.url());
     await shot(page, 'lesson-overlay-network-reachable');
     activityMode = 'ok';
+  },
+
+  async openlink(page) {
+    await openSkema(page);
+    const before = page.url();
+    activityMode = '503';
+    await openLesson(page);
+    const card = await page.waitForSelector(ERROR_CARD('unavailable'), { timeout: 15000 }).catch(() => null);
+    check('openlink: unavailable card shows', !!card);
+    const sel = `${ERROR_CARD('unavailable')} a[href*="aktivitetforside2.aspx"]`;
+    const link = await page.$(sel);
+    check('openlink: link opts out of the activity modal', !!link && (await link.getAttribute('data-no-activity-modal')) === 'true');
+    // Lectio is back by the time the user clicks: the real page should load.
+    activityMode = 'ok';
+    activityGets = 0;
+    const navigated = link
+      ? await Promise.all([
+          page.waitForURL((u) => u.href !== before && /aktivitetforside2\.aspx/i.test(u.pathname) && u.searchParams.get('absid') === '73311001234', { timeout: 15000 }).then(() => true).catch(() => false),
+          page.click(sel),
+        ]).then(([ok]) => ok)
+      : false;
+    check('openlink: Åbn i Lectio navigates the page to the lesson', navigated, page.url());
+    check('openlink: the lesson document was requested', activityGets >= 1, `gets=${activityGets}`);
+    await shot(page, 'lesson-overlay-openlink-navigated');
   },
 
   async login(page) {

@@ -1351,6 +1351,7 @@ function ActivityLoadErrorCard({
             </button>
             <a
               href={lectioUrl}
+              data-no-activity-modal="true"
               className="inline-flex h-9 items-center gap-2 rounded-md px-3 text-sm font-medium text-muted-foreground no-underline transition-[color,background-color] duration-150 hover:bg-accent hover:text-foreground"
             >
               <ExternalLink size={15} aria-hidden="true" />
