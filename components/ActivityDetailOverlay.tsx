@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { createPortal } from "preact/compat";
 import {
+  AlertTriangle,
   ArrowRightLeft,
   Ban,
   BookOpen,
@@ -25,6 +26,7 @@ import {
   StickyNote,
   User,
   Users,
+  WifiOff,
   X,
 } from "lucide-react";
 import {
@@ -63,6 +65,7 @@ import {
   type InlineEmbed,
 } from "@/lib/inline-embeds";
 import { isQuestionnaireUrl } from "@/lib/activity-detail";
+import { classifyActivityLoadError } from "@/lib/activity-load-error";
 import { isLectioHostedUrl } from "@/lib/lectio-fetch";
 import { getLoggedInUserId, isViewingOwnPage } from "@/lib/profile-cache";
 import { toLocalISODate } from "@/lib/local-date";
@@ -97,6 +100,16 @@ export function ActivityDetailOverlay({
   const [membersLoading, setMembersLoading] = useState(false);
   const [membersError, setMembersError] = useState<string | null>(null);
   const [viewerItem, setViewerItem] = useState<FileViewerItem | null>(null);
+  // A transient load failure (offline, timeout, 5xx) keeps the overlay open
+  // with a retry card instead of navigating away. Tagged with the url it
+  // belongs to, so a different lesson never shows a stale card.
+  const [loadError, setLoadError] = useState<{ kind: ActivityLoadFailure; url: string } | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
+  const activeLoadError = open && loadError && loadError.url === url ? loadError.kind : null;
+  const retryLoad = useCallback(() => {
+    setLoadError(null);
+    setReloadToken((token) => token + 1);
+  }, []);
   const closeViewer = useCallback(() => setViewerItem(null), []);
   const dialogRef = useRef<HTMLDivElement>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
@@ -107,21 +120,31 @@ export function ActivityDetailOverlay({
     if (!open || !url) return;
 
     let cancelled = false;
+    const controller = new AbortController();
     setDetail(null);
     setNavigating(false);
     setNavError(null);
     setLastNavTarget(null);
+    setLoadError(null);
     setLoading(true);
 
-    fetchActivityDetail(url)
+    fetchActivityDetail(url, controller.signal)
       .then((next) => {
         if (cancelled) return;
         setDetail(next);
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (cancelled) return;
-        onOpenChange(false);
-        window.location.href = new URL(url, window.location.origin).href;
+        const kind = classifyActivityLoadError(err, navigator.onLine !== false);
+        if (kind === "cancelled") return;
+        if (kind === "navigate") {
+          // Logged out, 4xx or a page we cannot read: let Lectio show it.
+          // Never retried here, so a stale autologin key is not presented again.
+          onOpenChange(false);
+          window.location.href = new URL(url, window.location.origin).href;
+          return;
+        }
+        setLoadError({ kind, url });
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -129,8 +152,22 @@ export function ActivityDetailOverlay({
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [open, url, onOpenChange]);
+  }, [open, url, onOpenChange, reloadToken]);
+
+  // Closing drops the card, so a reopen starts from a fresh load.
+  useEffect(() => {
+    if (!open) setLoadError(null);
+  }, [open]);
+
+  // While the offline card shows, retry once when the browser is back online.
+  useEffect(() => {
+    if (activeLoadError !== "offline") return;
+    const onOnline = () => retryLoad();
+    window.addEventListener("online", onOnline, { once: true });
+    return () => window.removeEventListener("online", onOnline);
+  }, [activeLoadError, retryLoad]);
 
   useEffect(() => {
     if (!open) return;
@@ -360,7 +397,20 @@ export function ActivityDetailOverlay({
           </div>
         )}
 
-        {loading || !detail ? (
+        {activeLoadError && !loading && url ? (
+          <ActivityLoadErrorCard
+            kind={activeLoadError}
+            mode={mode}
+            lectioUrl={new URL(url, window.location.origin).href}
+            onRetry={() => {
+              retryLoad();
+              // The button unmounts; keep focus inside the dialog.
+              dialogRef.current?.focus();
+            }}
+            onClose={() => onOpenChange(false)}
+            onSwapViewMode={onSwapViewMode}
+          />
+        ) : loading || !detail ? (
           <ModalSkeleton mode={mode} />
         ) : (
           <>
@@ -1235,6 +1285,81 @@ function HomeworkDoneToggle({
       {done ? <CircleCheck size={15} /> : <Circle size={15} />}
       {done ? t('lessonOverlay.done') : t('lessonOverlay.markDone')}
     </button>
+  );
+}
+
+type ActivityLoadFailure = "offline" | "unavailable";
+
+/**
+ * Shown instead of the lesson when it could not be fetched for a transient
+ * reason. Same card as the Opgaver/Fravær sheets: icon, message, Prøv igen
+ * and a plain link to the lesson in Lectio.
+ */
+function ActivityLoadErrorCard({
+  kind,
+  mode,
+  lectioUrl,
+  onRetry,
+  onClose,
+  onSwapViewMode,
+}: {
+  kind: ActivityLoadFailure;
+  mode: ActivityDetailViewMode;
+  lectioUrl: string;
+  onRetry: () => void;
+  onClose: () => void;
+  onSwapViewMode?: () => void;
+}) {
+  const { t } = useTranslation();
+  const Icon = kind === "offline" ? WifiOff : AlertTriangle;
+  return (
+    <div className="flex flex-1 flex-col" data-bl-activity-load-error={kind}>
+      <div className="flex items-center justify-end gap-1.5 px-5 pt-5">
+        {onSwapViewMode ? (
+          <IconButton
+            onClick={onSwapViewMode}
+            aria-label={mode === "sheet" ? t("activityModal.swapToModal") : t("activityModal.swapToSheet")}
+            title={mode === "sheet" ? t("activityModal.swapToModal") : t("activityModal.swapToSheet")}
+          >
+            {mode === "sheet" ? <Maximize2 size={16} /> : <PanelRightOpen size={16} />}
+          </IconButton>
+        ) : null}
+        <IconButton onClick={onClose} aria-label={t("activityModal.closeLabel")}>
+          <X size={16} />
+        </IconButton>
+      </div>
+      <div className="flex flex-1 items-center justify-center px-8 py-12 max-[600px]:px-5">
+        <div
+          role="alert"
+          className="flex max-w-sm flex-col items-center justify-center gap-3 rounded-xl border border-border bg-card px-6 py-10 text-center"
+        >
+          <Icon size={28} className="text-muted-foreground" aria-hidden="true" />
+          <h2 id="activity-detail-title" className="m-0 text-base font-semibold text-foreground">
+            {t("activityModal.loadErrorTitle")}
+          </h2>
+          <p className="m-0 text-sm text-muted-foreground">
+            {kind === "offline" ? t("activityModal.loadErrorOffline") : t("activityModal.loadErrorUnavailable")}
+          </p>
+          <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border border-input bg-background px-3 text-sm font-medium text-foreground transition-[color,background-color] duration-150 hover:bg-accent"
+              onClick={onRetry}
+            >
+              <RefreshCw size={15} aria-hidden="true" />
+              {t("activityModal.loadErrorRetry")}
+            </button>
+            <a
+              href={lectioUrl}
+              className="inline-flex h-9 items-center gap-2 rounded-md px-3 text-sm font-medium text-muted-foreground no-underline transition-[color,background-color] duration-150 hover:bg-accent hover:text-foreground"
+            >
+              <ExternalLink size={15} aria-hidden="true" />
+              {t("activityModal.loadErrorOpenInLectio")}
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 

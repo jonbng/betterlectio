@@ -1120,6 +1120,11 @@ export const da = {
     elevfeedbackSessionExpired: 'Din Lectio-session er udløbet. Log ind igen i Lectio, og prøv derefter igen.',
     elevfeedbackEditorError: 'Lectios editor kunne ikke åbnes sikkert. Prøv igen, eller fortsæt direkte i Lectio.',
     elevfeedbackCloseConfirm: 'Lectio kunne ikke kontrollere, om dine ændringer er gemt. Vil du lukke alligevel?',
+    loadErrorTitle: 'Lektionen kunne ikke hentes',
+    loadErrorOffline: 'Du er offline. Vi prøver igen, så snart du har forbindelse.',
+    loadErrorUnavailable: 'Lectio svarer ikke lige nu. Prøv igen om lidt.',
+    loadErrorRetry: 'Prøv igen',
+    loadErrorOpenInLectio: 'Åbn i Lectio',
   },
   privatAftale: {
     ariaLabel: 'Privat aftale',

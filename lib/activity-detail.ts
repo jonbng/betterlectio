@@ -933,6 +933,18 @@ function isAbortError(err: unknown): boolean {
   return err instanceof DOMException ? err.name === 'AbortError' : err instanceof Error && err.name === 'AbortError';
 }
 
+/**
+ * Lectio answered the activity GET/postback with a non-2xx status. Carries the
+ * status so the overlay can tell a transient 5xx/408/429 (keep the overlay
+ * open, offer a retry) from a 4xx (navigate to the real page).
+ */
+export class ActivityFetchHttpError extends Error {
+  constructor(public readonly status: number) {
+    super(`Failed to fetch activity (${status})`);
+    this.name = 'ActivityFetchHttpError';
+  }
+}
+
 async function fetchActivityDoc(url: string, init?: LectioFetchInit): Promise<{ doc: Document; url: string }> {
   const response = await lectioFetch(url, {
     credentials: "include",
@@ -941,7 +953,7 @@ async function fetchActivityDoc(url: string, init?: LectioFetchInit): Promise<{ 
   });
 
   if (!response.ok) {
-    throw new Error(`Failed to fetch activity (${response.status})`);
+    throw new ActivityFetchHttpError(response.status);
   }
 
   const html = await response.text(); 

@@ -1122,6 +1122,11 @@ export const en = {
     elevfeedbackSessionExpired: 'Your Lectio session has expired. Sign in to Lectio, then try again.',
     elevfeedbackEditorError: 'The Lectio editor could not be opened safely. Try again, or continue directly in Lectio.',
     elevfeedbackCloseConfirm: 'Lectio could not check whether your changes were saved. Close anyway?',
+    loadErrorTitle: 'The lesson could not be loaded',
+    loadErrorOffline: "You're offline. We'll try again as soon as you're connected.",
+    loadErrorUnavailable: 'Lectio is not responding right now. Try again in a moment.',
+    loadErrorRetry: 'Try again',
+    loadErrorOpenInLectio: 'Open in Lectio',
   },
   privatAftale: {
     ariaLabel: 'Private appointment',
