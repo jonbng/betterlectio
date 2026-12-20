@@ -1,5 +1,12 @@
 import { useEffect, useState } from 'preact/hooks';
-import { useTranslation, formatLocaleDate, formatLocaleTime } from '@/lib/i18n';
+import { useTranslation, formatLocaleDate, formatLocaleTime, getLocale } from '@/lib/i18n';
+import { getSettings } from '@/lib/settings-storage';
+import {
+  countGreetingOpgaver,
+  greetingOpgaveMode,
+  greetingOpgaveSummary,
+  type GreetingOpgaveMode,
+} from '@/lib/forside-greeting-opgaver';
 import { getCachedProfile } from '@/lib/profile-cache';
 import { getCachedSchedule } from '@/lib/schedule-cache';
 import { getHoldDisplayName } from '@/lib/hold-mapping';
@@ -114,6 +121,33 @@ function mergeUrgentOpgaver(local: UrgentOpgave[], missing: UrgentOpgave[]): Urg
   return merged;
 }
 
+/** Read-only: the same `forside.cardLayout` setting ForsideDashboard renders from. */
+function readOpgaveMode(): GreetingOpgaveMode {
+  try {
+    return greetingOpgaveMode(getSettings().forside?.cardLayout);
+  } catch {
+    return 'list';
+  }
+}
+
+/** Scroll to the Brug for dig card and move focus there (the card renders in another root). */
+function focusBrugForDig(): boolean {
+  const card = document.querySelector<HTMLElement>('[data-bl-brug-for-dig]');
+  if (!card) return false;
+  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  card.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  if (!card.hasAttribute('tabindex')) card.setAttribute('tabindex', '-1');
+  card.focus({ preventScroll: true });
+  // A short ring so a mouse click also shows where focus went.
+  card.style.outline = '2px solid var(--ring)';
+  card.style.outlineOffset = '2px';
+  window.setTimeout(() => {
+    card.style.outline = '';
+    card.style.outlineOffset = '';
+  }, 1600);
+  return true;
+}
+
 function formatUrgentLabel(opgave: UrgentOpgave): string {
   const now = new Date();
   const diffMs = opgave.deadline.getTime() - now.getTime();
@@ -139,6 +173,16 @@ export function ForsideGreeting({ schoolId }: { schoolId: string }) {
   const [cancelledCount, setCancelledCount] = useState(0);
   const [urgentOpgaver, setUrgentOpgaver] = useState<UrgentOpgave[]>([]);
   const [cloudConnected, setCloudConnected] = useState<boolean | null>(null);
+  const [opgaveMode, setOpgaveMode] = useState<GreetingOpgaveMode>(readOpgaveMode);
+  useEffect(() => {
+    const onChange = () => setOpgaveMode(readOpgaveMode());
+    window.addEventListener('betterlectio:forsideSettingsChanged', onChange);
+    window.addEventListener('betterlectio:settings-hydrated', onChange);
+    return () => {
+      window.removeEventListener('betterlectio:forsideSettingsChanged', onChange);
+      window.removeEventListener('betterlectio:settings-hydrated', onChange);
+    };
+  }, []);
   const cachedProfile = getCachedProfile();
   const lectioFirstName = cachedProfile?.name.trim().split(/\s+/)[0] || '';
   const { data: student } = useQuery<Pick<Student, 'name'>>({
@@ -290,6 +334,9 @@ export function ForsideGreeting({ schoolId }: { schoolId: string }) {
   }, []);
 
   const greeting = getGreeting();
+  const opgaveCounts = countGreetingOpgaver(urgentOpgaver, time);
+  const opgaveSummary = opgaveMode === 'summary' ? greetingOpgaveSummary(opgaveCounts, getLocale()) : null;
+  const showOpgaveList = opgaveMode === 'list' && urgentOpgaver.length > 0;
 
   return (
     <div className="il-forside-hero pt-10 pb-8 animate-[bl-fade-in_400ms_var(--ease-out)_both]">
@@ -322,14 +369,37 @@ export function ForsideGreeting({ schoolId }: { schoolId: string }) {
 
       <NextSchoolDayLine schoolId={schoolId} className="mt-3" />
 
-      {(cancelledCount > 0 || urgentOpgaver.length > 0) && (
+      {(cancelledCount > 0 || showOpgaveList || opgaveSummary) && (
         <div className="mt-6 flex flex-col gap-2 border-t border-border/70 pt-4">
           {cancelledCount > 0 && (
             <p className="text-sm font-medium" style={{ color: 'oklch(0.55 0.1 85)' }}>
               {pickCancelledNudge()(cancelledCount)}
             </p>
           )}
-          {urgentOpgaver.length > 0 && (
+          {opgaveSummary && (
+            <a
+              href="#bl-brug-for-dig-title"
+              className="flex items-center gap-2 self-start text-sm font-medium no-underline hover:underline"
+              style={{ color: opgaveCounts.missing > 0 ? 'oklch(0.55 0.15 25)' : 'oklch(0.55 0.15 55)' }}
+              onClick={(e) => {
+                if (focusBrugForDig()) e.preventDefault();
+              }}
+            >
+              <span
+                aria-hidden="true"
+                style={{
+                  display: 'inline-block',
+                  width: '6px',
+                  height: '6px',
+                  borderRadius: '50%',
+                  flexShrink: 0,
+                  backgroundColor: opgaveCounts.missing > 0 ? 'oklch(0.55 0.2 25)' : 'oklch(0.65 0.2 55)',
+                }}
+              />
+              <span>{opgaveSummary}</span>
+            </a>
+          )}
+          {showOpgaveList && (
             <div className="flex flex-col gap-2">
               {urgentOpgaver.map((opgave) => {
                 const isOverdue = opgave.isMissing || opgave.deadline.getTime() < Date.now();

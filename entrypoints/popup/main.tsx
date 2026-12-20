@@ -1,6 +1,7 @@
 // Toolbar popup: next lesson, unread counts and when Lectio was last checked.
 // Reads only what open Lectio tabs already stored in `browser.storage.local`
-// (the notification engine's state and the popup's copy of today's schedule,
+// (the notification engine's state and the popup's copies of today's
+// schedule, the own week schedule and the unread count,
 // lib/popup/page-bridge.ts). It never contacts Lectio and needs no permission
 // beyond the existing `storage`: an open Lectio tab is found by pinging our own
 // content script (lib/popup/tabs.ts), not by reading tab URLs.
@@ -13,7 +14,19 @@ import { loadState } from '@/lib/notifications/state';
 import { extensionKV, markFeedRead, onNotifyStorageChange } from '@/lib/notifications/storage';
 import { lectioUrls } from '@/lib/notifications/format';
 import { DEFAULT_NOTIFY_SETTINGS, DEFAULT_POLL_STATE, STORAGE_KEYS, type FeedEntry, type NotifyLocale } from '@/lib/notifications/types';
-import { POPUP_SCHEDULE_KEY, isScheduleMirror, summarize, type PopupInput, type PopupLesson, type PopupSummary } from '@/lib/popup/summary';
+import {
+  POPUP_SCHEDULE_KEY,
+  POPUP_UNREAD_KEY,
+  isScheduleMirror,
+  isUnreadMirror,
+  lessonWhen,
+  summarize,
+  unreadAgeHint,
+  type PopupInput,
+  type PopupLesson,
+  type PopupSummary,
+} from '@/lib/popup/summary';
+import { POPUP_WEEK_KEY, isWeekMirror } from '@/lib/popup/week-mirror';
 import { openInLectio, openSettingsInLectio, type TabLike, type TabsApi } from '@/lib/popup/tabs';
 import './style.css';
 
@@ -26,9 +39,6 @@ const STRINGS = {
     daysAgo: (n: number) => `for ${n} ${n === 1 ? 'dag' : 'dage'} siden`,
     now: 'Nu',
     next: 'Næste modul',
-    until: (t: string) => `til ${t}`,
-    today: 'I dag',
-    tomorrow: 'I morgen',
     noLessonWeek: 'Ingen kommende moduler i den hentede uge',
     noLessonToday: 'Ikke flere moduler i dag',
     neverOpened: 'Åbn Lectio én gang, så viser vi din næste time her.',
@@ -52,9 +62,6 @@ const STRINGS = {
     daysAgo: (n: number) => `${n} ${n === 1 ? 'day' : 'days'} ago`,
     now: 'Now',
     next: 'Next lesson',
-    until: (t: string) => `until ${t}`,
-    today: 'Today',
-    tomorrow: 'Tomorrow',
     noLessonWeek: 'No upcoming lessons in the fetched week',
     noLessonToday: 'No more lessons today',
     neverOpened: 'Open Lectio once and we will show your next lesson here.',
@@ -84,14 +91,18 @@ const EMPTY_INPUT: PopupInput = {
   snapshot: null,
   feed: [],
   mirror: null,
+  week: null,
+  unread: null,
 };
 
 async function readInput(): Promise<PopupInput> {
   const [{ settings, context, state, snapshot }, raw] = await Promise.all([
     loadState(extensionKV),
-    extensionKV.get([STORAGE_KEYS.feed, POPUP_SCHEDULE_KEY]),
+    extensionKV.get([STORAGE_KEYS.feed, POPUP_SCHEDULE_KEY, POPUP_WEEK_KEY, POPUP_UNREAD_KEY]),
   ]);
   const mirror = raw[POPUP_SCHEDULE_KEY];
+  const week = raw[POPUP_WEEK_KEY];
+  const unread = raw[POPUP_UNREAD_KEY];
   return {
     settings,
     context,
@@ -99,6 +110,8 @@ async function readInput(): Promise<PopupInput> {
     snapshot,
     feed: (raw[STORAGE_KEYS.feed] as FeedEntry[] | undefined) ?? [],
     mirror: isScheduleMirror(mirror) ? mirror : null,
+    week: isWeekMirror(week) ? week : null,
+    unread: isUnreadMirror(unread) ? unread : null,
   };
 }
 
@@ -126,15 +139,8 @@ function relative(s: Strings, at: number, now: number): string {
   return s.daysAgo(Math.floor(hours / 24));
 }
 
-function dayLabel(s: Strings, locale: NotifyLocale, startsAt: number, now: number): string {
-  const day = new Date(startsAt);
-  const today = new Date(now);
-  const tomorrow = new Date(now);
-  tomorrow.setDate(today.getDate() + 1);
-  if (day.toDateString() === today.toDateString()) return s.today;
-  if (day.toDateString() === tomorrow.toDateString()) return s.tomorrow;
-  const label = day.toLocaleDateString(locale === 'da' ? 'da-DK' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'short' });
-  return label.charAt(0).toUpperCase() + label.slice(1);
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 function LessonCard({ s, locale, next, now, onOpen }: { s: Strings; locale: NotifyLocale; next: PopupLesson; now: number; onOpen: () => void }) {
@@ -157,7 +163,7 @@ function LessonCard({ s, locale, next, now, onOpen }: { s: Strings; locale: Noti
         <span className="block truncate text-sm font-medium text-foreground">{name}</span>
         {sub && <span className="block truncate text-sm text-muted-foreground">{sub}</span>}
         <span className="block text-xs text-muted-foreground tabular-nums">
-          {ongoing ? s.until(lesson.end) : `${dayLabel(s, locale, next.startsAt, now)} · ${lesson.start}–${lesson.end}`}
+          {capitalize(lessonWhen(next, now, locale))}
           {lesson.room ? ` · ${s.room} ${lesson.room}` : ''}
         </span>
       </span>
@@ -170,7 +176,7 @@ function Notice({ children }: { children: string }) {
   return <p className="rounded-xl border border-border bg-card p-3 text-sm text-muted-foreground">{children}</p>;
 }
 
-function CountTile({ icon: Icon, label, value, hint, onClick }: { icon: typeof Bell; label: string; value: string; hint?: string; onClick: () => void }) {
+function CountTile({ icon: Icon, label, value, hint, hintMuted, onClick }: { icon: typeof Bell; label: string; value: string; hint?: string; hintMuted?: boolean; onClick: () => void }) {
   return (
     <button
       type="button"
@@ -183,7 +189,7 @@ function CountTile({ icon: Icon, label, value, hint, onClick }: { icon: typeof B
       </span>
       <span className="flex items-baseline gap-2">
         <span className="text-2xl font-semibold tabular-nums text-foreground">{value}</span>
-        {hint && <span className="text-xs font-medium text-primary">{hint}</span>}
+        {hint && <span className={hintMuted ? 'text-xs text-muted-foreground tabular-nums' : 'text-xs font-medium text-primary'}>{hint}</span>}
       </span>
     </button>
   );
@@ -205,7 +211,7 @@ function Popup() {
     refresh();
     const unsubscribe = onNotifyStorageChange(refresh);
     const onMirror = (changes: Record<string, unknown>, area: string) => {
-      if (area === 'local' && POPUP_SCHEDULE_KEY in changes) refresh();
+      if (area === 'local' && (POPUP_SCHEDULE_KEY in changes || POPUP_WEEK_KEY in changes || POPUP_UNREAD_KEY in changes)) refresh();
     };
     try { browser.storage.onChanged.addListener(onMirror); } catch { /* no live updates */ }
     const timer = setInterval(() => setNow(Date.now()), 30_000);
@@ -223,12 +229,13 @@ function Popup() {
   const s = STRINGS[locale];
   document.documentElement.lang = locale;
   const summary: PopupSummary = summarize(input, now);
-  const schoolId = input.context?.schoolId ?? input.mirror?.schoolId ?? null;
+  const schoolId = input.context?.schoolId ?? input.mirror?.schoolId ?? input.week?.schoolId ?? input.unread?.schoolId ?? null;
   const origin = input.context?.origin ?? 'https://www.lectio.dk';
   const urls = schoolId ? lectioUrls(origin, schoolId) : null;
   const home = schoolId ? `${origin}/lectio/${schoolId}/forside.aspx` : 'https://www.lectio.dk/';
   const stale = summary.notificationsOn && input.context !== null && (summary.checkedAt === null || now - summary.checkedAt > STALE_MS);
-  const hadSchedule = Boolean(input.snapshot?.schedule || input.mirror);
+  const hadSchedule = Boolean(input.snapshot?.schedule || input.mirror || input.week);
+  const unreadHint = unreadAgeHint(summary.unreadAt, now, locale) ?? undefined;
 
   const lessonBlock = (() => {
     if (summary.lessonState === 'found' && summary.nextLesson) {
@@ -267,6 +274,8 @@ function Popup() {
           icon={MessageSquare}
           label={s.unreadMessages}
           value={summary.unreadMessages === null ? s.unknown : String(summary.unreadMessages)}
+          hint={unreadHint}
+          hintMuted
           onClick={() => act(() => openInLectio(tabsApi, urls ? urls.messages : null, home))}
         />
         {summary.notificationsOn ? (

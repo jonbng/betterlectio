@@ -5,14 +5,28 @@ import {
   buildScheduleMirror,
   findNextLesson,
   isScheduleMirror,
+  isUnreadMirror,
   lessonTime,
+  lessonWhen,
   MIRROR_REWRITE_AFTER_MS,
   shouldWriteMirror,
+  shouldWriteUnreadMirror,
   summarize,
+  UNREAD_MAX_AGE_MS,
+  unreadAgeHint,
   unreadFeedCount,
   type PopupInput,
   type PopupScheduleMirror,
+  type PopupUnreadMirror,
 } from './summary';
+import {
+  buildWeekEntry,
+  isOwnWeekSchedule,
+  isWeekMirror,
+  liveWeekEntries,
+  mergeWeekMirror,
+  shouldWriteWeekMirror,
+} from './week-mirror';
 
 const lesson = (key: string, date: string, start: string, end: string, extra: Partial<LessonItem> = {}): LessonItem => ({
   key, date, start, end, title: '', hold: `1x ${key}`, teachers: [], room: '21', cancelled: false, url: `https://x/${key}`, ...extra,
@@ -218,5 +232,164 @@ describe('schedule cache copy', () => {
     expect(shouldWriteMirror(a, { ...a, blocks: [] })).toBe(true);
     expect(shouldWriteMirror(a, { ...a, studentId: '2' })).toBe(true);
     expect(shouldWriteMirror(a, { ...a, date: '2026-12-15' })).toBe(true);
+  });
+});
+
+describe('unread count copy (notifications off)', () => {
+  const context = { origin: 'https://www.lectio.dk', schoolId: '94', elevId: '1', locale: 'da' as const, lastAuthAt: NOW };
+  const input = (extra: Partial<PopupInput>): PopupInput => ({
+    settings: DEFAULT_NOTIFY_SETTINGS, context, state: DEFAULT_POLL_STATE, snapshot: null, feed: [], ...extra,
+  });
+  const copy = (extra: Partial<PopupUnreadMirror> = {}): PopupUnreadMirror => ({
+    count: 3, at: NOW - 10 * 60_000, schoolId: '94', studentId: '1', ...extra,
+  });
+
+  test('a fresh copy shows the count without an age hint', () => {
+    const s = summarize(input({ unread: copy() }), NOW);
+    expect(s.unreadMessages).toBe(3);
+    expect(s.unreadAt).toBe(NOW - 10 * 60_000);
+    expect(unreadAgeHint(s.unreadAt, NOW)).toBeNull();
+  });
+
+  test('a 3 h old copy says when it was read', () => {
+    const at = new Date(2026, 11, 14, 7, 15).getTime();
+    const s = summarize(input({ unread: copy({ at }) }), NOW);
+    expect(s.unreadMessages).toBe(3);
+    expect(unreadAgeHint(s.unreadAt, NOW)).toBe('kl. 7.15');
+    expect(unreadAgeHint(new Date(2026, 11, 13, 14, 5).getTime(), NOW)).toBe('i går kl. 14.05');
+    expect(unreadAgeHint(new Date(2026, 11, 10, 14, 5).getTime(), NOW)).toBe('10. dec. kl. 14.05');
+    expect(unreadAgeHint(at, NOW, 'en')).toBe('at 07:15');
+  });
+
+  test('another student\'s or school\'s copy is ignored', () => {
+    expect(summarize(input({ unread: copy({ studentId: '2' }) }), NOW).unreadMessages).toBeNull();
+    expect(summarize(input({ unread: copy({ schoolId: '95' }) }), NOW).unreadMessages).toBeNull();
+  });
+
+  test('a week-old copy is not shown, a malformed one is rejected', () => {
+    expect(summarize(input({ unread: copy({ at: NOW - UNREAD_MAX_AGE_MS - 1 }) }), NOW).unreadMessages).toBeNull();
+    expect(isUnreadMirror({ count: -1, at: NOW, schoolId: '94', studentId: '1' })).toBe(false);
+    expect(summarize(input({ unread: { nope: 1 } as unknown as PopupUnreadMirror }), NOW).unreadMessages).toBeNull();
+  });
+
+  test('the snapshot\'s messages win when notifications are on', () => {
+    const s = summarize(input({
+      settings: { ...DEFAULT_NOTIFY_SETTINGS, enabled: true },
+      snapshot: snapshot([], { takenAt: 0, items: [{ id: '1', subject: '', sender: '', dateText: '', unread: true }] }),
+      unread: copy({ count: 9 }),
+    }), NOW);
+    expect(s.unreadMessages).toBe(1);
+    expect(s.unreadAt).toBeNull();
+  });
+
+  test('is rewritten only on change or when it gets old', () => {
+    const a = copy();
+    expect(shouldWriteUnreadMirror(undefined, a)).toBe(true);
+    expect(shouldWriteUnreadMirror(a, { ...a, at: a.at + 60_000 })).toBe(false);
+    expect(shouldWriteUnreadMirror(a, { ...a, count: 4 })).toBe(true);
+    expect(shouldWriteUnreadMirror(a, { ...a, studentId: '2' })).toBe(true);
+    expect(shouldWriteUnreadMirror(a, { ...a, at: a.at + MIRROR_REWRITE_AFTER_MS })).toBe(true);
+  });
+});
+
+describe('week copy (own SkemaNy)', () => {
+  const context = { origin: 'https://www.lectio.dk', schoolId: '94', elevId: '1', locale: 'da' as const, lastAuthAt: NOW };
+  const input = (extra: Partial<PopupInput>): PopupInput => ({
+    settings: DEFAULT_NOTIFY_SETTINGS, context, state: DEFAULT_POLL_STATE, snapshot: null, feed: [], ...extra,
+  });
+  // Sunday 3 Jan 2027 20:00; next week is 2027-W01 (Mon 4 Jan – Sun 10 Jan).
+  const SUNDAY = new Date(2027, 0, 3, 20, 0).getTime();
+  const W01_DAYS = ['2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07', '2027-01-08'];
+  const owner = { schoolId: '94', studentId: '1' };
+
+  test('on a Sunday the Monday lesson is found and labelled with the weekday', () => {
+    const entry = buildWeekEntry(W01_DAYS, [
+      { date: '2027-01-04', start: '10:00', end: '11:30', label: 'Dansk' },
+      { date: '2027-01-04', start: '08:10', end: '09:40', label: 'Matematik', room: '21', url: 'https://www.lectio.dk/lectio/94/aktivitet/aktivitetforside2.aspx?absid=7' },
+      { date: '2027-01-04', start: '07:00', end: '08:00', label: 'Morgensang', cancelled: true },
+    ], SUNDAY - 60_000);
+    expect(entry?.week).toBe('2027-W01');
+    const week = mergeWeekMirror(undefined, owner, entry!, SUNDAY);
+    const s = summarize(input({ week }), SUNDAY);
+    expect(s.lessonState).toBe('found');
+    expect(s.scope).toBe('week');
+    expect(s.nextLesson?.lesson.title).toBe('Matematik');
+    expect(s.nextLesson?.lesson.room).toBe('21');
+    expect(s.nextLesson?.lesson.url).toContain('absid=7');
+    expect(lessonWhen(s.nextLesson!, SUNDAY)).toBe('mandag 4. jan. · 8.10–9.40');
+    expect(lessonWhen(s.nextLesson!, SUNDAY, 'en')).toBe('Monday 4 Jan · 08:10–09:40');
+    expect(s.checkedAt).toBe(SUNDAY - 60_000);
+  });
+
+  test('an expired week copy is ignored', () => {
+    const entry = buildWeekEntry(W01_DAYS, [{ date: '2027-01-08', start: '08:10', end: '09:40', label: 'Fysik' }], SUNDAY);
+    const week = mergeWeekMirror(undefined, owner, entry!, SUNDAY);
+    const later = new Date(2027, 0, 11, 7, 0).getTime(); // Monday of W02
+    const s = summarize(input({ week }), later);
+    expect(s.lessonState).toBe('unknown');
+    expect(s.scope).toBe('today');
+    expect(s.checkedAt).toBeNull();
+  });
+
+  test('another student\'s week copy is ignored', () => {
+    const entry = buildWeekEntry(W01_DAYS, [{ date: '2027-01-04', start: '08:10', end: '09:40', label: 'Fysik' }], SUNDAY);
+    const week = mergeWeekMirror(undefined, { schoolId: '94', studentId: '2' }, entry!, SUNDAY);
+    expect(summarize(input({ week }), SUNDAY).lessonState).toBe('unknown');
+  });
+
+  test('a week that is neither this nor next week is not copied', () => {
+    expect(buildWeekEntry(['2027-01-11', '2027-01-12'], [], SUNDAY)).toBeNull();
+    expect(buildWeekEntry(['2027-01-04', '2027-01-11'], [], SUNDAY)).toBeNull();
+    expect(buildWeekEntry([], [], SUNDAY)).toBeNull();
+  });
+
+  test('the newest source wins per day: a newer week copy overrides an older snapshot day', () => {
+    const snap: Snapshot = { version: 1, owner: '94:1', schedule: { takenAt: NOW - 3 * 60 * 60_000, weeks: ['2026-W51'], lessons: [
+      lesson('MA', '2026-12-14', '12:00', '13:00'),
+      lesson('EN', '2026-12-15', '08:00', '09:00'),
+    ] } };
+    const entry = buildWeekEntry(
+      ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18'],
+      [{ date: '2026-12-14', start: '12:00', end: '13:00', label: 'Matematik', cancelled: true }, { date: '2026-12-15', start: '08:00', end: '09:00', label: 'Engelsk' }],
+      NOW - 5 * 60_000,
+    );
+    const week = mergeWeekMirror(undefined, owner, entry!, NOW);
+    const s = summarize(input({ snapshot: snap, week }), NOW);
+    expect(s.nextLesson?.lesson.title).toBe('Engelsk');
+  });
+
+  test('merging keeps the same owner\'s other live week and drops ended ones', () => {
+    const thisWeek = buildWeekEntry(['2026-12-28', '2026-12-29'], [], new Date(2026, 11, 28, 9).getTime())!;
+    const nextWeek = buildWeekEntry(W01_DAYS, [], new Date(2026, 11, 28, 9).getTime())!;
+    const both = mergeWeekMirror(mergeWeekMirror(undefined, owner, thisWeek, thisWeek.fetchedAt), owner, nextWeek, nextWeek.fetchedAt);
+    expect(both.weeks.map((w) => w.week)).toEqual(['2026-W53', '2027-W01']);
+    expect(liveWeekEntries(both, SUNDAY).map((w) => w.week)).toEqual(['2026-W53', '2027-W01']);
+    const monday = new Date(2027, 0, 4, 9, 0).getTime();
+    expect(liveWeekEntries(both, monday).map((w) => w.week)).toEqual(['2027-W01']);
+    const afterNewYear = mergeWeekMirror(both, owner, { ...nextWeek, fetchedAt: monday }, monday);
+    expect(afterNewYear.weeks.map((w) => w.week)).toEqual(['2027-W01']);
+    expect(shouldWriteWeekMirror(both, both)).toBe(false);
+    expect(shouldWriteWeekMirror(both, afterNewYear)).toBe(true);
+    const otherOwner = mergeWeekMirror(both, { schoolId: '94', studentId: '2' }, nextWeek, nextWeek.fetchedAt);
+    expect(otherOwner.weeks).toHaveLength(1);
+    expect(isWeekMirror(both)).toBe(true);
+    expect(isWeekMirror({ version: 1, schoolId: '94', studentId: '1', weeks: [{ week: 'x' }] })).toBe(false);
+  });
+
+  test('only the student\'s own SkemaNy page counts', () => {
+    expect(isOwnWeekSchedule('https://www.lectio.dk/lectio/94/SkemaNy.aspx', '94', '1')).toBe(true);
+    expect(isOwnWeekSchedule('https://www.lectio.dk/lectio/94/SkemaNy.aspx?type=elev&elevid=1&week=012027', '94', '1')).toBe(true);
+    expect(isOwnWeekSchedule('https://www.lectio.dk/lectio/94/SkemaNy.aspx?type=elev&elevid=2', '94', '1')).toBe(false);
+    expect(isOwnWeekSchedule('https://www.lectio.dk/lectio/94/SkemaNy.aspx?type=laerer&laererid=5', '94', '1')).toBe(false);
+    expect(isOwnWeekSchedule('https://www.lectio.dk/lectio/94/SkemaNy.aspx?type=lokale&id=9', '94', '1')).toBe(false);
+    expect(isOwnWeekSchedule('https://www.lectio.dk/lectio/95/SkemaNy.aspx', '94', '1')).toBe(false);
+    expect(isOwnWeekSchedule('https://www.lectio.dk/lectio/94/Skema1dag.aspx', '94', '1')).toBe(false);
+  });
+
+  test('lesson labels for today and a running lesson', () => {
+    const today = summarize(input({ mirror: { version: 1, schoolId: '94', studentId: '1', date: '2026-12-14', fetchedAt: NOW, blocks: [{ start: 12 * 60 + 30, end: 14 * 60, label: 'Fysik' }] } }), NOW);
+    expect(lessonWhen(today.nextLesson!, NOW)).toBe('i dag · 12.30–14.00');
+    const running = summarize(input({ mirror: { version: 1, schoolId: '94', studentId: '1', date: '2026-12-14', fetchedAt: NOW, blocks: [{ start: 10 * 60, end: 11 * 60 + 5, label: 'Fysik' }] } }), NOW);
+    expect(lessonWhen(running.nextLesson!, NOW)).toBe('til 11.05');
   });
 });

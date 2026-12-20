@@ -9,11 +9,34 @@
 //   (the existing `betterlectio:openSettings` page event).
 // - copies today's schedule cache (lib/schedule-cache.ts, lectio.dk
 //   localStorage) to `browser.storage.local`, so the popup can show the next
-//   lesson even with notifications off. It never fetches anything itself.
+//   lesson even with notifications off.
+// - copies the unread message count (lib/unread-messages.ts cache, the
+//   sidebar badge's number) when it changes.
+// - on the student's own SkemaNy.aspx (this or next ISO week), copies the
+//   lessons already on the page, so the popup can see past today.
+// It never fetches anything itself.
 
 import { browser } from 'wxt/browser';
 import { getCachedSchedule } from '@/lib/schedule-cache';
-import { POPUP_SCHEDULE_KEY, buildScheduleMirror, shouldWriteMirror } from './summary';
+import { getCachedUnreadCount } from '@/lib/unread-messages';
+import { getHoldDisplayName, hasHoldMapping } from '@/lib/hold-mapping';
+import { parseScheduleWeekFor, resolveLessonKey, baseLessonKey } from '@/lib/schedule-week-parse';
+import {
+  POPUP_SCHEDULE_KEY,
+  POPUP_UNREAD_KEY,
+  buildScheduleMirror,
+  shouldWriteMirror,
+  shouldWriteUnreadMirror,
+  type PopupUnreadMirror,
+} from './summary';
+import {
+  POPUP_WEEK_KEY,
+  buildWeekEntry,
+  isOwnWeekSchedule,
+  mergeWeekMirror,
+  shouldWriteWeekMirror,
+  type PopupWeekLesson,
+} from './week-mirror';
 import { POPUP_OPEN_SETTINGS_ACTION, POPUP_PING_ACTION, type PopupPingReply } from './tabs';
 
 let bridgeInstalled = false;
@@ -72,21 +95,134 @@ export async function mirrorTodayScheduleForPopup(schoolId: string, studentId: s
 }
 
 /**
- * Keep the popup's copy fresh while this tab is open: now, shortly after load
- * (the countdown fills the cache after its own fetch), when the tab is hidden
- * and every few minutes. Each run only reads localStorage and writes only
- * when something changed. Returns a cleanup function.
+ * When the unread cache entry was written. The key belongs to
+ * lib/unread-messages.ts; it is only read here (getCachedUnreadCount only
+ * returns entries under 5 min old, so "now" is a safe fallback).
+ */
+function unreadFetchedAt(now: number): number {
+  try {
+    const raw = localStorage.getItem('bl-unread-messages');
+    const fetchedAt = raw ? (JSON.parse(raw) as { fetchedAt?: unknown }).fetchedAt : undefined;
+    return typeof fetchedAt === 'number' && fetchedAt <= now ? fetchedAt : now;
+  } catch {
+    return now;
+  }
+}
+
+/** Copy the unread message count for the popup, if this tab has a fresh one and it changed. */
+export async function mirrorUnreadForPopup(schoolId: string, studentId: string | null, now = Date.now()): Promise<void> {
+  const count = getCachedUnreadCount(schoolId);
+  if (count === null) return;
+  const next: PopupUnreadMirror = { count, at: unreadFetchedAt(now), schoolId, studentId };
+  try {
+    const stored = await browser.storage.local.get(POPUP_UNREAD_KEY);
+    if (!shouldWriteUnreadMirror(stored[POPUP_UNREAD_KEY], next)) return;
+    await browser.storage.local.set({ [POPUP_UNREAD_KEY]: next });
+  } catch {
+    // Extension context invalidated: the popup keeps its previous copy.
+  }
+}
+
+/** Display label for a parsed lesson title: a mapped hold's name, else the title itself. */
+function lessonLabel(title: string): string {
+  const first = title.split(',')[0].trim();
+  try {
+    return first && hasHoldMapping(first) ? getHoldDisplayName(first) : title;
+  } catch {
+    return title;
+  }
+}
+
+/**
+ * The own week schedule's lessons, parsed from the bricks already in this
+ * page (no fetch). Bricks the student hid (hidden holds, merged-away
+ * originals) are left out, like on the page. Null when this is not the own
+ * SkemaNy week or the page does not parse.
+ */
+async function collectOwnWeek(schoolId: string, studentId: string): Promise<{ days: string[]; lessons: PopupWeekLesson[] } | null> {
+  if (!isOwnWeekSchedule(window.location.href, schoolId, studentId)) return null;
+  let rows;
+  try {
+    rows = await parseScheduleWeekFor(document, { param: 'elevid', id: studentId });
+  } catch {
+    return null;
+  }
+  const days = Array.from(document.querySelectorAll('table.s2skema td[data-date]'), (cell) => cell.getAttribute('data-date') ?? '');
+  const hidden = new Set<string>();
+  const hrefs = new Map<string, string>();
+  for (const day of Array.from(document.querySelectorAll('table.s2skema td[data-date]'))) {
+    const date = day.getAttribute('data-date') ?? '';
+    for (const brick of Array.from(day.querySelectorAll<HTMLElement>('a.s2skemabrik.s2brik'))) {
+      const key = resolveLessonKey(brick.getAttribute('data-brikid'), brick.getAttribute('href'));
+      if (!key) continue;
+      if (brick.style.display === 'none' || brick.classList.contains('bl-hold-hidden')) hidden.add(`${date}|${key}`);
+      const href = brick.getAttribute('href');
+      if (href && !hrefs.has(key)) hrefs.set(key, new URL(href, window.location.href).href);
+    }
+  }
+  const lessons: PopupWeekLesson[] = [];
+  for (const row of rows) {
+    if (!row.start_time || !row.end_time) continue; // all-day rows are not "the next lesson"
+    const key = baseLessonKey(row.lesson_key);
+    if (hidden.has(`${row.lesson_date}|${key}`)) continue;
+    const url = hrefs.get(key);
+    lessons.push({
+      date: row.lesson_date,
+      start: row.start_time,
+      end: row.end_time,
+      label: lessonLabel(row.title),
+      ...(row.room ? { room: row.room } : {}),
+      ...(row.status === 'cancelled' ? { cancelled: true } : {}),
+      ...(url && /^https:\/\/[^/]*lectio\.dk\//.test(url) ? { url } : {}),
+    });
+  }
+  return { days, lessons };
+}
+
+/** Copy the own week schedule on this page for the popup, when it changed. */
+export async function mirrorWeekForPopup(schoolId: string, studentId: string | null, now = Date.now()): Promise<void> {
+  if (!studentId) return;
+  const week = await collectOwnWeek(schoolId, studentId);
+  if (!week) return;
+  const entry = buildWeekEntry(week.days, week.lessons, now);
+  if (!entry) return;
+  try {
+    const stored = await browser.storage.local.get(POPUP_WEEK_KEY);
+    const next = mergeWeekMirror(stored[POPUP_WEEK_KEY], { schoolId, studentId }, entry, now);
+    if (!shouldWriteWeekMirror(stored[POPUP_WEEK_KEY], next)) return;
+    await browser.storage.local.set({ [POPUP_WEEK_KEY]: next });
+  } catch {
+    // Extension context invalidated: the popup keeps its previous copy.
+  }
+}
+
+/**
+ * Keep the popup's copies fresh while this tab is open: now, shortly after
+ * load (the countdown fills the cache after its own fetch, hidden holds are
+ * applied after the grid is enhanced), when the tab is hidden, every few
+ * minutes and whenever the unread count changes. Each run only reads
+ * localStorage and this page's DOM and writes only when something changed.
+ * Returns a cleanup function.
  */
 export function startScheduleMirror(schoolId: string, studentId: string | null): () => void {
-  const run = () => { void mirrorTodayScheduleForPopup(schoolId, studentId); };
+  const runUnread = () => { void mirrorUnreadForPopup(schoolId, studentId); };
+  const run = () => {
+    void mirrorTodayScheduleForPopup(schoolId, studentId);
+    void mirrorWeekForPopup(schoolId, studentId);
+    runUnread();
+  };
   const onVisibility = () => { if (document.visibilityState === 'hidden') run(); };
   run();
+  const settle = window.setTimeout(run, 3_000);
   const early = window.setTimeout(run, 15_000);
   const interval = window.setInterval(run, 5 * 60_000);
   document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('betterlectio:unreadCount', runUnread);
   return () => {
+    window.clearTimeout(settle);
     window.clearTimeout(early);
     window.clearInterval(interval);
     document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener('betterlectio:unreadCount', runUnread);
   };
 }

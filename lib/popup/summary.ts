@@ -1,10 +1,13 @@
 // What the toolbar popup and the toolbar badge show. Pure functions over state
 // the extension already keeps in `browser.storage.local`: the notification
-// engine's snapshot/feed (lib/notifications) and the popup's copy of today's
-// schedule cache (lib/popup/page-bridge.ts). Nothing here talks to Lectio:
-// the popup only reads what open Lectio tabs already stored.
+// engine's snapshot/feed (lib/notifications) and the popup's copies that open
+// Lectio tabs write (lib/popup/page-bridge.ts): today's schedule cache, the
+// own week schedule (lib/popup/week-mirror.ts) and the unread message count.
+// Nothing here talks to Lectio: the popup only reads what open Lectio tabs
+// already stored.
 
 import type { FeedEntry, LectioContext, LessonItem, NotifySettings, PollState, Snapshot } from '@/lib/notifications/types';
+import { isWeekMirror, liveWeekEntries, weekEntryLessons, weekKeyOfDate, type PopupWeekMirror } from './week-mirror';
 
 /** `browser.storage.local` key of the popup's copy of today's schedule. */
 export const POPUP_SCHEDULE_KEY = 'bl-popup-schedule-v1';
@@ -35,6 +38,22 @@ export interface PopupScheduleMirror {
   blocks: PopupScheduleBlock[];
 }
 
+/** `browser.storage.local` key of the popup's copy of the unread message count. */
+export const POPUP_UNREAD_KEY = 'bl-popup-unread';
+
+/**
+ * Unread Lectio messages as a Lectio tab last counted them (the same number as
+ * the sidebar badge, muted threads excluded), so the popup can show it with
+ * notifications off.
+ */
+export interface PopupUnreadMirror {
+  count: number;
+  /** When Lectio was read for this count. */
+  at: number;
+  schoolId: string;
+  studentId: string | null;
+}
+
 export interface PopupInput {
   settings: NotifySettings;
   context: LectioContext | null;
@@ -42,6 +61,8 @@ export interface PopupInput {
   snapshot: Snapshot | null;
   feed: FeedEntry[];
   mirror?: PopupScheduleMirror | null;
+  week?: PopupWeekMirror | null;
+  unread?: PopupUnreadMirror | null;
 }
 
 export interface PopupLesson {
@@ -66,8 +87,10 @@ export interface PopupSummary {
   nextLesson: PopupLesson | null;
   /** How far the known schedule reaches: the fetched week(s), or only today. */
   scope: 'week' | 'today';
-  /** Unread Lectio messages in the last message snapshot; null when unknown or notifications are off. */
+  /** Unread Lectio messages (notification snapshot, else a tab's copy); null when unknown. */
   unreadMessages: number | null;
+  /** When the unread count came from a tab's copy: when that tab read it. Null for the snapshot count. */
+  unreadAt: number | null;
   /** Unread entries in BetterLectio's notification center. */
   unreadFeed: number;
   recentUnread: FeedEntry[];
@@ -134,7 +157,7 @@ function snapshotBelongsTo(snapshot: Snapshot, context: LectioContext | null): b
   return !context || snapshot.owner === `${context.schoolId}:${context.elevId}`;
 }
 
-function mirrorBelongsTo(mirror: PopupScheduleMirror, context: LectioContext | null): boolean {
+function mirrorBelongsTo(mirror: { schoolId: string; studentId: string | null }, context: LectioContext | null): boolean {
   if (!context) return true;
   if (mirror.schoolId !== context.schoolId) return false;
   return mirror.studentId === null || mirror.studentId === context.elevId;
@@ -183,6 +206,104 @@ export function shouldWriteMirror(previous: unknown, next: PopupScheduleMirror):
   return next.fetchedAt - previous.fetchedAt >= MIRROR_REWRITE_AFTER_MS;
 }
 
+/** Shape check for a stored unread copy. */
+export function isUnreadMirror(value: unknown): value is PopupUnreadMirror {
+  if (!value || typeof value !== 'object') return false;
+  const m = value as PopupUnreadMirror;
+  return typeof m.count === 'number' && Number.isFinite(m.count) && m.count >= 0
+    && typeof m.at === 'number' && Number.isFinite(m.at)
+    && typeof m.schoolId === 'string' && (m.studentId === null || typeof m.studentId === 'string');
+}
+
+/** Rewrite the unread copy only when the count or owner changed, or it is getting old. */
+export function shouldWriteUnreadMirror(previous: unknown, next: PopupUnreadMirror): boolean {
+  if (!isUnreadMirror(previous)) return true;
+  if (previous.count !== next.count || previous.schoolId !== next.schoolId || previous.studentId !== next.studentId) return true;
+  return next.at - previous.at >= MIRROR_REWRITE_AFTER_MS;
+}
+
+/** Past this, the popup says when the unread count was read ("kl. 14.05"). */
+export const UNREAD_STALE_MS = 2 * 60 * 60 * 1000;
+/** Past this, a copied unread count is not shown at all. */
+export const UNREAD_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+export type PopupLocale = 'da' | 'en';
+
+const DA_WEEKDAYS = ['søndag', 'mandag', 'tirsdag', 'onsdag', 'torsdag', 'fredag', 'lørdag'];
+const EN_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const DA_MONTHS = ['jan.', 'feb.', 'mar.', 'apr.', 'maj', 'jun.', 'jul.', 'aug.', 'sep.', 'okt.', 'nov.', 'dec.'];
+const EN_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "8.10" (Danish) / "08:10" (English) for a local timestamp. */
+export function clockText(at: number, locale: PopupLocale): string {
+  const d = new Date(at);
+  const minutes = String(d.getMinutes()).padStart(2, '0');
+  return locale === 'da' ? `${d.getHours()}.${minutes}` : `${String(d.getHours()).padStart(2, '0')}:${minutes}`;
+}
+
+function sameLocalDay(a: number, b: number): boolean {
+  return localISODate(a) === localISODate(b);
+}
+
+/**
+ * When the next lesson is: "i dag · 8.10–9.40" today, otherwise the weekday
+ * and date, "mandag 4. jan. · 8.10–9.40" (also for tomorrow, so a Sunday
+ * says which day). A running lesson says "til 9.40".
+ */
+export function lessonWhen(next: PopupLesson, now: number, locale: PopupLocale = 'da'): string {
+  const range = `${clockText(next.startsAt, locale)}–${clockText(next.endsAt, locale)}`;
+  if (next.ongoing) return locale === 'da' ? `til ${clockText(next.endsAt, locale)}` : `until ${clockText(next.endsAt, locale)}`;
+  if (sameLocalDay(next.startsAt, now)) return `${locale === 'da' ? 'i dag' : 'Today'} · ${range}`;
+  const d = new Date(next.startsAt);
+  const day = locale === 'da'
+    ? `${DA_WEEKDAYS[d.getDay()]} ${d.getDate()}. ${DA_MONTHS[d.getMonth()]}`
+    : `${EN_WEEKDAYS[d.getDay()]} ${d.getDate()} ${EN_MONTHS[d.getMonth()]}`;
+  return `${day} · ${range}`;
+}
+
+/**
+ * Hint next to an unread count copied from a tab: null while it is under 2 h
+ * old, then when it was read: "kl. 14.05", "i går kl. 14.05", "18. dec. kl. 14.05".
+ */
+export function unreadAgeHint(at: number | null, now: number, locale: PopupLocale = 'da'): string | null {
+  if (at === null || now - at <= UNREAD_STALE_MS) return null;
+  const time = clockText(at, locale);
+  if (sameLocalDay(at, now)) return locale === 'da' ? `kl. ${time}` : `at ${time}`;
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (sameLocalDay(at, yesterday.getTime())) return locale === 'da' ? `i går kl. ${time}` : `yesterday ${time}`;
+  const d = new Date(at);
+  return locale === 'da'
+    ? `${d.getDate()}. ${DA_MONTHS[d.getMonth()]} kl. ${time}`
+    : `${d.getDate()} ${EN_MONTHS[d.getMonth()]} ${time}`;
+}
+
+interface LessonSource {
+  /** When this source read Lectio. */
+  at: number;
+  /** Dates (YYYY-MM-DD) this source knows the whole day of. */
+  covers: (date: string) => boolean;
+  lessons: LessonItem[];
+}
+
+/** For every date, the lessons of the newest source that knows that day. */
+function mergeSources(sources: readonly LessonSource[]): LessonItem[] {
+  const newestFor = (date: string): LessonSource | null => {
+    let best: LessonSource | null = null;
+    for (const source of sources) {
+      if (source.covers(date) && (!best || source.at > best.at)) best = source;
+    }
+    return best;
+  };
+  const out: LessonItem[] = [];
+  for (const source of sources) {
+    for (const lesson of source.lessons) {
+      if (newestFor(lesson.date) === source) out.push(lesson);
+    }
+  }
+  return out;
+}
+
 export function unreadFeedCount(settings: NotifySettings, feed: FeedEntry[]): number {
   if (!settings.enabled) return 0;
   return feed.filter((entry) => !entry.read).length;
@@ -192,38 +313,64 @@ export function summarize(input: PopupInput, now: number): PopupSummary {
   const notificationsOn = input.settings.enabled;
   const today = localISODate(now);
 
-  const snapshotSchedule = input.snapshot?.schedule && snapshotBelongsTo(input.snapshot, input.context)
-    ? input.snapshot.schedule
-    : null;
+  const snapshotOwned = input.snapshot && snapshotBelongsTo(input.snapshot, input.context) ? input.snapshot : null;
+  const snapshotSchedule = snapshotOwned?.schedule ?? null;
   const mirror = input.mirror && isScheduleMirror(input.mirror) && mirrorBelongsTo(input.mirror, input.context)
     && input.mirror.date === today
     ? input.mirror
     : null;
-  // Today's lessons come from whichever source saw Lectio last.
-  const useMirror = Boolean(mirror && (!snapshotSchedule || mirror.fetchedAt > snapshotSchedule.takenAt));
+  const weeks = input.week && isWeekMirror(input.week) && mirrorBelongsTo(input.week, input.context)
+    ? liveWeekEntries(input.week, now)
+    : [];
 
-  const lessons: LessonItem[] = [
-    ...(snapshotSchedule?.lessons ?? []).filter((lesson) => !useMirror || lesson.date !== today),
-    ...(useMirror && mirror ? mirrorLessons(mirror) : []),
-  ];
-  const nextLesson = nextOf(lessons, now);
-  const newestSchedule = Math.max(snapshotSchedule?.takenAt ?? 0, useMirror && mirror ? mirror.fetchedAt : 0);
+  // Each day's lessons come from whichever source saw that day of Lectio last.
+  const sources: LessonSource[] = [];
+  if (snapshotSchedule) {
+    const lessons = snapshotSchedule.lessons ?? [];
+    const lessonDates = new Set(lessons.map((lesson) => lesson.date));
+    const snapshotWeeks = new Set(snapshotSchedule.weeks ?? []);
+    sources.push({
+      at: snapshotSchedule.takenAt,
+      covers: (date) => lessonDates.has(date) || snapshotWeeks.has(weekKeyOfDate(date)),
+      lessons,
+    });
+  }
+  for (const entry of weeks) {
+    const days = new Set(entry.days);
+    sources.push({ at: entry.fetchedAt, covers: (date) => days.has(date), lessons: weekEntryLessons(entry) });
+  }
+  if (mirror) {
+    sources.push({ at: mirror.fetchedAt, covers: (date) => date === today, lessons: mirrorLessons(mirror) });
+  }
+
+  const nextLesson = nextOf(mergeSources(sources), now);
+  const newestSchedule = sources.reduce((max, source) => Math.max(max, source.at), 0);
   const lessonState: LessonState = nextLesson
     ? 'found'
-    : (snapshotSchedule || mirror) && now - newestSchedule <= SCHEDULE_TRUST_MS ? 'none' : 'unknown';
+    : sources.length > 0 && now - newestSchedule <= SCHEDULE_TRUST_MS ? 'none' : 'unknown';
 
   const unreadFeed = unreadFeedCount(input.settings, input.feed);
-  const messages = notificationsOn ? input.snapshot?.messages : undefined;
+  const messages = notificationsOn ? snapshotOwned?.messages : undefined;
+  const unreadCopy = !messages && input.unread && isUnreadMirror(input.unread) && mirrorBelongsTo(input.unread, input.context)
+    && now - input.unread.at <= UNREAD_MAX_AGE_MS
+    ? input.unread
+    : null;
+  const unreadMessages = messages
+    ? messages.items.filter((m) => m.unread).length
+    : unreadCopy ? unreadCopy.count : null;
+
   const polledAt = notificationsOn ? input.state.lastOkAt ?? null : null;
-  const mirrorAt = mirror?.fetchedAt ?? null;
-  const checkedAt = polledAt === null && mirrorAt === null ? null : Math.max(polledAt ?? 0, mirrorAt ?? 0);
+  const copiedAt = [mirror?.fetchedAt, ...weeks.map((entry) => entry.fetchedAt)]
+    .filter((at): at is number => typeof at === 'number');
+  const checkedAt = polledAt === null && copiedAt.length === 0 ? null : Math.max(polledAt ?? 0, ...copiedAt);
 
   return {
     notificationsOn,
     lessonState,
     nextLesson,
-    scope: snapshotSchedule ? 'week' : 'today',
-    unreadMessages: messages ? messages.items.filter((m) => m.unread).length : null,
+    scope: snapshotSchedule || weeks.length > 0 ? 'week' : 'today',
+    unreadMessages,
+    unreadAt: unreadCopy ? unreadCopy.at : null,
     unreadFeed,
     recentUnread: notificationsOn ? input.feed.filter((entry) => !entry.read).slice(0, 5) : [],
     checkedAt,
