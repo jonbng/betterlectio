@@ -422,16 +422,23 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
       if (document.visibilityState !== 'visible' || gate.search || gate.listPane !== 'folder' || gate.listBusy) return;
       if (gate.view !== 'list' || tabSendGate.locked) return;
       // Offline nothing can answer; backing off after Lectio did not answer.
-      if (!browserOnline() || !listBackoff.current.canPoll()) return;
+      // canPoll() is also false while the previous poll is still in flight
+      // (it can take the whole 45 s plus queue time): no second poll behind it.
+      const backoff = listBackoff.current;
+      if (!browserOnline() || !backoff.canPoll()) return;
       const folderAt = folderGen.current;
       const actionAt = listActionGen.current;
+      const ticket = backoff.begin();
       void lectio.getList(folderId, { force: true, lane: 'background' }).then((doc) => {
-        listBackoff.current.reset();
+        backoff.reset();
         // Another folder opened, or a list action started meanwhile: its answer
         // is newer than this poll.
         if (folderAt !== folderGen.current || actionAt !== listActionGen.current) return;
         setList((cur) => (cur.loading ? cur : { doc, loading: false, error: null }));
-      }).catch((err) => { backoffAfterPollError(listBackoff.current, err); /* keep what we have */ });
+      }).catch((err) => {
+        // Keep what we have; a failure shared with an overlapping load counts once.
+        backoffAfterPollError(backoff, err, undefined, ticket);
+      }).finally(() => backoff.end());
     }, LIST_POLL_MS);
     return () => window.clearInterval(timer);
   }, [spa, lectio, folderId]);

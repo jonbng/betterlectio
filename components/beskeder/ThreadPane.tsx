@@ -406,6 +406,9 @@ function ThreadView({
       backoff.reset();
       setRefreshing(true);
     }
+    // While this runs the interval skips its ticks (canPoll() is false), and
+    // a failure shared with an overlapping refresh counts once (the ticket).
+    const ticket = backoff.begin();
     try {
       const fresh = await ctx.session.getThread(threadId, { force: true, lane: manual ? 'user' : 'page' });
       backoff.reset();
@@ -413,8 +416,9 @@ function ThreadView({
     } catch (err) {
       // The next poll tries again (after a pause when Lectio did not
       // answer); a manual refresh just stops spinning.
-      backoffAfterPollError(backoff, err);
+      backoffAfterPollError(backoff, err, undefined, ticket);
     } finally {
+      backoff.end();
       if (manual) setRefreshing(false);
     }
   }, [ctx, threadId, setDoc]);
@@ -424,6 +428,7 @@ function ThreadView({
     const timer = window.setInterval(() => {
       if (document.visibilityState !== 'visible' || busyRef.current || tabSendGate.locked) return;
       // Offline nothing can answer; no poll until the connection is back.
+      // canPoll() is also false while the previous refresh is in flight.
       if (!browserOnline() || !pollBackoff.current!.canPoll()) return;
       void refresh();
     }, POLL_MS);

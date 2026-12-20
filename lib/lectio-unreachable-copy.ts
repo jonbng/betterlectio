@@ -69,15 +69,42 @@ export function pollBackoffMs(failures: number): number {
  * Backoff state for one automatic refresh loop. `fail()` after a timeout or
  * an unavailable answer, `reset()` after a success, a manual refresh or the
  * `online` event. Manual refreshes never ask `canPoll()`.
+ *
+ * Every refresh runs between `begin()` and `end()`. While one is in flight
+ * `canPoll()` is false, so a slow request (up to 45 s) never piles up the
+ * next interval ticks behind it. Overlapping refreshes of the same URL share
+ * one request in `lectioFetch`, so they all fail together: only the first
+ * failure per pause counts. `fail(ticket)` with a ticket from before the
+ * latest `fail()`/`reset()` is ignored, so one timeout pauses 60 s, not 300 s.
  */
 export class PollBackoff {
   private failures = 0;
   private until = 0;
+  /** Bumped by every fail() and reset(); a ticket from an older epoch is stale. */
+  private epoch = 0;
+  private running = 0;
 
   constructor(private readonly now: () => number = () => Date.now()) {}
 
-  /** Record a failed automatic refresh. Returns the pause it starts. */
-  fail(): number {
+  /** A refresh starts. Returns its ticket for `fail()`; call `end()` when it settles. */
+  begin(): number {
+    this.running += 1;
+    return this.epoch;
+  }
+
+  /** A refresh started with `begin()` settled (either way). */
+  end(): void {
+    if (this.running > 0) this.running -= 1;
+  }
+
+  /**
+   * Record a failed refresh. Returns the pause it starts, or 0 when `ticket`
+   * is from a refresh that started before the latest pause or reset (its
+   * failure was already counted, or a newer answer superseded it).
+   */
+  fail(ticket: number = this.epoch): number {
+    if (ticket !== this.epoch) return 0;
+    this.epoch += 1;
     this.failures += 1;
     const ms = pollBackoffMs(this.failures);
     this.until = this.now() + ms;
@@ -85,25 +112,36 @@ export class PollBackoff {
   }
 
   reset(): void {
+    this.epoch += 1;
     this.failures = 0;
     this.until = 0;
   }
 
-  /** True when an automatic refresh may run now. */
+  /** True when an automatic refresh may run now: not paused and none in flight. */
   canPoll(): boolean {
-    return this.now() >= this.until;
+    return this.running === 0 && this.now() >= this.until;
   }
 
   get failureCount(): number {
     return this.failures;
   }
+
+  get inFlight(): boolean {
+    return this.running > 0;
+  }
 }
 
 /**
- * What a failed automatic refresh does to its backoff: an unavailable answer
- * (timeout, 5xx) pauses it; offline needs no pause (nothing polls while
- * offline, and `online` resets it). Returns the pause started, or 0.
+ * What a failed refresh does to its backoff: an unavailable answer (timeout,
+ * 5xx) pauses it; offline needs no pause (nothing polls while offline, and
+ * `online` resets it). Pass the refresh's `begin()` ticket so overlapping
+ * failures count once. Returns the pause started, or 0.
  */
-export function backoffAfterPollError(backoff: PollBackoff, err: unknown, online = browserOnline()): number {
-  return lectioUnreachableCopy(err, online) === 'unavailable' ? backoff.fail() : 0;
+export function backoffAfterPollError(
+  backoff: PollBackoff,
+  err: unknown,
+  online = browserOnline(),
+  ticket?: number,
+): number {
+  return lectioUnreachableCopy(err, online) === 'unavailable' ? backoff.fail(ticket) : 0;
 }
