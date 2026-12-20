@@ -947,6 +947,13 @@ export const en = {
       kindAssignment: 'Hand-in',
       kindHomework: 'Homework',
     },
+    schedulePanel: {
+      today: 'Today',
+      todayLabel: 'Today · {date}',
+      previousDay: 'Previous day',
+      nextDay: 'Next day',
+      goToToday: 'Jump to today',
+    },
   },
   membersPage: {
     editGroup: 'Edit group',
@@ -2282,5 +2289,10 @@ export const en = {
       showPast: 'Show earlier weeks',
       hidePast: 'Hide earlier weeks',
     },
+  },
+  elevAflevering: {
+    back: 'Assignments',
+    navLabel: 'Assignment',
+    pageTitle: '{title} · Assignment',
   },
 } as const satisfies DaDictionary;

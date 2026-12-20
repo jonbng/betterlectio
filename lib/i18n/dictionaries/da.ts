@@ -945,6 +945,13 @@ export const da = {
       kindAssignment: 'Aflevering',
       kindHomework: 'Lektie',
     },
+    schedulePanel: {
+      today: 'I dag',
+      todayLabel: 'I dag · {date}',
+      previousDay: 'Forrige dag',
+      nextDay: 'Næste dag',
+      goToToday: 'Hop til i dag',
+    },
   },
   membersPage: {
     editGroup: 'Rediger gruppe',
@@ -2280,6 +2287,11 @@ export const da = {
       showPast: 'Vis tidligere uger',
       hidePast: 'Skjul tidligere uger',
     },
+  },
+  elevAflevering: {
+    back: 'Opgaver',
+    navLabel: 'Opgave',
+    pageTitle: '{title} · Opgave',
   },
 } as const;
 

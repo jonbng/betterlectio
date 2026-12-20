@@ -75,6 +75,7 @@ export const RADAR_KEYS: readonly RadarKey[] = [
   { key: 'members', kind: 'page', sinceVersion: V50, modes: KILL, description: 'Hold/klasse members page' },
   { key: 'lektier', kind: 'page', sinceVersion: V50, modes: KILL, description: 'Lektier page' },
   { key: 'opgaver', kind: 'page', sinceVersion: V50, modes: KILL, description: 'Opgaver page' },
+  { key: 'elevaflevering', kind: 'page', sinceVersion: V51, modes: KILL, description: 'Assignment page on direct ElevAflevering links (GET loads only)' },
   { key: 'beskeder', kind: 'page', sinceVersion: V50, modes: KILL, description: 'All Beskeder pages (list, thread, compose)' },
   { key: 'beskeder-thread', kind: 'page', sinceVersion: V50, modes: KILL, description: 'Beskeder thread view only' },
   { key: 'beskeder-compose', kind: 'page', sinceVersion: V50, modes: KILL, description: 'Beskeder compose only' },

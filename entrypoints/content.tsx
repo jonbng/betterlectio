@@ -58,7 +58,15 @@ import { parseProfilFromDOM } from "@/lib/profil-parser";
 import { enhanceProeveholdPage } from "@/lib/proevehold-enhance";
 import { parseForsideOpgaver } from "@/components/ForsideOpgaverCard";
 import { ForsideDashboard, parseAktuelInfo, parseLektier, parseBeskeder, parseGenericIslands } from "@/components/ForsideDashboard";
-import { ForsideSchedulePanel, fetchScheduleWeek } from "@/components/ForsideScheduleCard";
+import { ForsideSchedulePanel, fetchScheduleWeek, FORSIDE_COMPACT_QUERY } from "@/components/ForsideScheduleCard";
+import { ElevAfleveringPage, parseElevAfleveringDocument } from "@/components/ElevAfleveringPage";
+import {
+  ELEVAFLEVERING_PAGE,
+  consumePostbackAnswer,
+  isElevAfleveringUrl,
+  shouldInjectElevAflevering,
+  watchPostbackAnswer,
+} from "@/lib/elevaflevering-route";
 import { countLessonsByDay, recordSchoolDays } from "@/lib/tonight/school-days";
 import { Toaster } from "@/components/ui/sonner";
 import { maybeShowNotificationPrompt, reportLectioPage, startNotificationDriver } from "@/lib/notifications/tab-driver";
@@ -1817,6 +1825,23 @@ function layoutAfterRender(
           safeInject("opgaver", () => injectOpgaverPage(schoolId));
         }
 
+        // Direct ElevAflevering links (messages, notifications, bookmarks):
+        // our assignment page on a GET load. A postback answer stays native
+        // (it carries Lectio's own confirmation/validation), and so does the
+        // rest of a flow opened with "Åbn i Lectio".
+        if (isElevAfleveringUrl(window.location.href)) {
+          const href = window.location.href;
+          const formAction = resolveFormAction(document, href);
+          const postbackAnswer = consumePostbackAnswer(href);
+          watchPostbackAnswer(document, window, formAction);
+          if (continueNativeFlow(href, formAction)) {
+            fallBackToNative(ELEVAFLEVERING_PAGE, "user", "user:open_in_lectio");
+            watchNativeFlowExit();
+          } else if (shouldInjectElevAflevering(href, { postbackAnswer })) {
+            safeInject("elevaflevering", () => injectElevAfleveringPage(schoolId));
+          }
+        }
+
         // Inject beskeder page UI
         if (window.location.pathname.toLowerCase().includes("beskeder2.aspx")) {
           // Remote config can target thread/compose separately; "beskeder" covers all.
@@ -3367,6 +3392,8 @@ function enhanceForsideSchedule(schoolId: string) {
 
   const panel = document.createElement("div");
   panel.id = "il-forside-schedule-panel";
+  // Hidden below md until the week is rendered; then `placePanel` puts it
+  // after the greeting there (one-day compact panel) instead of hiding it.
   panel.className = "flex min-w-0 flex-col overflow-hidden max-md:hidden";
   // Inner card with rounding and border
   const inner = document.createElement("div");
@@ -3489,6 +3516,27 @@ function enhanceForsideSchedule(schoolId: string) {
       />,
       renderTarget,
     );
+
+    // Narrow screens: the same panel (same week fetch) in the main column's
+    // normal flow right after the greeting; wide screens keep the side column.
+    const compactQuery = typeof window.matchMedia === "function" ? window.matchMedia(FORSIDE_COMPACT_QUERY) : null;
+    const placePanel = () => {
+      if (compactQuery?.matches) {
+        const greeting = document.getElementById("il-forside-greeting");
+        if (greeting && greeting.parentElement === mainColumn) {
+          if (greeting.nextElementSibling !== panel) greeting.after(panel);
+        } else if (mainColumn.firstElementChild !== panel) {
+          mainColumn.prepend(panel);
+        }
+        panel.classList.add("il-forside-schedule-compact");
+      } else {
+        if (panel.parentElement !== layoutShell || layoutShell.lastElementChild !== panel) layoutShell.appendChild(panel);
+        panel.classList.remove("il-forside-schedule-compact");
+      }
+    };
+    placePanel();
+    panel.classList.remove("max-md:hidden");
+    compactQuery?.addEventListener("change", placePanel);
 
   });
 }
@@ -3757,6 +3805,33 @@ function watchNativeFlowExit() {
     },
     { once: true },
   );
+}
+
+/**
+ * The native page as Lectio served it, without our shell: a detached copy of
+ * #il-original-content, so parsing never sees our own DOM.
+ */
+function nativeDocumentSnapshot(): Document {
+  const root = document.getElementById("il-original-content");
+  if (!root) return document;
+  const snapshot = document.implementation.createHTMLDocument("");
+  snapshot.body.appendChild(snapshot.importNode(root, true));
+  return snapshot;
+}
+
+function injectElevAfleveringPage(schoolId: string) {
+  trackFeatureUsed("elevaflevering_page", { school_id: schoolId });
+  // First paint from this document (no extra GET); a page we cannot read
+  // throws `elevaflevering_parse` and safeInject keeps native Lectio.
+  const detail = parseElevAfleveringDocument(nativeDocumentSnapshot(), window.location.href);
+
+  const contentContainer = document.getElementById("il-lectio-content");
+  if (!contentContainer) return;
+  const container = document.createElement("div");
+  container.id = "il-elevaflevering-page";
+  contentContainer.appendChild(container);
+  document.body.classList.add("il-elevaflevering-page-active");
+  renderPage("elevaflevering", <ElevAfleveringPage detail={detail} schoolId={schoolId} />, container);
 }
 
 function injectBeskederPage(schoolId: string) {

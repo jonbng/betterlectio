@@ -24,6 +24,7 @@ import {
   Maximize2,
   Sparkles,
   CornerDownLeft,
+  ChevronLeft,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { PinCountdownButton, canPinAssignment, useAssignmentPins } from '@/components/PinCountdownButton';
@@ -56,6 +57,7 @@ import { keyEventRoot } from '@/lib/key-events';
 import { draftContext, useDraft } from '@/lib/use-draft';
 import { DraftRestoredNotice } from '@/components/DraftRestoredNotice';
 import { LectioImg } from '@/components/LectioImg';
+import { openInLectio } from '@/lib/beskeder-route';
 
 const EMPTY_COMMENT_DRAFT = { comment: '' };
 
@@ -64,8 +66,18 @@ interface OpgaveDetailSheetProps {
   onOpenChange: (open: boolean) => void;
   entry: OpgaveEntry | null;
   schoolId: string;
-  viewMode?: 'modal' | 'sheet';
+  /**
+   * `page` = the full-width assignment page on a direct ElevAflevering link:
+   * in the page flow (no portal, backdrop or close button), a "‹ Opgaver"
+   * link back and "Åbn i Lectio" through the native flow.
+   */
+  viewMode?: 'modal' | 'sheet' | 'page';
   onSwapViewMode?: () => void;
+  /**
+   * Already-parsed detail for `entry.url` (page mode: the current document),
+   * shown on first paint instead of fetching the same page again.
+   */
+  initialDetail?: OpgaveDetail | null;
 }
 
 type DerivedStatus = 'mangler' | 'venter' | 'afleveret' | 'bedoemt';
@@ -173,9 +185,11 @@ const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50 MB
 
 // ── Component ──────────────────────────────────────────────────────────
 
-export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMode = 'sheet', onSwapViewMode }: OpgaveDetailSheetProps) {
+export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMode = 'sheet', onSwapViewMode, initialDetail = null }: OpgaveDetailSheetProps) {
   const { t } = useTranslation();
-  const isModal = viewMode === 'modal';
+  const isPage = viewMode === 'page';
+  // The page reuses the wide overview layout of the modal.
+  const isModal = viewMode === 'modal' || isPage;
   const [detail, setDetail] = useState<OpgaveDetail | null>(null);
   /** URL `detail` was fetched for: the comment draft only binds to its own assignment. */
   const [detailUrl, setDetailUrl] = useState<string | null>(null);
@@ -206,18 +220,22 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
     },
   });
 
+  const showDetail = useCallback((url: string, fetched: OpgaveDetail) => {
+    setDetail(fetched);
+    setDetailUrl(url);
+    const summary = summarizeTeacherReturn(fetched);
+    cacheTeacherReturn(url, schoolId, summary);
+    window.dispatchEvent(new CustomEvent('betterlectio:opgaveReturnUpdated', {
+      detail: { url, summary },
+    }));
+  }, [schoolId]);
+
   const loadDetail = useCallback(async (url: string) => {
     setError(null);
     setLoading(true);
     try {
       const fetched = await fetchOpgaveDetail(url);
-      setDetail(fetched);
-      setDetailUrl(url);
-      const summary = summarizeTeacherReturn(fetched);
-      cacheTeacherReturn(url, schoolId, summary);
-      window.dispatchEvent(new CustomEvent('betterlectio:opgaveReturnUpdated', {
-        detail: { url, summary },
-      }));
+      showDetail(url, fetched);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Ukendt fejl';
       if (message === 'SESSION_EXPIRED') {
@@ -228,7 +246,7 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
     } finally {
       setLoading(false);
     }
-  }, [schoolId, t]);
+  }, [showDetail, t]);
 
   useEffect(() => {
     if (open && entry?.url) {
@@ -238,7 +256,14 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
       setSubmitStatus(null);
       setShowAllEntries(false);
       setSubmitFormOpen(false);
-      loadDetail(entry.url);
+      // First paint from the document we already have (no extra GET).
+      if (initialDetail) {
+        setError(null);
+        setLoading(false);
+        showDetail(entry.url, initialDetail);
+      } else {
+        loadDetail(entry.url);
+      }
 
       if (entry.status === 'mangler') {
         const eid = getExerciseIdFromUrl(entry.url);
@@ -252,7 +277,8 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
   }, [open, entry?.url, loadDetail]);
 
   useEffect(() => {
-    if (!open) return;
+    // A page has nothing to close and must not lock the page scroll.
+    if (!open || isPage) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onOpenChange(false);
     };
@@ -269,7 +295,7 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
       keyEventRoot().removeEventListener('keydown', handleKeyDown);
       if (isModal) document.body.style.overflow = prevOverflow ?? '';
     };
-  }, [open, onOpenChange, isModal]);
+  }, [open, onOpenChange, isModal, isPage]);
 
   const handleSubmit = async () => {
     if (!detail || !entry || (!comment.trim() && !selectedFile)) return;
@@ -1071,23 +1097,62 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
     </div>
   );
 
+  // Page mode: "Åbn i Lectio" keeps native Lectio for the rest of that flow
+  // (its postbacks too), so the student can finish there.
+  const openNative = (event: MouseEvent) => {
+    if (!isPage || !entry) return;
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    openInLectio(new URL(entry.url, window.location.href).href);
+  };
+  const openInLectioProps = isPage
+    ? { onClick: openNative, 'data-bl-no-instant': true }
+    : { target: '_blank', rel: 'noopener noreferrer' };
+
   // ── Modal layout — wide, horizontal overview (matches schedule modal) ─
   const modalContent = (
     <div
-      className="fixed inset-0 z-100 flex items-center justify-center pointer-events-auto"
-      role="dialog"
-      aria-modal="true"
-      aria-label={entry?.title || t('opgaveDetail.defaultTitle')}
+      className={isPage
+        ? "relative mx-auto flex w-full max-w-[1080px] flex-col gap-3 px-4 pb-10 pt-4 sm:px-6 sm:pt-6"
+        : "fixed inset-0 z-100 flex items-center justify-center pointer-events-auto"}
+      role={isPage ? undefined : 'dialog'}
+      aria-modal={isPage ? undefined : 'true'}
+      aria-label={isPage ? undefined : (entry?.title || t('opgaveDetail.defaultTitle'))}
       style={accentStyle}
+      data-bl-opgave-page={isPage ? '' : undefined}
     >
-      <div
-        className="absolute inset-0 bg-[oklch(0_0_0/0.55)] backdrop-blur-md animate-[act-sheet-fade-in_0.18s_ease-out]"
-        onClick={() => onOpenChange(false)}
-        aria-hidden="true"
-      />
+      {isPage ? (
+        <nav className="flex items-center justify-between gap-3" aria-label={t('elevAflevering.navLabel')}>
+          <a
+            href={`/lectio/${encodeURIComponent(schoolId)}/OpgaverElev.aspx`}
+            className="-ml-2 inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-medium text-muted-foreground no-underline transition-[color,background-color] duration-150 hover:bg-muted hover:text-foreground"
+          >
+            <ChevronLeft size={16} aria-hidden="true" />
+            {t('elevAflevering.back')}
+          </a>
+          {entry && (
+            <a
+              href={entry.url}
+              {...openInLectioProps}
+              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-muted-foreground no-underline transition-[color,background-color] duration-150 hover:bg-muted hover:text-foreground"
+            >
+              <ExternalLink size={15} aria-hidden="true" />
+              {t('opgaveDetail.openInLectio')}
+            </a>
+          )}
+        </nav>
+      ) : (
+        <div
+          className="absolute inset-0 bg-[oklch(0_0_0/0.55)] backdrop-blur-md animate-[act-sheet-fade-in_0.18s_ease-out]"
+          onClick={() => onOpenChange(false)}
+          aria-hidden="true"
+        />
+      )}
 
       <div
-        className="relative z-10 mx-4 flex w-full max-w-[1080px] max-h-[88vh] flex-col overflow-hidden rounded-2xl border border-border bg-card text-foreground shadow-[0_32px_72px_-24px_oklch(0_0_0/0.45),0_12px_24px_-12px_oklch(0_0_0/0.22)] animate-[bl-act-pop_0.26s_cubic-bezier(0.23,1,0.32,1)] motion-reduce:animate-[act-sheet-fade-in_0.2s_ease-out]"
+        className={isPage
+          ? "relative flex w-full flex-col overflow-hidden rounded-2xl border border-border bg-card text-foreground shadow-[0_1px_2px_oklch(0_0_0/0.04),0_18px_48px_-36px_oklch(0_0_0/0.28)]"
+          : "relative z-10 mx-4 flex w-full max-w-[1080px] max-h-[88vh] flex-col overflow-hidden rounded-2xl border border-border bg-card text-foreground shadow-[0_32px_72px_-24px_oklch(0_0_0/0.45),0_12px_24px_-12px_oklch(0_0_0/0.22)] animate-[bl-act-pop_0.26s_cubic-bezier(0.23,1,0.32,1)] motion-reduce:animate-[act-sheet-fade-in_0.2s_ease-out]"}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Hold-hue accent rail + soft glow behind the hero */}
@@ -1105,6 +1170,7 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
           <ModalSkeleton />
         ) : error ? (
           <div className="flex flex-1 flex-col">
+            {!isPage && (
             <div className="flex items-center justify-end gap-1.5 px-5 pt-5">
               {onSwapViewMode && (
                 <ModalIconButton onClick={onSwapViewMode} aria-label={t('opgaveDetail.swapToSheet')} title={t('opgaveDetail.swapToSheet')}>
@@ -1115,6 +1181,7 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
                 <X size={16} />
               </ModalIconButton>
             </div>
+            )}
             <div className="flex flex-1 items-center justify-center px-8 py-12">
               <div className="flex max-w-sm flex-col items-center justify-center gap-3 rounded-xl border border-border bg-card px-6 py-10 text-center">
                 <AlertTriangle size={28} className="text-muted-foreground" />
@@ -1130,8 +1197,7 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
                   {entry && (
                     <a
                       href={entry.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                      {...openInLectioProps}
                       className="inline-flex h-9 items-center gap-2 rounded-md px-3 text-sm font-medium text-muted-foreground transition-[color,background-color] duration-150 hover:bg-accent hover:text-foreground no-underline"
                     >
                       <ExternalLink size={15} />
@@ -1172,6 +1238,7 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
                   )}
                 </div>
 
+                {!isPage && (
                 <div className="flex shrink-0 items-center gap-1.5">
                   {onSwapViewMode && (
                     <ModalIconButton onClick={onSwapViewMode} aria-label={t('opgaveDetail.swapToSheet')} title={t('opgaveDetail.swapToSheet')}>
@@ -1183,11 +1250,18 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
                     <X size={16} />
                   </ModalIconButton>
                 </div>
+                )}
               </div>
 
-              <h2 className="m-0 text-3xl font-semibold leading-[1.1] tracking-tight text-balance text-foreground md:text-[2.2rem]">
-                {entry?.title || t('opgaveDetail.defaultTitle')}
-              </h2>
+              {isPage ? (
+                <h1 className="m-0 text-3xl font-semibold leading-[1.1] tracking-tight text-balance text-foreground md:text-[2.2rem]">
+                  {entry?.title || t('opgaveDetail.defaultTitle')}
+                </h1>
+              ) : (
+                <h2 className="m-0 text-3xl font-semibold leading-[1.1] tracking-tight text-balance text-foreground md:text-[2.2rem]">
+                  {entry?.title || t('opgaveDetail.defaultTitle')}
+                </h2>
+              )}
 
               <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-base text-muted-foreground">
                 {relativeDeadline && (
@@ -1226,7 +1300,10 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
             </header>
 
             {/* Body */}
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-8 py-7 max-[720px]:px-6 max-[720px]:py-5">
+            <div className={cn(
+              "px-8 py-7 max-[720px]:px-6 max-[720px]:py-5",
+              !isPage && "min-h-0 flex-1 overflow-y-auto overscroll-contain",
+            )}>
               {!hasLeftColumn && !hasRightColumn ? (
                 <div className="flex flex-col items-center justify-center gap-3 py-16 text-center text-muted-foreground">
                   <FileText size={32} strokeWidth={1.2} />
@@ -1355,8 +1432,7 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
               {entry && (
                 <a
                   href={entry.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  {...openInLectioProps}
                   className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm text-muted-foreground no-underline transition-colors duration-150 hover:bg-muted hover:text-foreground"
                 >
                   <ExternalLink size={15} />
@@ -1370,6 +1446,8 @@ export function OpgaveDetailSheet({ open, onOpenChange, entry, schoolId, viewMod
     </div>
   );
 
+  // The page renders where it is mounted, in the content area's flow.
+  if (isPage) return modalContent;
   const portalTarget = document.getElementById('il-root') || document.body;
   return createPortal(isModal ? modalContent : sheetContent, portalTarget);
 }

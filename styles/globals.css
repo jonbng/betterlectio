@@ -844,6 +844,7 @@ html {
       .il-beskeder-page-active,
       .il-lektier-page-active,
       .il-opgaver-page-active,
+      .il-elevaflevering-page-active,
       .il-members-page-active,
       .il-karakterer-page-active,
       .il-profil-page-active,
@@ -1961,6 +1962,18 @@ html {
       min-height: 0;
       padding-top: 0;
     }
+  }
+
+  /* Below md the panel lives in #il-forside-main right after the greeting
+     (content.tsx placePanel): normal flow, natural height up to the
+     component's max-h-[28rem]. `body` outranks the horizontal-nav rule. */
+  body #il-forside-schedule-panel.il-forside-schedule-compact {
+    position: static;
+    height: auto;
+    min-height: 0;
+    padding-top: 0;
+    margin-top: 0.75rem;
+    margin-bottom: 1.25rem;
   }
 
   /* Lectio brick styling inside the schedule panel (raw DOM, can't use Tailwind) */
@@ -3360,6 +3373,25 @@ html {
   /* ========================================
      Opgaver Page (opgaverelev.aspx) Styles
      ======================================== */
+
+  /* Direct ElevAflevering link: our assignment page replaces Lectio's.
+     The native form stays in the DOM (hidden) and is never submitted by us. */
+  body.il-elevaflevering-page-active #il-original-content #contenttable {
+    display: none !important;
+  }
+
+  body.il-elevaflevering-page-active #il-original-content,
+  body.il-elevaflevering-page-active #il-original-content #masterContent,
+  body.il-elevaflevering-page-active #il-original-content #aspnetForm,
+  body.il-elevaflevering-page-active #il-original-content .ls-master-container1,
+  body.il-elevaflevering-page-active #il-original-content .ls-master-container2,
+  body.il-elevaflevering-page-active #il-original-content #m_outerContentFrameDiv,
+  body.il-elevaflevering-page-active #il-original-content .outerContentFrame,
+  body.il-elevaflevering-page-active #il-original-content .ls-content-container,
+  body.il-elevaflevering-page-active #il-original-content .ls-content {
+    height: fit-content;
+    min-height: 0;
+  }
 
   /* Hide original content when opgaver redesign is active */
   body.il-opgaver-page-active #il-original-content #contenttable {
@@ -7163,4 +7195,50 @@ html {
 @keyframes il-spoergeskema-progress {
   from { background-position: -100% 0; }
   to { background-position: 200% 0; }
+}
+
+/* ========================================
+   Native pages: keep Lectio's CSS out of our shell
+   ========================================
+   Native pages we do not rebuild can load Lectio stylesheets that
+   hide-flash does not move into @layer lectio (aktivitetforside2 loads
+   bootstrap-css.bundle.css). Unlayered rules beat every layered rule, so
+   their element selectors (a, button, input, nav, …) restyled our sidebar:
+   blue links, "Søg…" and "Indstillinger" in Lectio's larger font, truncated.
+
+   This block is deliberately unlayered, so it outranks those rules by
+   specificity, and `revert-layer` hands each property back to our own
+   layered styles (Tailwind utilities, preflight's `color: inherit` on
+   links, `font: inherit` on controls). The shell then renders exactly as
+   on forside. Lectio's native DOM (#il-original-content) is left alone, and
+   so is sonner, which injects its own unlayered styles. */
+html:is(.il-aktivitet-native-page, .il-studieplan-page, .il-modulregnskab-native-page, .il-spoergeskema-page) {
+  font-size: revert-layer;
+}
+
+html:is(.il-aktivitet-native-page, .il-studieplan-page, .il-modulregnskab-native-page, .il-spoergeskema-page)
+  #il-root
+  :is(a, button, input, select, textarea, option, label, nav, header, footer, aside, section, ul, ol, li, p, h1, h2, h3, h4, h5, h6, table, th, td, img, svg, code, pre, hr):not(#il-original-content, #il-original-content *, [data-sonner-toaster] *) {
+  display: revert-layer;
+  box-sizing: revert-layer;
+  width: revert-layer;
+  height: revert-layer;
+  margin: revert-layer;
+  padding: revert-layer;
+  border: revert-layer;
+  border-radius: revert-layer;
+  outline: revert-layer;
+  background: revert-layer;
+  box-shadow: revert-layer;
+  color: revert-layer;
+  font: revert-layer;
+  line-height: revert-layer;
+  letter-spacing: revert-layer;
+  text-transform: revert-layer;
+  text-decoration: revert-layer;
+  text-shadow: revert-layer;
+  vertical-align: revert-layer;
+  list-style: revert-layer;
+  appearance: revert-layer;
+  cursor: revert-layer;
 }

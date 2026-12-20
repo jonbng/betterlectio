@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'preact/hooks';
-import { useTranslation, formatWeekday, formatWeekdayCapitalized } from '@/lib/i18n';
+import { useTranslation, formatWeekday, formatWeekdayCapitalized, formatLocaleDate } from '@/lib/i18n';
 import { ChevronLeft, ChevronRight, Calendar, ArrowUpRight, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { toLocalISODate } from '@/lib/local-date';
@@ -142,6 +142,35 @@ export async function fetchScheduleWeek(
 
 // ── Component ────────────────────────────────────────────────────────
 
+/** Below Tailwind's `md`: the panel sits after the greeting and shows one day. */
+export const FORSIDE_COMPACT_QUERY = '(max-width: 47.99rem)';
+
+function matchesCompact(): boolean {
+  try {
+    return typeof window.matchMedia === 'function' && window.matchMedia(FORSIDE_COMPACT_QUERY).matches;
+  } catch {
+    return false;
+  }
+}
+
+function useCompactLayout(): boolean {
+  const [compact, setCompact] = useState(matchesCompact);
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia(FORSIDE_COMPACT_QUERY);
+    const update = () => setCompact(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return compact;
+}
+
+/** "fredag 18. dec." (no "den", unlike Intl's long Danish date). */
+function compactDayLabel(date: Date): string {
+  return `${formatWeekday(date)} ${formatLocaleDate(date, { day: 'numeric', month: 'short' })}`;
+}
+
 interface Props {
   initialWeekData: WeekData;
   schoolId: string;
@@ -153,6 +182,7 @@ interface Props {
 
 export function ForsideSchedulePanel({ initialWeekData, schoolId, onBricksInjected, showTimeIndicator = true, showTimeLabel = false }: Props) {
   const { t } = useTranslation();
+  const compact = useCompactLayout();
   const todayISO = toLocalISODate(new Date());
   const [weekData, setWeekData] = useState<WeekData>(initialWeekData);
   const [weekLoading, setWeekLoading] = useState(false);
@@ -323,7 +353,8 @@ export function ForsideSchedulePanel({ initialWeekData, schoolId, onBricksInject
     return () => {
       if (intervalId !== undefined) window.clearInterval(intervalId);
     };
-  }, [dayIndex, currentDay]);
+    // `compact` swaps the grid's DOM nodes, so the bricks are injected again.
+  }, [dayIndex, currentDay, compact]);
 
   const goToToday = useCallback(() => {
     if (weekLoading) return;
@@ -388,6 +419,131 @@ export function ForsideSchedulePanel({ initialWeekData, schoolId, onBricksInject
   // Build day label like "Mandag 2. mar."
   const currentDate = new Date(currentDay.date + 'T12:00:00');
   const dayLabel = `${formatWeekdayCapitalized(currentDate)} ${currentDate.getDate()}/${currentDate.getMonth() + 1}`;
+
+  const canGoBack = !((dayIndex <= 0 && !weekData.prevWeekParam) || weekLoading);
+  const canGoForward = !((dayIndex >= days.length - 1 && !weekData.nextWeekParam) || weekLoading);
+
+  const dayNotes = currentDay.notes.length > 0 && (
+    <div className={cn("flex shrink-0 flex-col gap-1", compact ? "mx-4 mb-3" : "mx-6 mb-4")}>
+      {currentDay.notes.map((note, i) => (
+        <a
+          key={i}
+          href={note.url || undefined}
+          onClick={(e) => {
+            if (!note.url) return;
+            e.preventDefault();
+            window.dispatchEvent(
+              new CustomEvent('betterlectio:openActivityModal', { detail: { url: note.url } }),
+            );
+          }}
+          className={cn(
+            "rounded-md bg-muted/50 px-3 py-1.5 text-sm no-underline transition-[color,background-color] duration-150",
+            note.url && "cursor-pointer hover:bg-muted",
+          )}
+        >
+          {note.time && (
+            <span className="mr-1.5 text-xs text-muted-foreground">{note.time}</span>
+          )}
+          <span className="font-medium text-foreground">{note.title}</span>
+          {!note.time && (
+            <span className="ml-1.5 text-xs text-muted-foreground">{t('forside.schedule.allDay')}</span>
+          )}
+        </a>
+      ))}
+    </div>
+  );
+
+  const grid = (
+    <div
+      ref={scrollRef}
+      className={cn(
+        "relative overflow-y-auto overflow-x-hidden",
+        compact ? "min-h-0 flex-1 overscroll-contain px-3 pb-4" : "flex-1 px-4 pb-6",
+      )}
+    >
+      {weekLoading && (
+        <div className="absolute inset-0 z-10 flex items-center justify-center bg-card/60">
+          <Loader2 size={24} className="animate-spin text-muted-foreground" />
+        </div>
+      )}
+      <div className="flex text-base">
+        {/* Time column */}
+        <div
+          ref={timeModuleRef}
+          className="il-forside-time-col s2skemabrikcontainer relative shrink-0"
+          style={{ width: '3.5em' }}
+        />
+        {/* Brick column */}
+        <div
+          ref={brickContainerRef}
+          className="il-forside-day-col s2skemabrikcontainer relative flex-1"
+        />
+      </div>
+    </div>
+  );
+
+  if (compact) {
+    const compactLabel = isToday
+      ? t('forside.schedulePanel.todayLabel', { date: compactDayLabel(currentDate) })
+      // Short weekday: the arrows and "I dag" share a narrow header.
+      : `${formatWeekdayCapitalized(currentDate, 'short')} ${formatLocaleDate(currentDate, { day: 'numeric', month: 'short' })}`;
+    const arrowClass = "inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-[color,background-color] duration-150 hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-30";
+    return (
+      <div
+        className="flex max-h-[28rem] flex-col overflow-hidden rounded-2xl border border-border bg-card"
+        data-bl-schedule-compact=""
+      >
+        <div className="flex shrink-0 items-center gap-1 py-2.5 pl-4 pr-2">
+          <h2 className="m-0 min-w-0 flex-1 truncate text-base font-semibold tracking-[-0.01em] text-foreground" aria-live="polite">
+            <a
+              href={`/lectio/${schoolId}/SkemaNy.aspx`}
+              className="text-inherit no-underline hover:underline"
+              title={t('forside.schedule.viewFull')}
+            >
+              {compactLabel}
+            </a>
+          </h2>
+          {!isToday && (
+            <button
+              type="button"
+              onClick={goToToday}
+              disabled={weekLoading}
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-primary transition-[color,background-color] duration-150 hover:bg-primary/10 disabled:pointer-events-none disabled:opacity-50"
+              style={{ background: 'none', border: 'none' }}
+              title={t('forside.schedulePanel.goToToday')}
+            >
+              <span className="inline-block size-1.5 rounded-full bg-primary" aria-hidden="true" />
+              {t('forside.schedulePanel.today')}
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={!canGoBack}
+            onClick={() => navigate(-1)}
+            className={arrowClass}
+            style={{ background: 'none', border: 'none', padding: 0 }}
+            aria-label={t('forside.schedulePanel.previousDay')}
+            title={t('forside.schedulePanel.previousDay')}
+          >
+            <ChevronLeft size={18} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            disabled={!canGoForward}
+            onClick={() => navigate(1)}
+            className={arrowClass}
+            style={{ background: 'none', border: 'none', padding: 0 }}
+            aria-label={t('forside.schedulePanel.nextDay')}
+            title={t('forside.schedulePanel.nextDay')}
+          >
+            <ChevronRight size={18} aria-hidden="true" />
+          </button>
+        </div>
+        {dayNotes}
+        {grid}
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-full flex-col">
@@ -475,57 +631,10 @@ export function ForsideSchedulePanel({ initialWeekData, schoolId, onBricksInject
       </div>
 
       {/* Day-level info notes (e.g. "Hele dagen" events) */}
-      {currentDay.notes.length > 0 && (
-        <div className="mx-6 mb-4 flex shrink-0 flex-col gap-1">
-          {currentDay.notes.map((note, i) => (
-            <a
-              key={i}
-              href={note.url || undefined}
-              onClick={(e) => {
-                if (!note.url) return;
-                e.preventDefault();
-                window.dispatchEvent(
-                  new CustomEvent('betterlectio:openActivityModal', { detail: { url: note.url } }),
-                );
-              }}
-              className={cn(
-                "rounded-md bg-muted/50 px-3 py-1.5 text-sm no-underline transition-[color,background-color] duration-150",
-                note.url && "cursor-pointer hover:bg-muted",
-              )}
-            >
-              {note.time && (
-                <span className="mr-1.5 text-xs text-muted-foreground">{note.time}</span>
-              )}
-              <span className="font-medium text-foreground">{note.title}</span>
-              {!note.time && (
-                <span className="ml-1.5 text-xs text-muted-foreground">{t('forside.schedule.allDay')}</span>
-              )}
-            </a>
-          ))}
-        </div>
-      )}
+      {dayNotes}
 
       {/* Schedule grid — uses 1rem (16px) font-size so Lectio em-based positioning works correctly */}
-      <div ref={scrollRef} className="relative flex-1 overflow-y-auto overflow-x-hidden px-4 pb-6">
-        {weekLoading && (
-          <div className="absolute inset-0 z-10 flex items-center justify-center bg-card/60">
-            <Loader2 size={24} className="animate-spin text-muted-foreground" />
-          </div>
-        )}
-        <div className="flex text-base">
-          {/* Time column */}
-          <div
-            ref={timeModuleRef}
-            className="il-forside-time-col s2skemabrikcontainer relative shrink-0"
-            style={{ width: '3.5em' }}
-          />
-          {/* Brick column */}
-          <div
-            ref={brickContainerRef}
-            className="il-forside-day-col s2skemabrikcontainer relative flex-1"
-          />
-        </div>
-      </div>
+      {grid}
     </div>
   );
 }

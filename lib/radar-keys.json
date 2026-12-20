@@ -106,6 +106,16 @@
       "description": "Opgaver page"
     },
     {
+      "key": "elevaflevering",
+      "kind": "page",
+      "sinceVersion": "0.0.51",
+      "modes": [
+        "native",
+        "enabled"
+      ],
+      "description": "Assignment page on direct ElevAflevering links (GET loads only)"
+    },
+    {
       "key": "beskeder",
       "kind": "page",
       "sinceVersion": "0.0.50",
