@@ -179,12 +179,31 @@ async function collectOwnWeek(schoolId: string, studentId: string): Promise<{ da
   return { days, lessons };
 }
 
+/**
+ * When this page was loaded (navigation start). The SkemaNy bricks are static
+ * DOM, so this is when Lectio last said what they show; "now" only when the
+ * browser does not report it.
+ */
+function pageLoadedAt(now: number): number {
+  try {
+    const origin = performance.timeOrigin;
+    return Number.isFinite(origin) && origin > 0 && origin <= now ? Math.floor(origin) : now;
+  } catch {
+    return now;
+  }
+}
+
 /** Copy the own week schedule on this page for the popup, when it changed. */
-export async function mirrorWeekForPopup(schoolId: string, studentId: string | null, now = Date.now()): Promise<void> {
+export async function mirrorWeekForPopup(
+  schoolId: string,
+  studentId: string | null,
+  now = Date.now(),
+  loadedAt = pageLoadedAt(now),
+): Promise<void> {
   if (!studentId) return;
   const week = await collectOwnWeek(schoolId, studentId);
   if (!week) return;
-  const entry = buildWeekEntry(week.days, week.lessons, now);
+  const entry = buildWeekEntry(week.days, week.lessons, now, loadedAt);
   if (!entry) return;
   try {
     const stored = await browser.storage.local.get(POPUP_WEEK_KEY);

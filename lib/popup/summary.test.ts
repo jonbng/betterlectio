@@ -358,6 +358,46 @@ describe('week copy (own SkemaNy)', () => {
     expect(s.nextLesson?.lesson.title).toBe('Engelsk');
   });
 
+  test('a week copy from a page loaded earlier loses to a newer snapshot, however often the copy re-runs', () => {
+    const W51_DAYS = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18'];
+    const loadedAt = new Date(2026, 11, 14, 8, 0).getTime(); // SkemaNy tab opened Monday 08:00
+    const snap: Snapshot = { version: 1, owner: '94:1', schedule: { takenAt: NOW - 12 * 60_000, weeks: ['2026-W51'], lessons: [
+      lesson('MA', '2026-12-14', '12:00', '13:00', { cancelled: true }),
+      lesson('EN', '2026-12-15', '08:00', '09:00'),
+    ] } };
+    const pageLessons = [
+      { date: '2026-12-14', start: '12:00', end: '13:00', label: 'Matematik' },
+      { date: '2026-12-15', start: '08:00', end: '09:00', label: 'Engelsk' },
+    ];
+    // The bridge copies the open tab at 08:00 and again at 10:15: the stamp stays the load time.
+    const first = mergeWeekMirror(undefined, owner, buildWeekEntry(W51_DAYS, pageLessons, loadedAt, loadedAt)!, loadedAt);
+    const rerun = mergeWeekMirror(first, owner, buildWeekEntry(W51_DAYS, pageLessons, NOW, loadedAt)!, NOW);
+    expect(rerun.weeks[0].fetchedAt).toBe(loadedAt);
+    expect(shouldWriteWeekMirror(first, rerun)).toBe(false);
+    const s = summarize(input({ settings: { ...DEFAULT_NOTIFY_SETTINGS, enabled: true }, snapshot: snap, week: rerun, state: { ...DEFAULT_POLL_STATE, lastOkAt: NOW - 12 * 60_000 } }), NOW);
+    expect(s.nextLesson?.lesson.title).not.toBe('Matematik');
+    expect(s.nextLesson?.lesson.key).toBe('EN');
+    expect(s.checkedAt).toBe(NOW - 12 * 60_000);
+    // Without notifications the check time is the page load, not the last copy run.
+    const offline = summarize(input({ week: rerun }), NOW);
+    expect(offline.checkedAt).toBe(loadedAt);
+    // A load time in the future (clock skew) is clamped to now.
+    expect(buildWeekEntry(W51_DAYS, pageLessons, NOW, NOW + 60_000)?.fetchedAt).toBe(NOW);
+  });
+
+  test('an older tab does not overwrite the copy a later-loaded tab saved', () => {
+    const W51_DAYS = ['2026-12-14', '2026-12-15', '2026-12-16'];
+    const older = buildWeekEntry(W51_DAYS, [{ date: '2026-12-15', start: '08:00', end: '09:00', label: 'Engelsk' }], NOW, NOW - 2 * 24 * 60 * 60_000)!;
+    const newer = buildWeekEntry(W51_DAYS, [{ date: '2026-12-15', start: '08:00', end: '09:00', label: 'Engelsk', cancelled: true }], NOW, NOW - 60_000)!;
+    const stored = mergeWeekMirror(undefined, owner, newer, NOW);
+    const afterOld = mergeWeekMirror(stored, owner, older, NOW);
+    expect(afterOld.weeks[0]).toEqual(newer);
+    expect(shouldWriteWeekMirror(stored, afterOld)).toBe(false);
+    // A reload of the same lessons moves the stamp forward.
+    const reloaded = mergeWeekMirror(stored, owner, { ...newer, fetchedAt: NOW }, NOW);
+    expect(shouldWriteWeekMirror(stored, reloaded)).toBe(true);
+  });
+
   test('merging keeps the same owner\'s other live week and drops ended ones', () => {
     const thisWeek = buildWeekEntry(['2026-12-28', '2026-12-29'], [], new Date(2026, 11, 28, 9).getTime())!;
     const nextWeek = buildWeekEntry(W01_DAYS, [], new Date(2026, 11, 28, 9).getTime())!;

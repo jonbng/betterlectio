@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { useTranslation, formatLocaleDate, formatLocaleTime, getLocale } from '@/lib/i18n';
 import { getSettings } from '@/lib/settings-storage';
 import {
@@ -121,6 +121,20 @@ function mergeUrgentOpgaver(local: UrgentOpgave[], missing: UrgentOpgave[]): Urg
   return merged;
 }
 
+/**
+ * The raw stored settings string, read cheaply on every render. The Tilpas
+ * layout editor saves through saveSettings, which dispatches no event, so the
+ * greeting notices a hidden or re-shown Brug for dig card by this string
+ * changing (the clock re-renders every second). Same keys as settings-storage.
+ */
+function readRawSettings(): string | null {
+  try {
+    return localStorage.getItem('bl-feature-settings') ?? localStorage.getItem('il-feature-settings');
+  } catch {
+    return null;
+  }
+}
+
 /** Read-only: the same `forside.cardLayout` setting ForsideDashboard renders from. */
 function readOpgaveMode(): GreetingOpgaveMode {
   try {
@@ -173,9 +187,13 @@ export function ForsideGreeting({ schoolId }: { schoolId: string }) {
   const [cancelledCount, setCancelledCount] = useState(0);
   const [urgentOpgaver, setUrgentOpgaver] = useState<UrgentOpgave[]>([]);
   const [cloudConnected, setCloudConnected] = useState<boolean | null>(null);
-  const [opgaveMode, setOpgaveMode] = useState<GreetingOpgaveMode>(readOpgaveMode);
+  // Re-derived whenever the stored settings change, not only on the settings
+  // events: the in-page layout editor saves without dispatching one.
+  const [, setSettingsRev] = useState(0);
+  const rawSettings = readRawSettings();
+  const opgaveMode = useMemo<GreetingOpgaveMode>(readOpgaveMode, [rawSettings]);
   useEffect(() => {
-    const onChange = () => setOpgaveMode(readOpgaveMode());
+    const onChange = () => setSettingsRev((n) => n + 1);
     window.addEventListener('betterlectio:forsideSettingsChanged', onChange);
     window.addEventListener('betterlectio:settings-hydrated', onChange);
     return () => {

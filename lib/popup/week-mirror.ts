@@ -30,7 +30,11 @@ export interface PopupWeekLesson {
 export interface PopupWeekEntry {
   /** ISO week key, e.g. "2027-W01". */
   week: string;
-  /** When the page with these bricks was loaded. */
+  /**
+   * When the page with these bricks was loaded (its navigation start), not
+   * when the copy was made: the bricks are static DOM, so a tab left open all
+   * week still shows what Lectio said at load time.
+   */
   fetchedAt: number;
   /** The day columns the page had (YYYY-MM-DD), so an empty day is known to be empty. */
   days: string[];
@@ -47,8 +51,6 @@ export interface PopupWeekMirror {
 
 /** Lessons a week copy keeps at most (a SkemaNy week has ≤ 250 rows). */
 const MAX_LESSONS = 250;
-/** A copy younger than this with the same lessons is not rewritten. */
-export const WEEK_REWRITE_AFTER_MS = 10 * 60 * 1000;
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^\d{2}:\d{2}$/;
@@ -122,15 +124,17 @@ export function isOwnWeekSchedule(href: string, schoolId: string, studentId: str
 }
 
 /**
- * Lessons of one parsed SkemaNy week as a copy entry. Null when the page is
- * not this or next ISO week (an older/later week says nothing about what is
- * next), when the day columns do not belong to one week, or when it is empty
- * of day columns.
+ * Lessons of one parsed SkemaNy week as a copy entry, stamped with
+ * `loadedAt` (when the page was loaded; never later than `now`). Null when the
+ * page is not this or next ISO week (an older/later week says nothing about
+ * what is next), when the day columns do not belong to one week, or when it is
+ * empty of day columns.
  */
 export function buildWeekEntry(
   days: readonly string[],
   lessons: readonly PopupWeekLesson[],
   now: number,
+  loadedAt: number = now,
 ): PopupWeekEntry | null {
   const validDays = days.filter((day) => DATE_RE.test(day));
   if (validDays.length === 0) return null;
@@ -150,12 +154,15 @@ export function buildWeekEntry(
     }))
     .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start))
     .slice(0, MAX_LESSONS);
-  return { week, fetchedAt: now, days: [...validDays].sort(), lessons: kept };
+  const fetchedAt = Number.isFinite(loadedAt) && loadedAt > 0 ? Math.min(loadedAt, now) : now;
+  return { week, fetchedAt, days: [...validDays].sort(), lessons: kept };
 }
 
 /**
  * The stored copy with `entry` put in: same owner's other weeks are kept
- * unless they ended, another owner's copy is replaced, at most two weeks.
+ * unless they ended, another owner's copy is replaced, at most two weeks. A
+ * stored copy of the same week from a page loaded later is kept (an older tab
+ * must not overwrite what a newer one saw).
  */
 export function mergeWeekMirror(
   previous: unknown,
@@ -168,11 +175,17 @@ export function mergeWeekMirror(
   const kept = sameOwner
     ? previous.weeks.filter((w) => w.week !== entry.week && !weekEnded(w, now))
     : [];
-  const weeks = [...kept, entry].sort((a, b) => a.week.localeCompare(b.week)).slice(-2);
+  const stored = sameOwner ? previous.weeks.find((w) => w.week === entry.week) : undefined;
+  const chosen = stored && isWeekEntry(stored) && stored.fetchedAt > entry.fetchedAt ? stored : entry;
+  const weeks = [...kept, chosen].sort((a, b) => a.week.localeCompare(b.week)).slice(-2);
   return { version: 1, schoolId: owner.schoolId, studentId: owner.studentId, weeks };
 }
 
-/** Rewrite only when the weeks, lessons or owner changed, or the copy is getting old. */
+/**
+ * Rewrite only when the weeks, lessons or owner changed, or a page loaded
+ * later saw the same lessons (fetchedAt is the load time, so re-running the
+ * copy on an open tab never moves it).
+ */
 export function shouldWriteWeekMirror(previous: unknown, next: PopupWeekMirror): boolean {
   if (!isWeekMirror(previous)) return true;
   if (previous.schoolId !== next.schoolId || previous.studentId !== next.studentId) return true;
@@ -182,7 +195,7 @@ export function shouldWriteWeekMirror(previous: unknown, next: PopupWeekMirror):
     const b = next.weeks[i];
     if (a.week !== b.week || JSON.stringify(a.days) !== JSON.stringify(b.days)) return true;
     if (JSON.stringify(a.lessons) !== JSON.stringify(b.lessons)) return true;
-    if (b.fetchedAt - a.fetchedAt >= WEEK_REWRITE_AFTER_MS) return true;
+    if (b.fetchedAt !== a.fetchedAt) return true;
   }
   return false;
 }
