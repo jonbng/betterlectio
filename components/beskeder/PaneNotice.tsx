@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact';
-import { useEffect, useRef } from 'preact/hooks';
-import { AlertCircle, CheckCircle2, ExternalLink, Info, Loader2, LogIn, RefreshCw } from 'lucide-react';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { AlertCircle, CheckCircle2, ExternalLink, Info, Loader2, LogIn, RefreshCw, WifiOff } from 'lucide-react';
+import { browserOnline } from '@/lib/lectio-unreachable-copy';
 import { useTranslation } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { keyEventRoot } from '@/lib/key-events';
@@ -153,12 +154,12 @@ export function PaneState({ icon, title, body, actions, state, className }: {
   title: string;
   body?: string;
   actions?: PaneStateAction[];
-  /** data-bl-pane-state: "empty" | "error" | "session" | … */
+  /** data-bl-pane-state: "empty" | "error" | "offline" | "session" | … */
   state?: string;
   className?: string;
 }) {
   return (
-    <div className={cn('flex flex-col items-center px-6 py-14 text-center', className)} data-bl-pane-state={state} role={state === 'error' || state === 'session' ? 'alert' : undefined}>
+    <div className={cn('flex flex-col items-center px-6 py-14 text-center', className)} data-bl-pane-state={state} role={state === 'error' || state === 'session' || state === 'offline' ? 'alert' : undefined}>
       <span className="mb-3 inline-flex size-14 items-center justify-center rounded-full bg-muted text-muted-foreground">{icon}</span>
       <p className="text-lg font-semibold text-foreground">{title}</p>
       {body && <p className="mt-1 max-w-72 text-base text-muted-foreground">{body}</p>}
@@ -207,17 +208,60 @@ export function SessionLostState({ body, onLogIn, onOpenInLectio, openLabel }: {
   return <PaneState icon={<LogIn size={28} />} title={t('beskeder.v3.loggedOutTitle')} body={body} actions={actions} state="session" />;
 }
 
-/** A load that failed for any other reason: Prøv igen + the way into Lectio. */
-export function LoadErrorState({ title, body, onRetry, onOpenInLectio, openLabel }: {
+/** `navigator.onLine`, kept live through the window online/offline events. */
+export function useBrowserOnline(): boolean {
+  const [online, setOnline] = useState(browserOnline);
+  useEffect(() => {
+    const sync = () => setOnline(browserOnline());
+    window.addEventListener('online', sync);
+    window.addEventListener('offline', sync);
+    return () => {
+      window.removeEventListener('online', sync);
+      window.removeEventListener('offline', sync);
+    };
+  }, []);
+  return online;
+}
+
+/**
+ * Call `onRetry` once when the browser comes back online, while `active`.
+ * One retry per offline spell: a retry that fails again shows the state
+ * again and arms a new listener.
+ */
+export function useRetryWhenOnline(active: boolean, onRetry: (() => void) | undefined): void {
+  const retryRef = useRef(onRetry);
+  retryRef.current = onRetry;
+  useEffect(() => {
+    if (!active) return;
+    const onOnline = () => retryRef.current?.();
+    window.addEventListener('online', onOnline, { once: true });
+    return () => window.removeEventListener('online', onOnline);
+  }, [active]);
+}
+
+/**
+ * A load that failed for any other reason: Prøv igen + the way into Lectio.
+ * Offline (`offline`, or the browser says so when the caller does not know)
+ * it says "Du er offline" instead, drops Åbn i Lectio (that cannot load
+ * either) and retries once when the connection is back.
+ */
+export function LoadErrorState({ title, body, onRetry, onOpenInLectio, openLabel, offline }: {
   title: string;
   body: string;
   onRetry?: () => void;
   onOpenInLectio?: () => void;
   openLabel?: string;
+  offline?: boolean;
 }) {
   const { t } = useTranslation();
+  const online = useBrowserOnline();
+  const isOffline = offline ?? !online;
+  useRetryWhenOnline(isOffline, onRetry);
   const actions: PaneStateAction[] = [];
   if (onRetry) actions.push({ label: t('beskeder.v3.retry'), onClick: onRetry, primary: true, icon: <RefreshCw size={14} /> });
+  if (isOffline) {
+    return <PaneState icon={<WifiOff size={28} />} title={t('beskeder.v3.offlineTitle')} body={t('beskeder.v3.offlineBody')} actions={actions} state="offline" />;
+  }
   if (onOpenInLectio) actions.push({ label: openLabel ?? t('beskeder.v3.openInLectio'), onClick: onOpenInLectio, external: true });
   return <PaneState icon={<AlertCircle size={28} />} title={title} body={body} actions={actions} state="error" />;
 }

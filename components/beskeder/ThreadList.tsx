@@ -309,7 +309,8 @@ export type ThreadListPaneProps = {
   /** Lectio's "Vis slettede" (overflow menu). */
   onShowDeleted?: () => void;
   /** Why the last load failed: a login page (session lost) or anything else. */
-  loadError?: 'load' | 'session' | null;
+  /** Why the list failed: 'offline' shows "Du er offline" and retries when the connection is back. */
+  loadError?: 'load' | 'session' | 'offline' | null;
   /** "Log ind igen" on the session-lost state. */
   onLogIn?: () => void;
   /** The folder is Sendte beskeder: rows lead with the recipients. */
@@ -608,7 +609,7 @@ export function ThreadListPane({
         ) : sessionLost ? (
           <SessionLostState body={t('beskeder.v3.loggedOutBody')} onLogIn={onLogIn} onOpenInLectio={onOpenInLectio} />
         ) : loadState === 'error' && threads.length === 0 ? (
-          <LoadErrorState title={t('beskeder.v3.listError')} body={t('beskeder.v3.listErrorBody')} onRetry={onRetry} onOpenInLectio={onOpenInLectio} />
+          <LoadErrorState title={t('beskeder.v3.listError')} body={t('beskeder.v3.listErrorBody')} onRetry={onRetry} onOpenInLectio={onOpenInLectio} offline={loadError === 'offline' ? true : undefined} />
         ) : snapshotMissing ? (
           <EmptyList icon={<Inbox size={28} />} title={t('beskeder.chat.snapshotMissingTitle')} body={t('beskeder.chat.snapshotMissing')}>
             <a

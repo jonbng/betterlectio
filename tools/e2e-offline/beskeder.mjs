@@ -8,7 +8,7 @@
 //
 // Scenarios: new-message, folder, parent-folder, deeplink, layout, send,
 // send-reload, send-timeout, reply, mutated, native-flow, states, polish,
-// narrow, bulk, thread-switch, dark, open-scroll.
+// narrow, bulk, thread-switch, dark, open-scroll, offline.
 //
 // Fixtures are private real Lectio HTML and are never committed. Point the
 // harness at them with env vars (defaults are the owner's local paths):
@@ -1292,6 +1292,61 @@ scenarios['open-scroll'] = async () => {
     const bottom = await logPosition(page, 5);
     check('open-scroll: at the bottom, a new message sticks to the bottom', !!bottom?.atMax && !bottom.jump, JSON.stringify(bottom));
     check('open-scroll: zero POSTs', mock.posts().length === 0, describeRequests(mock.posts()));
+  });
+};
+
+/**
+ * The browser goes offline: the list and compose say "Du er offline" (not
+ * "Lectio svarer ikke", not a logout), and each retries once on `online`.
+ */
+scenarios.offline = async () => {
+  await withPage(1440, async (page, mock) => {
+    abortSends(mock);
+    await page.goto(`${BASE}?mappeid=-70`);
+    await settle(page);
+    mock.folders['-80'] = { html: await folderDoc(page, '-80') };
+    const context = page.context();
+    // Playwright still hands routed requests to the mock while the context is
+    // offline, so the mock drops them too (a browser network error).
+    let offline = false;
+    mock.hooks.unshift(() => (offline ? { abort: true } : null));
+    const goOffline = async (value) => { offline = value; await context.setOffline(value); };
+
+    // List: a folder switch while offline.
+    await goOffline(true);
+    await page.locator('[data-bl-chat-rail] [data-bl-folder="-80"]').first().click({ timeout: 5000 });
+    await settle(page, 3000);
+    const h = await listHeader(page);
+    check('offline list: state "offline"', h.state === 'offline', `state=${h.state}`);
+    check('offline list: "Du er offline" + "Beskederne kommer igen, så snart du har forbindelse."', /Du er offline/.test(h.text) && /Beskederne kommer igen, så snart du har forbindelse\./.test(h.text), h.text.trim().slice(0, 200));
+    check('offline list: not "Lectio svarer ikke" and not a logout', !/Lectio svarer ikke/.test(h.text) && !/logget ud/.test(h.text));
+    check('offline list: no "Åbn i Lectio" (it cannot load either)', !/Åbn i Lectio/.test(h.text));
+    await page.screenshot({ path: join(OUT, 'beskeder-offline.png') });
+
+    mock.requests.length = 0;
+    await goOffline(false);
+    await settle(page, 3000);
+    const folderGets = mock.requests.filter((r) => r.method === 'GET' && r.lectioPage && /mappeid=-80/.test(r.url));
+    check('offline list → online: retried exactly once', folderGets.length === 1, describeRequests(folderGets));
+    const back = await listHeader(page);
+    check('offline list → online: the folder shows', back.state === '' && !/Du er offline/.test(back.text), `state=${back.state}`);
+
+    // Compose: Ny besked while offline.
+    await goOffline(true);
+    await visibleNewMessage(page).first().click({ timeout: 5000 });
+    await settle(page, 3000);
+    const compose = await page.locator('[data-bl-chat-main] [data-bl-pane-state]').first().textContent({ timeout: 2000 }).catch(() => '');
+    const composeState = await page.locator('[data-bl-chat-main] [data-bl-pane-state]').first().getAttribute('data-bl-pane-state', { timeout: 2000 }).catch(() => '');
+    check('offline compose: "Du er offline"', composeState === 'offline' && /Du er offline/.test(compose || ''), `${composeState}: ${compose}`);
+    await page.screenshot({ path: join(OUT, 'beskeder-offline-compose.png') });
+    mock.requests.length = 0;
+    await goOffline(false);
+    await settle(page, 3000);
+    const composeGets = mock.requests.filter((r) => r.method === 'GET' && r.lectioPage && /type=nybesked/.test(r.url));
+    check('offline compose → online: retried exactly once', composeGets.length === 1, describeRequests(composeGets));
+    check('offline compose → online: compose shows', (await page.locator('[data-bl-chat-main] [data-bl-pane-state]').count()) === 0);
+    check('offline: zero POSTs', mock.posts().length === 0, describeRequests(mock.posts()));
+    check('offline: zero Send POSTs', mock.sendPosts().length === 0, describeRequests(mock.sendPosts()));
   });
 };
 

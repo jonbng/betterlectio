@@ -30,6 +30,7 @@ import { cn } from "@/lib/utils";
 import { FEEDBACK_IMAGE_MAX_BYTES, prepareFeedbackImage, takeFeedbackImages } from "@/lib/feedback-image";
 import { formatShortcut } from "@/lib/platform-keys";
 import { getSettings } from "@/lib/settings-storage";
+import { isBlockingOverlayOpen, OVERLAY_ATTRIBUTE_FILTER } from "@/lib/feedback-fab-visibility";
 import { FeedbackInbox } from "@/components/FeedbackInbox";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -140,6 +141,10 @@ export function FeedbackWidget({
 
   const host = useFeedbackHost();
   const rootRef = useRef<HTMLDivElement>(null);
+  const overlayOpen = useBlockingOverlayOpen(rootRef);
+  // A modal or one of our sheets is on screen: the closed widget steps aside
+  // (it sat on top of the sheets' own buttons). The setting is untouched.
+  const stepAside = overlayOpen && !open;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const screenCaptureAvailable = useMemo(() => canCaptureScreen(), []);
@@ -412,7 +417,9 @@ export function FeedbackWidget({
       // Beskeder leaves room for the floating button when this is present.
       data-bl-feedback-root={showButton ? "" : undefined}
       data-bl-feedback-widget
-      className="pointer-events-none fixed bottom-5 right-5 z-[2147483000] flex flex-col items-end gap-3"
+      data-bl-feedback-hidden={stepAside ? "" : undefined}
+      aria-hidden={stepAside ? true : undefined}
+      className="pointer-events-none fixed bottom-4 right-4 z-[2147483000] flex flex-col items-end gap-3 sm:bottom-5 sm:right-5"
       onPaste={onPaste as any}
       onKeyDown={(e: any) => {
         if (
@@ -732,7 +739,7 @@ export function FeedbackWidget({
       </div>
 
       {/* FAB — toggles the panel (hidden via Settings → "Vis feedback-knap") */}
-      {showButton ? <button
+      {showButton && !stepAside ? <button
         type="button"
         onClick={() => {
           if (!busy) setOpen((v) => !v);
@@ -746,8 +753,9 @@ export function FeedbackWidget({
         }
         title={t("feedbackWidget.tooltip")}
         className={cn(
-          "pointer-events-auto relative flex h-12 items-center gap-2 rounded-full bg-primary text-primary-foreground shadow-lg",
-          "pl-3.5 pr-4 ring-1 ring-foreground/10",
+          "pointer-events-auto relative flex items-center gap-2 rounded-full bg-primary text-primary-foreground shadow-lg",
+          // Phones: a 44 px icon-only button; the label stays for screen readers.
+          "size-[44px] justify-center ring-1 ring-foreground/10 sm:h-12 sm:w-auto sm:justify-start sm:pl-3.5 sm:pr-4",
           "transition-[transform,box-shadow,background-color] duration-200",
           "hover:scale-[1.03] hover:shadow-xl active:scale-[0.97]",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
@@ -778,7 +786,7 @@ export function FeedbackWidget({
         ) : (
           <MessageCircle className="size-5 shrink-0" />
         )}
-        <span className="whitespace-nowrap text-sm font-medium tracking-tight">
+        <span className="whitespace-nowrap text-sm font-medium tracking-tight max-sm:sr-only">
           {open ? t("feedbackWidget.fabClose") : t("feedbackWidget.fab")}
         </span>
       </button> : null}
@@ -787,6 +795,40 @@ export function FeedbackWidget({
 
   if (!host) return null;
   return createPortal(widget, host);
+}
+
+/**
+ * True while a modal dialog or one of our sheets is open anywhere on the page
+ * (`lib/feedback-fab-visibility.ts`). One MutationObserver on <body>, checked
+ * at most once per frame; it only reads the DOM.
+ */
+function useBlockingOverlayOpen(rootRef: { current: HTMLElement | null }): boolean {
+  const [openNow, setOpenNow] = useState(false);
+  useEffect(() => {
+    const body = document.body;
+    if (!body || typeof MutationObserver === "undefined") return;
+    let frame = 0;
+    let last = false;
+    const check = () => {
+      frame = 0;
+      const next = isBlockingOverlayOpen(document, rootRef.current);
+      if (next !== last) {
+        last = next;
+        setOpenNow(next);
+      }
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(check);
+    };
+    const observer = new MutationObserver(schedule);
+    observer.observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: OVERLAY_ATTRIBUTE_FILTER });
+    check();
+    return () => {
+      observer.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [rootRef]);
+  return openNow;
 }
 
 /**

@@ -1629,7 +1629,10 @@ export function DokumenterPage({
     return folders.filter((f) => f.icon !== 'recent');
   }, [folders, viewedStudentElevid]);
 
-  const [searchQuery, setSearchQuery] = useState('');
+  // After a server search the page reloads with Lectio's echoed query: put
+  // it back in the box so the student sees what the results are for.
+  const serverQuery = initialSearch?.query ?? '';
+  const [searchQuery, setSearchQuery] = useState(serverQuery);
   const [previewFile, setPreviewFile] = useState<DocFile | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [uploadingName, setUploadingName] = useState<string | null>(null);
@@ -1716,8 +1719,11 @@ export function DokumenterPage({
   );
 
   // Filtered files (client-side instant filter)
+  // Lectio already searched for exactly this text (it also matches inside
+  // folders and fields we do not see), so its results are not filtered again.
+  const showingServerResult = !!serverQuery && searchQuery.trim() === serverQuery.trim();
   const filteredFiles = useMemo(() => {
-    if (!searchQuery.trim()) return files;
+    if (!searchQuery.trim() || showingServerResult) return files;
     const q = searchQuery.toLowerCase().trim();
     return files.filter(
       (f) =>
@@ -1727,14 +1733,14 @@ export function DokumenterPage({
         (f.changedBy?.name.toLowerCase().includes(q) ?? false) ||
         (f.changedBy?.initials.toLowerCase().includes(q) ?? false),
     );
-  }, [files, searchQuery]);
+  }, [files, searchQuery, showingServerResult]);
 
   // Filtered subfolders (only show matching ones during search)
   const filteredSubfolders = useMemo(() => {
-    if (!searchQuery.trim()) return subfolders;
+    if (!searchQuery.trim() || showingServerResult) return subfolders;
     const q = searchQuery.toLowerCase().trim();
     return subfolders.filter((f) => f.name.toLowerCase().includes(q));
-  }, [subfolders, searchQuery]);
+  }, [subfolders, searchQuery, showingServerResult]);
 
   // Listen for preview events from FileRow
   const handlePreviewEvent = useCallback((e: Event) => {
@@ -1789,6 +1795,16 @@ export function DokumenterPage({
     },
     [],
   );
+
+  /**
+   * Ryd søgning: empty the box; when the list on screen is Lectio's search
+   * result, load the folder again (a plain GET of this URL, never a re-POST).
+   */
+  const clearSearch = useCallback(() => {
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    setSearchQuery('');
+    if (serverQuery) window.location.assign(window.location.href);
+  }, [serverQuery]);
 
   // Clean up timer on unmount
   useEffect(() => {
@@ -1920,10 +1936,9 @@ export function DokumenterPage({
           />
           {searchQuery && (
             <button
-              onClick={() => {
-                if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
-                setSearchQuery('');
-              }}
+              type="button"
+              onClick={clearSearch}
+              data-bl-clear-search=""
               className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded hover:bg-muted text-muted-foreground"
               aria-label={t('dokumenterPage.clearSearch')}
             >
@@ -2143,6 +2158,14 @@ export function DokumenterPage({
               <p className="text-sm text-muted-foreground">
                 {t('dokumenterPage.noFilesMatch', { query: searchQuery })}
               </p>
+              <button
+                type="button"
+                onClick={clearSearch}
+                className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-sm font-medium text-foreground hover:bg-muted"
+              >
+                <X size={14} />
+                {t('dokumenterPage.clearSearch')}
+              </button>
             </div>
           ) : (
             <EmptyState

@@ -44,7 +44,9 @@ import { FolderMenu, FolderRail, findById, findSelected } from './FolderNav';
 import { EmptyConversation, NewMessageButton, ThreadListPane } from './ThreadList';
 import { ThreadPane } from './ThreadPane';
 import { ComposePane } from './ComposePane';
-import { PaneNotice } from './PaneNotice';
+import { PaneNotice, useRetryWhenOnline } from './PaneNotice';
+import { isLectioLoggedOut } from '@/lib/lectio-fetch';
+import { PollBackoff, backoffAfterPollError, browserOnline, lectioUnreachableCopy } from '@/lib/lectio-unreachable-copy';
 import { recallThreadList, rememberThreadList } from './snapshot';
 
 /** A kladde opened while page-per-state navigation is on survives the GET of the compose page. */
@@ -63,7 +65,8 @@ export interface BeskederAppProps {
   autoRedirect: boolean;
 }
 
-type Load<T> = { doc: T | null; loading: boolean; error: 'load' | 'session' | null };
+type LoadError = 'load' | 'session' | 'offline';
+type Load<T> = { doc: T | null; loading: boolean; error: LoadError | null };
 
 function session(): Storage | null {
   try { return window.sessionStorage; } catch { return null; }
@@ -77,8 +80,11 @@ class ListSelectionChangedError extends Error {
   }
 }
 
-function errorKind(err: unknown): 'load' | 'session' {
-  return err instanceof BeskederSessionLostError ? 'session' : 'load';
+function errorKind(err: unknown): LoadError {
+  if (err instanceof BeskederSessionLostError || isLectioLoggedOut(err)) return 'session';
+  // Offline: "Du er offline" and one retry on the online event. Lectio not
+  // answering (timeout, 5xx) keeps the "Lectio svarer ikke" copy.
+  return lectioUnreachableCopy(err, browserOnline()) === 'offline' ? 'offline' : 'load';
 }
 
 export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirect }: BeskederAppProps) {
@@ -140,6 +146,9 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
   const [unreadTotal, setUnreadTotal] = useState<number | null>(() => getCachedUnreadCount(schoolId));
   const [verifying, setVerifying] = useState(false);
   const folderGen = useRef(0);
+  // After a timeout or a 5xx the poll pauses 60 s, 120 s, 240 s, then 300 s;
+  // a good answer, a manual load or the online event start over.
+  const listBackoff = useRef(new PollBackoff());
   const threadGen = useRef(0);
   /** Each thread's list-row unread flag when it was last opened from the list (unknown otherwise). */
   const openedUnread = useRef(new Map<string, boolean>());
@@ -232,7 +241,9 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
     const cached = opts.force ? null : lectio.peekList(id);
     setFolderError(false);
     setList((cur) => ({ doc: cached ?? (cur.doc && selectedFolderOf(cur.doc) === id ? cur.doc : cached), loading: true, error: null }));
+    if (!opts.quiet) listBackoff.current.reset();
     return lectio.getList(id, { force: opts.force, lane: opts.quiet ? 'page' : 'user' }).then((doc) => {
+      listBackoff.current.reset();
       if (gen !== folderGen.current) return;
       setList({ doc, loading: false, error: null });
       if (!opts.quiet) trackFolderSwitch('get', true);
@@ -398,6 +409,11 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
   const pollGate = useRef({ search, listPane, listBusy, view: route.view });
   pollGate.current = { search, listPane, listBusy, view: route.view };
   useEffect(() => {
+    const reset = () => listBackoff.current.reset();
+    window.addEventListener('online', reset);
+    return () => window.removeEventListener('online', reset);
+  }, []);
+  useEffect(() => {
     if (!spa) return;
     const timer = window.setInterval(() => {
       // Only while the list is what the user looks at: never during a write,
@@ -405,14 +421,17 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
       const gate = pollGate.current;
       if (document.visibilityState !== 'visible' || gate.search || gate.listPane !== 'folder' || gate.listBusy) return;
       if (gate.view !== 'list' || tabSendGate.locked) return;
+      // Offline nothing can answer; backing off after Lectio did not answer.
+      if (!browserOnline() || !listBackoff.current.canPoll()) return;
       const folderAt = folderGen.current;
       const actionAt = listActionGen.current;
       void lectio.getList(folderId, { force: true, lane: 'background' }).then((doc) => {
+        listBackoff.current.reset();
         // Another folder opened, or a list action started meanwhile: its answer
         // is newer than this poll.
         if (folderAt !== folderGen.current || actionAt !== listActionGen.current) return;
         setList((cur) => (cur.loading ? cur : { doc, loading: false, error: null }));
-      }).catch(() => { /* keep what we have */ });
+      }).catch((err) => { backoffAfterPollError(listBackoff.current, err); /* keep what we have */ });
     }, LIST_POLL_MS);
     return () => window.clearInterval(timer);
   }, [spa, lectio, folderId]);
@@ -664,6 +683,9 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
   // ── Render ───────────────────────────────────────────────────────────
   const mode = route.view === 'thread' ? 'thread' : route.view === 'compose' ? 'compose' : 'list';
   const activeThreadId = route.view === 'thread' ? route.threadId : null;
+  const retryFolder = useCallback(() => { void loadFolder(folderId, { force: true }); }, [loadFolder, folderId]);
+  // The banner over a list we still show: one quiet retry when the connection is back.
+  useRetryWhenOnline(folderError && !!shownListDoc && list.error === 'offline', retryFolder);
   const loadState: 'loading' | 'error' | 'ready' = list.loading && !shownListDoc ? 'loading' : list.error && !shownListDoc ? 'error' : 'ready';
   const railFolderId = listPane === 'kladder' || search ? null : folderId;
   const openKladder = useCallback(() => {
@@ -689,17 +711,26 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
       {((folderError && shownListDoc) || verifying) && (
         <div className="px-3 pt-3">
           {folderError && shownListDoc ? (
-            <PaneNotice
-              tone="error"
-              actions={[
-                list.error === 'session'
-                  ? { label: t('beskeder.v3.logInAgain'), onClick: logInAgain, primary: true }
-                  : { label: t('beskeder.v3.retry'), onClick: () => { void loadFolder(folderId, { force: true }); }, primary: true },
-                { label: t('beskeder.v3.openInLectio'), onClick: () => openInLectio(folderUrl(window.location.origin, schoolId, folderId)), external: true },
-              ]}
-            >
-              {list.error === 'session' ? t('beskeder.v3.loggedOut') : t('beskeder.v3.folderError')}
-            </PaneNotice>
+            list.error === 'offline' ? (
+              <PaneNotice
+                tone="warning"
+                actions={[{ label: t('beskeder.v3.retry'), onClick: retryFolder, primary: true }]}
+              >
+                <span data-bl-offline-notice="">{t('beskeder.v3.offlineNotice')}</span>
+              </PaneNotice>
+            ) : (
+              <PaneNotice
+                tone="error"
+                actions={[
+                  list.error === 'session'
+                    ? { label: t('beskeder.v3.logInAgain'), onClick: logInAgain, primary: true }
+                    : { label: t('beskeder.v3.retry'), onClick: retryFolder, primary: true },
+                  { label: t('beskeder.v3.openInLectio'), onClick: () => openInLectio(folderUrl(window.location.origin, schoolId, folderId)), external: true },
+                ]}
+              >
+                {list.error === 'session' ? t('beskeder.v3.loggedOut') : t('beskeder.v3.folderError')}
+              </PaneNotice>
+            )
           ) : verifying ? (
             <PaneNotice tone="info">{t('beskeder.v3.verifyPending')}</PaneNotice>
           ) : null}
@@ -723,7 +754,7 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
         loadError={list.error}
         onLogIn={logInAgain}
         sentFolder={folderId === SENT_FOLDER_ID && !search}
-        onRetry={() => { void loadFolder(folderId, { force: true }); }}
+        onRetry={retryFolder}
         onOpenInLectio={() => openInLectio(folderUrl(window.location.origin, schoolId, folderId))}
         searchResult={search ? { query: search.query, onClear: () => setSearch(null) } : null}
         onShowDeleted={onShowDeleted}
@@ -786,7 +817,8 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
         studentId={studentId}
         loaded={compose.doc}
         loading={compose.loading}
-        error={compose.error}
+        // ComposePane knows 'load' | 'session'; its LoadErrorState sees the browser is offline itself.
+        error={compose.error === 'offline' ? 'load' : compose.error}
         ctx={ctx}
         kills={kills}
         kladde={compose.kladde}

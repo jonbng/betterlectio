@@ -20,6 +20,7 @@ import { getHoldHue, getHoldDisplayName } from '@/lib/hold-mapping';
 import { GradeInsights } from '@/components/GradeInsights';
 import { LectioSubTabs, SchoolYearPickerFromPage, currentPageSubTabs } from '@/components/SchoolYearControls';
 import { parseOfficialExamResult } from '@/lib/grade-insights';
+import { formatDecimalDa, roundHalfUp } from '@/lib/grade-calc';
 import { cn } from '@/lib/utils';
 
 import type {
@@ -662,13 +663,24 @@ function CollapsibleSection({
 // ── Per-column averages ────────────────────────────────────────────────
 
 interface ColumnAverage {
+  /** Formatted for display ("6,89"). */
   weighted: string | null;
   unweighted: string | null;
+}
+
+/**
+ * A column average as the page shows it: two decimals, half up, with the
+ * same number formatting as "Dit snit" (decimal comma in Danish, 6,89).
+ */
+export function formatColumnAverage(value: number, locale: string = 'da'): string {
+  if (locale === 'da') return formatDecimalDa(value, 2);
+  return new Intl.NumberFormat('en', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false }).format(roundHalfUp(value, 2));
 }
 
 function computeColumnAverages(
   grades: GradeEntry[],
   columns: GradeColumn[],
+  locale: string,
 ): Record<string, ColumnAverage> {
   const result: Record<string, ColumnAverage> = {};
 
@@ -694,8 +706,8 @@ function computeColumnAverages(
     }
 
     result[col.key] = {
-      weighted: totalWeight > 0 ? (weightedSum / totalWeight).toFixed(2) : null,
-      unweighted: simpleCount > 0 ? (simpleSum / simpleCount).toFixed(2) : null,
+      weighted: totalWeight > 0 ? formatColumnAverage(weightedSum / totalWeight, locale) : null,
+      unweighted: simpleCount > 0 ? formatColumnAverage(simpleSum / simpleCount, locale) : null,
     };
   }
 
@@ -705,7 +717,7 @@ function computeColumnAverages(
 // ── Main component ─────────────────────────────────────────────────────
 
 export function KaraktererPage({ data, schoolId = '' }: { data: KaraktererData; schoolId?: string }) {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const columns = data.columns;
   // Short header label for the well-known columns; falls back to the full
   // Danish header for anything we don't have a translation for.
@@ -722,7 +734,7 @@ export function KaraktererPage({ data, schoolId = '' }: { data: KaraktererData; 
     }
   };
   const groups = groupBySubject(data.grades, data.notes);
-  const columnAverages = computeColumnAverages(data.grades, columns);
+  const columnAverages = computeColumnAverages(data.grades, columns, locale);
   // Lectio's official Eksamensresultat (first Bevistype that reports one).
   const officialExamResult =
     data.diplomaTypes.map((d) => parseOfficialExamResult(d.average)).find((r) => r != null) ?? null;

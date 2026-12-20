@@ -63,6 +63,7 @@ import { BackToListBar } from '@/components/beskeder/ChatShell';
 import { ChatAvatar, AvatarStack } from '@/components/beskeder/ChatAvatar';
 import { MessageBubble, PendingBubble } from '@/components/beskeder/ChatMessage';
 import { PaneNotice, ConfirmDialog, LoadErrorState, SessionLostState, type NoticeAction } from '@/components/beskeder/PaneNotice';
+import { PollBackoff, backoffAfterPollError, browserOnline } from '@/lib/lectio-unreachable-copy';
 import { AttachButton, AttachmentTray, DropOverlay, useAttachmentQueue, useFileDrop, type UploadOutcome } from '@/components/beskeder/AttachmentTray';
 
 /** "Anna Marie Testesen(k) (1x 17)" → "Anna Testesen" */
@@ -183,7 +184,8 @@ export interface ThreadPaneProps {
   threadId: string;
   loaded: LoadedDoc | null;
   loading: boolean;
-  error: 'load' | 'session' | null;
+  /** 'offline' shows "Du er offline" and retries once the connection is back. */
+  error: 'load' | 'session' | 'offline' | null;
   ctx: WriteContext;
   kills: BeskederKills;
   /** Flag state from the list row, when known (more reliable than the thread's label). */
@@ -223,7 +225,7 @@ export function ThreadPane(props: ThreadPaneProps) {
         ) : loadError === 'session' ? (
           <SessionLostState body={t('beskeder.v3.loggedOutThreadBody')} onLogIn={onLogIn} onOpenInLectio={onOpenInLectio} />
         ) : (
-          <LoadErrorState title={t('beskeder.v3.threadErrorTitle')} body={t('beskeder.v3.listErrorBody')} onRetry={onRetry} onOpenInLectio={onOpenInLectio} />
+          <LoadErrorState title={t('beskeder.v3.threadErrorTitle')} body={t('beskeder.v3.listErrorBody')} onRetry={onRetry} onOpenInLectio={onOpenInLectio} offline={loadError === 'offline' ? true : undefined} />
         )}
       </div>
     );
@@ -392,24 +394,43 @@ function ThreadView({
   const busyRef = useRef(false);
   busyRef.current = sending || !!pendingReaction || !!editing || !!replyBody.trim()
     || queue.queue.length > 0 || attached.length > 0 || !!actionBusy || writing.current > 0;
+  // After a timeout or a 5xx the automatic refresh pauses 60 s, 120 s,
+  // 240 s, then 300 s. A good answer, a manual refresh or the online event
+  // start over; a manual refresh is never held back.
+  const pollBackoff = useRef<PollBackoff | null>(null);
+  if (!pollBackoff.current) pollBackoff.current = new PollBackoff();
   const refresh = useCallback(async (manual = false) => {
     if (busyRef.current && !manual) return;
-    if (manual) setRefreshing(true);
+    const backoff = pollBackoff.current!;
+    if (manual) {
+      backoff.reset();
+      setRefreshing(true);
+    }
     try {
       const fresh = await ctx.session.getThread(threadId, { force: true, lane: manual ? 'user' : 'page' });
+      backoff.reset();
       if (writing.current === 0) setDoc(fresh);
-    } catch {
-      // The next poll tries again; a manual refresh just stops spinning.
+    } catch (err) {
+      // The next poll tries again (after a pause when Lectio did not
+      // answer); a manual refresh just stops spinning.
+      backoffAfterPollError(backoff, err);
     } finally {
       if (manual) setRefreshing(false);
     }
   }, [ctx, threadId, setDoc]);
   useEffect(() => {
+    const reset = () => pollBackoff.current?.reset();
+    window.addEventListener('online', reset);
     const timer = window.setInterval(() => {
       if (document.visibilityState !== 'visible' || busyRef.current || tabSendGate.locked) return;
+      // Offline nothing can answer; no poll until the connection is back.
+      if (!browserOnline() || !pollBackoff.current!.canPoll()) return;
       void refresh();
     }, POLL_MS);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('online', reset);
+    };
   }, [refresh]);
 
   // ── Reply ────────────────────────────────────────────────────────────
