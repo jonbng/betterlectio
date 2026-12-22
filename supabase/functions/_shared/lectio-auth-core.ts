@@ -216,7 +216,7 @@ export async function handleLectioAuth(
 
     authUserId = data.user?.id ?? null
     if (!authUserId) return await fail("Failed to resolve Supabase user", 500, "resolve-supabase-user")
-    let tokenHash = data.properties?.hashed_token ?? null
+    let tokenHash: string | null = data.properties?.hashed_token ?? null
     if (!tokenHash && data.properties?.action_link) {
       tokenHash = new URL(data.properties.action_link).searchParams.get("token")
     }

@@ -29,7 +29,8 @@ jobs:
 
       - uses: denoland/setup-deno@v2
         with:
-          deno-version: "2.1.4"
+          # 2.2+ ships TypeScript 5.7, where Uint8Array<ArrayBuffer> is a valid type.
+          deno-version: "2.2.0"
 
       # The repo root has a package.json (the extension); without these Deno 2
       # would switch to node_modules resolution for the npm: imports.
