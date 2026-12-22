@@ -1,8 +1,9 @@
 // The canary against the shared anonymized test corpus (test-corpus/, vendored
 // from lectio-corpus). Needs read access to the repo (deno test --allow-read).
 //
-// T8: every real/synthetic corpus page is healthy for the canary, and
-//     renamed-id variants are caught (rescued by headers, or anchor_missing).
+// T8: every corpus page is healthy for the canary, except the adversarial
+//     fixtures that break both routes to an anchor: those must be caught.
+//     Renamed-id variants are caught too (rescued by headers, or anchor_missing).
 // Contract: what the canary stores passes the radar-fixer leak check.
 // T10: the canary's exact header matching resolves the same tables as the
 //     extension's lib/header-match.ts on every corpus page, and the canary's
@@ -35,6 +36,17 @@ const CORPUS_TO_CANARY: Record<string, string> = {
   "schedule-week": "skema",
 }
 
+/** Adversarial fixtures with no id or header left to find these anchors by. */
+const BROKEN_ANCHORS: Record<string, string[]> = {
+  "fixtures/forside/24.092-synthetic-adversarial-islands.html": [
+    "aktuel_island",
+    "beskeder_island",
+    "lektier_island",
+    "opgaver_island",
+  ],
+  "fixtures/fravaer-overview/24.092-synthetic-adversarial-id-header.html": ["fravaer_table"],
+}
+
 interface ManifestEntry {
   page: string
   fixture: string
@@ -63,18 +75,22 @@ function allHeaderSpecs(): Array<readonly HeaderSpec[]> {
   return specs
 }
 
-Deno.test("T8: the canary finds every anchor on every corpus page (all healthy)", async () => {
+Deno.test("T8: the canary finds every anchor on every healthy corpus page and reports the broken ones", async () => {
   const pages = await corpusPages()
   assert(pages.length >= 15, `expected the corpus, found ${pages.length} pages`)
   const seen = new Set<string>()
   for (const { fixture, key, html } of pages) {
     const a = await analyzePage(key, html)
     seen.add(key)
-    assertEquals(a.failures, [], `${fixture}: ${JSON.stringify(a.failures)}`)
-    for (const [name, via] of Object.entries(a.anchors)) assert(via !== "missing", `${fixture}: ${name}`)
+    const broken = BROKEN_ANCHORS[fixture] ?? []
+    const missing = Object.entries(a.anchors).filter(([, via]) => via === "missing").map(([name]) => name)
+    assertEquals(missing.sort(), broken, fixture)
+    assertEquals(a.failures.map((f) => f.code).sort(), broken.map((name) => `anchor_missing:${name}`), fixture)
     assert(a.lectioVersion === null || /^\d{1,3}\.\d{1,4}$/.test(a.lectioVersion), fixture)
   }
   assertEquals(seen.size, Object.keys(CORPUS_TO_CANARY).length)
+  const fixtures = new Set(pages.map((page) => page.fixture))
+  for (const fixture of Object.keys(BROKEN_ANCHORS)) assert(fixtures.has(fixture), `${fixture} left the corpus`)
 })
 
 Deno.test("C9: no corpus skeleton stores a data-state token, and a page never differs from itself", async () => {
