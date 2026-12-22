@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import {
   countdownApplies,
   createMinuteTicker,
@@ -79,6 +79,23 @@ describe('getDeadlineCountdown', () => {
 });
 
 describe('createMinuteTicker', () => {
+  // The ticker listens for visibilitychange when a document exists. Other test
+  // files leave partial fake documents on globalThis, and which file runs first
+  // differs between machines, so these tests bring their own.
+  let savedDocument: PropertyDescriptor | undefined;
+  beforeEach(() => {
+    savedDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      writable: true,
+      value: Object.assign(new EventTarget(), { visibilityState: 'hidden' }),
+    });
+  });
+  afterEach(() => {
+    if (savedDocument) Object.defineProperty(globalThis, 'document', savedDocument);
+    else Reflect.deleteProperty(globalThis, 'document');
+  });
+
   function fakeTimers(start: number) {
     let clock = start;
     const pending = new Map<number, { at: number; fn: () => void }>();
