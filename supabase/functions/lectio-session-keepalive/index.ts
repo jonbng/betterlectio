@@ -1,5 +1,11 @@
-import { createClient } from "npm:@supabase/supabase-js@2.49.8"
-import { fetchWithJar, isLectioLoginHtml, SessionExpiredError } from "../_shared/lectio-http.ts"
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.49.8"
+import { type FetchResult, fetchWithJar, isLectioLoginHtml, SessionExpiredError } from "../_shared/lectio-http.ts"
+import {
+  autologinKey,
+  classifyKeepaliveError,
+  LectioUnreachableError,
+  mustSaveRotatedKey,
+} from "../_shared/lectio-keepalive-outcome.ts"
 import {
   cookieJarPayload,
   decryptLectioSession,
@@ -24,7 +30,19 @@ function json(body: Record<string, unknown>, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } })
 }
 
-async function processClaim(admin: ReturnType<typeof createClient>, claim: ClaimedSession): Promise<boolean> {
+async function ping(schoolId: string, jar: Map<string, string>): Promise<void> {
+  let result: FetchResult
+  try {
+    result = await fetchWithJar(`https://www.lectio.dk/lectio/${schoolId}/ping.aspx`, jar)
+  } catch (error) {
+    // fetch rejects with TypeError when no HTTP response arrived.
+    throw error instanceof TypeError ? new LectioUnreachableError() : error
+  }
+  if (!result.response.ok) throw new Error(`lectio_http_${result.response.status}`)
+  if (isLectioLoginHtml(new TextDecoder().decode(result.body))) throw new SessionExpiredError()
+}
+
+async function processClaim(admin: SupabaseClient, claim: ClaimedSession): Promise<boolean> {
   const studentId = claim.student_id
   const schoolId = String(claim.school_id)
   try {
@@ -41,10 +59,15 @@ async function processClaim(admin: ReturnType<typeof createClient>, claim: Claim
       schoolId,
     )
     const jar = payloadToJar(payload)
-    const result = await fetchWithJar(`https://www.lectio.dk/lectio/${schoolId}/ping.aspx`, jar)
-    const html = new TextDecoder().decode(result.body)
-    if (!result.response.ok) throw new Error(`lectio_http_${result.response.status}`)
-    if (isLectioLoginHtml(html)) throw new SessionExpiredError()
+    const keyBefore = autologinKey(jar)
+    try {
+      await ping(schoolId, jar)
+    } catch (error) {
+      if (!mustSaveRotatedKey(keyBefore, jar, error)) throw error
+      // Lectio accepted the login and issued a new key before it failed. Store
+      // it as a success: sending the old key again would log the donor out.
+      console.warn("Lectio keepalive saved a rotated key despite a failure", { grantId: claim.grant_id })
+    }
 
     const currentVersion = currentKeyVersion()
     const encrypted = await encryptLectioSession(
@@ -64,11 +87,7 @@ async function processClaim(admin: ReturnType<typeof createClient>, claim: Claim
     if (error) throw error
     return Boolean(data)
   } catch (error) {
-    const terminal = error instanceof SessionExpiredError ||
-      (error instanceof DOMException && error.name === "OperationError")
-    const errorCode = terminal
-      ? error instanceof SessionExpiredError ? "session_expired" : "decrypt_failed"
-      : error instanceof Error && /^lectio_http_\d+$/.test(error.message) ? error.message : "keepalive_failed"
+    const { code: errorCode, terminal } = classifyKeepaliveError(error)
     const { error: recordError } = await admin.rpc("fail_lectio_session_keepalive", {
       p_grant_id: claim.grant_id,
       p_claim_token: claim.claim_token,
