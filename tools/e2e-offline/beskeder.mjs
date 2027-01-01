@@ -137,19 +137,25 @@ function createMock() {
 
 // ── Browser ────────────────────────────────────────────────────────────
 
-async function launch(width, mock) {
+// Google Chrome ignores --load-extension, so with BL_CHROME=1 (no Playwright
+// Chromium on the machine) the build is loaded over CDP instead.
+const SYSTEM_CHROME = process.env.BL_CHROME === '1';
+
+async function launch(width, mock, localStorageItems = {}) {
   const profile = join(OUT, `profile-${width}-${Date.now()}`);
   rmSync(profile, { recursive: true, force: true });
   mkdirSync(OUT, { recursive: true });
   const context = await chromium.launchPersistentContext(profile, {
-    channel: 'chromium',
+    channel: SYSTEM_CHROME ? 'chrome' : 'chromium',
+    ignoreDefaultArgs: SYSTEM_CHROME ? ['--disable-extensions'] : [],
     headless: true,
     viewport: { width, height: 900 },
     locale: 'da-DK',
     serviceWorkers: 'allow',
     args: [
-      `--disable-extensions-except=${EXT}`,
-      `--load-extension=${EXT}`,
+      ...(SYSTEM_CHROME
+        ? ['--enable-unsafe-extension-debugging']
+        : [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`]),
       '--disable-background-networking',
       '--disable-component-update',
       '--disable-sync',
@@ -158,14 +164,20 @@ async function launch(width, mock) {
       '--host-resolver-rules=MAP * ~NOTFOUND',
     ],
   });
-  await context.addInitScript(() => {
+  if (SYSTEM_CHROME) {
+    const cdp = await context.browser().newBrowserCDPSession();
+    await cdp.send('Extensions.loadUnpacked', { path: EXT });
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  await context.addInitScript((items) => {
     try {
+      for (const [key, value] of Object.entries(items)) localStorage.setItem(key, value);
       localStorage.setItem('bl-welcome-popup-seen-v1', 'true');
       localStorage.setItem('il-welcome-popup-seen-v1', 'true');
       localStorage.setItem('bl-whats-new-v1', JSON.stringify({ lastSeenVersion: '99.0.0', at: new Date().toISOString() }));
       localStorage.setItem('bl-rating-prompt-v1', JSON.stringify({ answered: 'later', at: new Date().toISOString() }));
     } catch { /* ignore */ }
-  });
+  }, localStorageItems);
   await context.route('**/*', async (route) => {
     const req = route.request();
     const url = req.url();
@@ -198,7 +210,12 @@ async function launch(width, mock) {
     if (/\.js(\?|$)/i.test(url)) return route.fulfill({ status: 200, contentType: 'application/javascript', body: '' });
     return route.fulfill({ status: 404, contentType: 'text/plain', body: '' });
   });
-  const page = context.pages()[0] || (await context.newPage());
+  // The first tab opened before loadUnpacked and can miss content scripts.
+  const page = (!SYSTEM_CHROME && context.pages()[0]) || (await context.newPage());
+  if (process.env.BL_DEBUG) {
+    page.on('console', (m) => console.log('  console:', m.text().slice(0, 200)));
+    page.on('pageerror', (e) => console.log('  pageerror:', e.message.slice(0, 200)));
+  }
   return { context, page };
 }
 
@@ -226,9 +243,9 @@ async function waitForQuery(page, re, timeout = 8000) {
   await page.waitForFunction((src) => new RegExp(src).test(window.location.search), re.source, { timeout }).catch(() => {});
 }
 
-async function withPage(width, fn) {
+async function withPage(width, fn, localStorageItems) {
   const mock = createMock();
-  const { context, page } = await launch(width, mock);
+  const { context, page } = await launch(width, mock, localStorageItems);
   try {
     await fn(page, mock);
   } finally {
@@ -1348,6 +1365,43 @@ scenarios.offline = async () => {
     check('offline: zero POSTs', mock.posts().length === 0, describeRequests(mock.posts()));
     check('offline: zero Send POSTs', mock.sendPosts().length === 0, describeRequests(mock.sendPosts()));
   });
+};
+
+/**
+ * The first 0.0.51 release: every write in Beskeder is switched off remotely.
+ * Students read here and write on Lectio's own page, without typing twice.
+ */
+scenarios['writes-off'] = async () => {
+  const now = Date.now();
+  const rules = ['beskeder-send', 'beskeder-reply', 'beskeder-attach', 'beskeder-edit', 'beskeder-reactions']
+    .map((key, i) => ({ id: String(i + 1), key, mode: 'native', minVersion: null, maxVersion: null, browsers: [], schoolIds: [], message: null, expiresAt: null }));
+  const items = { 'bl-remote-config-v1': JSON.stringify({ config: { rules }, fetchedAt: now, checkedAt: now }) };
+  await withPage(1440, async (page, mock) => {
+    await page.goto(`${BASE}?mappeid=-70`);
+    await settle(page);
+    check('writes off: the list still renders', (await page.locator('[data-bl-thread-list]').count()) > 0);
+    mock.reset();
+    await visibleNewMessage(page).first().click();
+    await waitForQuery(page, /type=nybesked/);
+    await settle(page);
+    check('writes off: Ny besked loads Lectio\'s page', mock.documentGets().some((r) => /type=nybesked/.test(r.url) && r.type === 'document'), describeRequests(mock.documentGets()));
+    check('writes off: our compose never shows', (await page.locator('[data-bl-compose-pane]').count()) === 0);
+    check('writes off: Lectio\'s own compose form is visible', await page.locator('[name*="EditModeHeaderTitleTB"]').first().isVisible().catch(() => false));
+    await page.screenshot({ path: join(OUT, 'beskeder-writes-off-compose.png') });
+    // From the list, as a student would: a thread loaded with Lectio's reply box open stays native.
+    await page.goto(`${BASE}?mappeid=-70`);
+    await settle(page);
+    await page.locator('[data-bl-thread-list] li a[href*="visbesked"]').first().click({ timeout: 5000 });
+    await settle(page);
+    check('writes off: threads are still readable here', (await page.locator('[data-bl-chat-main]').count()) > 0);
+    check('writes off: no reply box to type in', (await page.locator('[data-bl-reply-composer] [contenteditable="true"], [data-bl-reply-composer] textarea').count()) === 0);
+    check('writes off: "Svar i Lectio" is offered', (await page.locator('button, a', { hasText: /Svar i Lectio/ }).count()) > 0);
+    await page.screenshot({ path: join(OUT, 'beskeder-writes-off-thread.png') });
+    await page.locator('button, a', { hasText: /Svar i Lectio/ }).first().click({ timeout: 5000 }).catch(() => {});
+    await settle(page);
+    check('writes off: "Svar i Lectio" opens Lectio\'s own thread page', (await page.locator('[data-bl-chat-main]').count()) === 0 && /type=visbesked/.test(page.url()), page.url());
+    check('writes off: zero Send POSTs', mock.sendPosts().length === 0, describeRequests(mock.sendPosts()));
+  }, items);
 };
 
 // ── Run ────────────────────────────────────────────────────────────────

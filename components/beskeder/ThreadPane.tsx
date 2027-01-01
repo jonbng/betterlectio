@@ -622,15 +622,20 @@ function ThreadView({
   }, [runHeaderAction, actions.delete, onDeleted, t]);
 
   const newThreadSameReceivers = useCallback(() => {
+    // Sending is switched off: Lectio's own thread page has the same action and keeps the recipients.
+    if (kills['beskeder-send']) { onOpenInLectio(); return; }
     void runHeaderAction('same', actions.sameReceivers, (res) => {
       if (!mounted.current) return; // the student has moved on: don't yank them into compose
       if (res.kind === 'ok' && res.doc.kind === 'compose') onComposeDoc(res.doc);
       else setActionError(t('beskeder.v3.actionFailed'));
     });
-  }, [runHeaderAction, actions.sameReceivers, onComposeDoc, t]);
+  }, [runHeaderAction, actions.sameReceivers, onComposeDoc, kills, onOpenInLectio, t]);
 
   const writePrivately = useCallback((message: ThreadMessage) => {
-    if (message.replyInNewThreadTarget) {
+    if (kills['beskeder-send']) {
+      if (message.senderContextCardId) onCompose('thread', message.senderContextCardId);
+      else onOpenInLectio();
+    } else if (message.replyInNewThreadTarget) {
       void runHeaderAction(`private-${message.timestamp}`, { target: message.replyInNewThreadTarget, arg: '' }, (res) => {
         if (!mounted.current) return;
         if (res.kind === 'ok' && res.doc.kind === 'compose') onComposeDoc(res.doc);
@@ -640,7 +645,7 @@ function ThreadView({
     } else if (message.senderContextCardId) {
       onCompose('thread', message.senderContextCardId);
     }
-  }, [runHeaderAction, onComposeDoc, onCompose, t]);
+  }, [runHeaderAction, onComposeDoc, onCompose, kills, onOpenInLectio, t]);
 
   const printThread = useCallback(() => printMessages(threadSubject, messages), [threadSubject, messages]);
 

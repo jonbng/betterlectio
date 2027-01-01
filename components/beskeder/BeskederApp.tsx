@@ -287,6 +287,13 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
   }, [spa, lectio, push, shownListDoc, syncUnread]);
 
   const openCompose = useCallback((source: ComposeOpenSource, sendIds: string | null = null, kladde: Kladde | null = null) => {
+    // Sending is switched off remotely: go to Lectio's own page before anything is
+    // typed, since its form starts empty. A saved draft still opens here, so its
+    // text can be copied.
+    if (kills['beskeder-send'] && !kladde) {
+      openInLectio(lectio.url({ view: 'compose', sendIds }));
+      return;
+    }
     if (!spa) {
       if (kladde) { try { session()?.setItem(KLADDE_HANDOFF_KEY, kladde.id); } catch { /* ignore */ } }
       rememberComposeSource(source);
@@ -302,7 +309,7 @@ export function BeskederApp({ schoolId, initialDoc, initialUrl, spa, autoRedirec
     }).catch((err) => {
       setCompose((cur) => (cur && cur.key === key ? { ...cur, loading: false, error: errorKind(err) } : cur));
     });
-  }, [spa, schoolId, push, lectio]);
+  }, [spa, schoolId, push, lectio, kills]);
 
   /** Lectio answered a thread postback with a prefilled compose page. */
   const showComposeDoc = useCallback((doc: LoadedDoc) => {

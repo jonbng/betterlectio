@@ -37,18 +37,16 @@ export interface ChangelogEntry {
 export const CHANGELOG: ChangelogEntry[] = [
   {
     version: '0.0.51',
-    date: '2026-12-19',
+    date: '2027-01-01',
     da: {
       title: 'Nye Beskeder og meget mere',
       groups: [
         {
           title: 'Beskeder',
           items: [
-            'Beskeder er bygget om: skriv nye beskeder, svar, vedhæft filer og skift mappe uden at forlade siden',
-            'Det, du skriver, gemmes automatisk, og med "Gem kladde" kan du finde beskeden igen under Kladder',
+            'Beskeder er bygget om: listen bliver stående, når du åbner en tråd, og du kan skifte mappe uden at forlade siden',
+            '"Ny besked" står altid øverst og virker igen. Selve beskeden skriver du indtil videre på Lectios egen side',
             'Slå lyd fra på tråde, og fastgør de vigtige øverst',
-            'Søg efter lærere på initialer, og find dine favoritter og seneste modtagere hurtigt',
-            'Skabeloner: gem tekster, du skriver tit, og indsæt dem med ét klik',
           ],
         },
         {
@@ -74,7 +72,6 @@ export const CHANGELOG: ChangelogEntry[] = [
         {
           title: 'Fravær',
           items: [
-            'Giv den samme årsag til flere fravær på én gang',
             'Brug Lectios egne valg: Vis detaljer, Kun dette skoleår og Vis alle uger, og se dit fravær uge for uge',
             'Når du vælger en periode, viser tallene nu faktisk den periode',
             'Modulregnskaber viser de rigtige tal i stedet for 100 % afvigelse på alle fag',
@@ -108,11 +105,9 @@ export const CHANGELOG: ChangelogEntry[] = [
         {
           title: 'Messages',
           items: [
-            'Messages are rebuilt: write new messages, reply, attach files and switch folders without leaving the page',
-            'What you type is saved automatically, and with "Save draft" you can find the message again under Drafts',
+            'Messages are rebuilt: the list stays open when you open a thread, and you can switch folders without leaving the page',
+            '"New message" is always at the top and works again. For now you write the message itself on Lectio\'s own page',
             'Mute threads, and pin the important ones to the top',
-            'Search for teachers by their initials, and quickly find your favourites and recent recipients',
-            'Templates: save texts you write often and insert them with one click',
           ],
         },
         {
@@ -138,7 +133,6 @@ export const CHANGELOG: ChangelogEntry[] = [
         {
           title: 'Absence',
           items: [
-            'Give the same reason for several absences at once',
             "Use Lectio's own options: Show details, This school year only and Show all weeks, and see your absence week by week",
             'When you pick a period, the numbers now actually show that period',
             'Module accounts show the right numbers instead of 100 % deviation for every subject',
